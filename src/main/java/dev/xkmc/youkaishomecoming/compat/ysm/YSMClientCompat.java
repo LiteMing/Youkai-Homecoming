@@ -86,7 +86,7 @@ public class YSMClientCompat {
 	private static final int DEBUG_BG_A = 0xa0000000;
 	private static final int DEBUG_BG_B = 0x90000000;
 	private static final SuggestionProvider<CommandSourceStack> MODEL_SUGGESTIONS = (ctx, builder) ->
-		SharedSuggestionProvider.suggest(YsmModelCatalogBridge.modelIds(), builder);
+		YsmCommandSuggestions.strings(YsmModelCatalogBridge.modelIds(), builder);
 	private static final SuggestionProvider<CommandSourceStack> TARGET_ENTITY_SUGGESTIONS = (ctx, builder) -> {
 		Entity pointed = getPointedEntity();
 		if (pointed != null) {
@@ -195,6 +195,8 @@ public class YSMClientCompat {
 		if (entityId == null) {
 			return new BindingResolution(null, "unknown type");
 		}
+		RenderBinding typeOverride = TYPE_DEBUG_OVERRIDES.get(entityId);
+		if (typeOverride != null) return new BindingResolution(typeOverride, "type override");
 		RenderBinding binding = YSMCompatConfig.defaultBinding(entityId);
 		return new BindingResolution(binding, binding == null ? "none" : "default");
 	}
@@ -652,13 +654,17 @@ public class YSMClientCompat {
 
 	private static int setBindingMapping(CommandContext<CommandSourceStack> ctx, String textureName) {
 		String modelId = getYsmId(ctx, "model");
+		if (!loadedModelIds().contains(modelId)) {
+			ctx.getSource().sendFailure(Component.literal("[YH/YSM] Unknown model entry: " + modelId));
+			return 0;
+		}
 		if (modelId.isBlank() || textureName.isBlank()) {
 			ctx.getSource().sendFailure(Component.literal("[YH/YSM] Model and texture must not be blank."));
 			return 0;
 		}
 		ResourceLocation entityId = parseBindingType(ctx);
 		if (entityId != null) {
-			return saveTypeConfig(ctx, entityId, RenderBinding.enabled(modelId, textureName));
+			return setTypeBinding(ctx, entityId, RenderBinding.enabled(modelId, textureName));
 		}
 		if (getYsmId(ctx, "entities").contains(":")) return 0;
 		return setEntityMapping(ctx, textureName);
@@ -667,7 +673,7 @@ public class YSMClientCompat {
 	private static int disableBinding(CommandContext<CommandSourceStack> ctx) {
 		ResourceLocation entityId = parseBindingType(ctx);
 		if (entityId != null) {
-			return saveTypeConfig(ctx, entityId, RenderBinding.disabled());
+			return setTypeBinding(ctx, entityId, RenderBinding.disabled());
 		}
 		if (getYsmId(ctx, "entities").contains(":")) return 0;
 		return setEntityDisabled(ctx);
@@ -676,21 +682,17 @@ public class YSMClientCompat {
 	private static int unsetBinding(CommandContext<CommandSourceStack> ctx) {
 		ResourceLocation entityId = parseBindingType(ctx);
 		if (entityId != null) {
-			return saveTypeConfig(ctx, entityId, null);
+			return setTypeBinding(ctx, entityId, null);
 		}
 		if (getYsmId(ctx, "entities").contains(":")) return 0;
 		return unsetEntityMapping(ctx);
 	}
 
-	private static int saveTypeConfig(CommandContext<CommandSourceStack> ctx, ResourceLocation entityId, RenderBinding binding) {
-		try {
-			YSMCompatConfig.saveExternalBinding(entityId, binding);
-			ctx.getSource().sendSystemMessage(Component.literal("[YH/YSM] type " + entityId + " configuration updated."));
-			return 1;
-		} catch (IllegalArgumentException ex) {
-			ctx.getSource().sendFailure(Component.literal("[YH/YSM] Could not save type configuration: " + ex.getMessage()));
-			return 0;
-		}
+	private static int setTypeBinding(CommandContext<CommandSourceStack> ctx, ResourceLocation entityId, RenderBinding binding) {
+		sendOverrideRequest(ctx, binding == null ? "type_unset" : binding.enabled() ? "type_set" : "type_off",
+				entityId.toString(), binding == null ? "" : binding.modelId(),
+				binding == null ? "" : binding.textureName(), List.of());
+		return 1;
 	}
 
 	private static int setEntityMapping(CommandContext<CommandSourceStack> ctx, String textureName) {
@@ -816,15 +818,16 @@ public class YSMClientCompat {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.level != null) {
 			List<Entity> entities = collectClientEntities(minecraft).stream()
-					.filter(entity -> entity instanceof YsmRenderOverrideTarget)
+					.filter(entity -> entity instanceof LivingEntity)
 					.filter(entity -> isWithinUuidSuggestionRange(entity, minecraft.player))
 					.sorted(Comparator.comparingDouble(entity -> minecraft.player == null ? 0 : entity.distanceToSqr(minecraft.player)))
 					.toList();
+			int nearbyCount = 0;
 			for (Entity entity : entities) {
 				String uuid = entity.getUUID().toString();
 				if (!uuid.startsWith(remaining)) continue;
 				String distance = minecraft.player == null ? "?" : String.format(Locale.ROOT, "%.1f", entity.distanceTo(minecraft.player));
-				ordered.add(new Suggestion(range, uuid, Component.translatable("commands.youkaishomecoming.model.entity_candidate",
+				ordered.add(nearbyCount++, new Suggestion(range, uuid, Component.translatable("commands.youkaishomecoming.model.entity_candidate",
 						ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()), distance)));
 			}
 		}
@@ -1046,43 +1049,12 @@ public class YSMClientCompat {
 
 		@Override
 		public String parse(StringReader reader) throws CommandSyntaxException {
+			if (!reader.canRead()) throw emptyInput.createWithContext(reader);
+			if (StringReader.isQuotedStringStart(reader.peek())) return reader.readString();
 			int start = reader.getCursor();
-			while (reader.canRead() && !Character.isWhitespace(reader.peek())) {
-				reader.skip();
-			}
-			if (reader.getCursor() == start) {
-				throw emptyInput.createWithContext(reader);
-			}
-			// Chat copy-paste delivers quoted tokens (inspect prints ids inside quotes) and
-			// older completions escaped any id containing '/' or non-ASCII. A raw token parse
-			// would keep the quotes and silently create a new id.
-			return unquoteToken(reader.getString().substring(start, reader.getCursor()));
-		}
-
-		/**
-		 * Mirrors brigadier's quotable string semantics: one matching pair of double quotes
-		 * is removed and {@code \"} / {@code \\} are unescaped. Tokens that are not fully
-		 * quoted, or with a dangling escape, stay literal so nothing is silently mangled.
-		 */
-		private static String unquoteToken(String token) {
-			if (token.length() < 2 || token.charAt(0) != '"' || token.charAt(token.length() - 1) != '"') {
-				return token;
-			}
-			StringBuilder value = new StringBuilder(token.length() - 2);
-			boolean escaped = false;
-			for (int i = 1; i < token.length() - 1; i++) {
-				char c = token.charAt(i);
-				if (escaped) {
-					if (c == '"' || c == '\\') value.append(c);
-					else value.append('\\').append(c);
-					escaped = false;
-				} else if (c == '\\') {
-					escaped = true;
-				} else {
-					value.append(c);
-				}
-			}
-			return escaped ? token : value.toString();
+			while (reader.canRead() && !Character.isWhitespace(reader.peek())) reader.skip();
+			if (reader.getCursor() == start) throw emptyInput.createWithContext(reader);
+			return reader.getString().substring(start, reader.getCursor());
 		}
 
 		@Override

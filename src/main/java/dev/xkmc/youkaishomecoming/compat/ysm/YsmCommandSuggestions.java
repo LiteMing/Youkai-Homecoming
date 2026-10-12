@@ -62,19 +62,18 @@ public final class YsmCommandSuggestions {
 	}
 
 	static CompletableFuture<Suggestions> strings(Collection<String> values, SuggestionsBuilder builder) {
-		return SharedSuggestionProvider.suggest(values.stream().map(YsmCommandSuggestions::escapeIfRequired), builder);
+		for (String value : values) {
+			String escaped = escapeIfRequired(value);
+			String remaining = builder.getRemainingLowerCase();
+			if (value.toLowerCase(java.util.Locale.ROOT).startsWith(remaining)
+					|| escaped.toLowerCase(java.util.Locale.ROOT).startsWith(remaining)) builder.suggest(escaped);
+		}
+		return builder.buildFuture();
 	}
 
-	/**
-	 * Quotes a suggested token only when it contains whitespace. Minecraft's TAB completion
-	 * matches the suggestion text against what the player typed, so a leading quote forces the
-	 * player to type a quote before any letter can filter the list. Ids holding '/' or
-	 * non-ASCII (model paths, {@code v.roaming.*}) parse unquoted on both the
-	 * {@code StringArgumentType} and the custom token argument trees; only whitespace needs
-	 * quoting to keep the command a single argument.
-	 */
+	/** Quote paths for both vanilla server arguments and the client's token parser. */
 	static String escapeIfRequired(String value) {
-		if (value.isEmpty() || value.chars().noneMatch(Character::isWhitespace)) {
+		if (!value.isEmpty() && value.chars().allMatch(c -> com.mojang.brigadier.StringReader.isAllowedInUnquotedString((char) c))) {
 			return value;
 		}
 		return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";

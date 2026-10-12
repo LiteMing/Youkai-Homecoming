@@ -123,7 +123,7 @@ public final class YsmProjectileRenderBridge {
 				boolean projectile = reference != null && reference.kind() == ModelReference.Kind.PROJECTILE;
 				float yaw = Mth.lerp(partialTick, source.yRotO, source.getYRot());
 				float pitch = Mth.lerp(partialTick, source.xRotO, source.getXRot());
-				boolean consumed = ExternalModelRenderAPI.render(source, danmaku.model(), null, null,
+				boolean consumed = ExternalModelRenderAPI.renderVisible(source, danmaku.model(), null, null,
 						(projectile ? -yaw : yaw) + danmaku.yawOffset(),
 						(projectile ? -pitch : pitch) + danmaku.pitchOffset(), partialTick, pose,
 						tint == 0xffffffff ? buffer : new TintingBufferSource(buffer, tint), light);

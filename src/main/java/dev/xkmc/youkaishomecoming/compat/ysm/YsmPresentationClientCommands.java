@@ -108,7 +108,7 @@ final class YsmPresentationClientCommands {
 			String model = YSMClientCompat.effectiveModel(living);
 			if (!model.isEmpty()) models.add(model);
 		}
-		if (models.isEmpty() || kind == YsmCommandSuggestions.Kind.MODEL) {
+		if (kind == YsmCommandSuggestions.Kind.MODEL) {
 			models.addAll(YsmModelCatalogBridge.modelIds());
 		}
 		Map<String, Component> values = new TreeMap<>();
@@ -116,8 +116,11 @@ final class YsmPresentationClientCommands {
 		try { parameter = YsmPresentationState.normalizeParameter(parameter); }
 		catch (IllegalArgumentException ignored) { }
 		for (String model : models) {
+			if (kind == YsmCommandSuggestions.Kind.MODEL) {
+				values.put(model, Component.literal(model));
+				continue;
+			}
 			var catalog = YsmClientPresentationBridge.catalog(model);
-			if (kind == YsmCommandSuggestions.Kind.MODEL) values.put(model, Component.literal(model));
 			if (kind == YsmCommandSuggestions.Kind.CLIP) for (String clip : catalog.animations()) {
 				String label = catalog.wheel().stream().filter(entry -> entry.id().equals(clip)).map(YsmModelCatalog.WheelEntry::label).findFirst().orElse(clip);
 				values.put(clip, Component.literal(label));
@@ -148,7 +151,8 @@ final class YsmPresentationClientCommands {
 			target.getYsmPresentation().parameters().keySet().forEach(name -> values.putIfAbsent(name, entity.getDisplayName()));
 		values.forEach((value, label) -> {
 			String escaped = YsmCommandSuggestions.escapeIfRequired(value);
-			if (escaped.toLowerCase(java.util.Locale.ROOT).startsWith(builder.getRemainingLowerCase())) builder.suggest(escaped, label);
+			if (value.toLowerCase(java.util.Locale.ROOT).startsWith(builder.getRemainingLowerCase())
+					|| escaped.toLowerCase(java.util.Locale.ROOT).startsWith(builder.getRemainingLowerCase())) builder.suggest(escaped, label);
 		});
 		return builder.buildFuture();
 	}

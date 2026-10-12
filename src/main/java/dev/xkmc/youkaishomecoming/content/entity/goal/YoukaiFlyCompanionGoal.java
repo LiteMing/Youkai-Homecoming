@@ -33,6 +33,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
     private CompanionFlightSlots slotRegistry;
     private UUID slotPlayer;
     private int slot = -1;
+    private Vec3 lastPosition;
+    private int stalledTicks;
 
     public YoukaiFlyCompanionGoal(T youkai) {
         this.youkai = youkai;
@@ -68,6 +70,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         sampledTarget = null;
         lastSample = -1;
         planner.reset();
+        lastPosition = youkai.position();
+        stalledTicks = 0;
         youkai.setFlying();
         youkai.getNavigation().stop();
     }
@@ -77,6 +81,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         releaseSlot();
         companionPlayer = null;
         sampledTarget = null;
+        lastPosition = null;
+        stalledTicks = 0;
         youkai.getPersistentData().putString("yh_companion_flight_status", "INACTIVE");
         youkai.setDeltaMovement(Vec3.ZERO);
         youkai.setWalking();
@@ -91,6 +97,22 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
     public void tick() {
         if (companionPlayer == null) return;
         tickCount++;
+
+        // A blocked sweep can leave the entity with zero velocity while the
+        // cached route remains technically active.  Replan once after a short
+        // stationary interval so a corner does not hold the companion forever.
+        if (lastPosition != null && sampledTarget != null
+                && youkai.position().distanceToSqr(lastPosition) < 0.0004
+                && youkai.position().distanceToSqr(sampledTarget) > 1.0) {
+            stalledTicks++;
+        } else {
+            stalledTicks = 0;
+        }
+        lastPosition = youkai.position();
+        if (stalledTicks >= 6) {
+            planner.replanNow();
+            stalledTicks = 0;
+        }
 
         // This Goal owns movement. Prevent FlyingMoveControl from adding a
         // second acceleration or changing the configured facing after tick().

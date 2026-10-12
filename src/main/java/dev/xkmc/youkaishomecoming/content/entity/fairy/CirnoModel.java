@@ -51,7 +51,12 @@ public class CirnoModel<T extends CirnoEntity> extends HierarchicalModel<T> {
 		float f = 1;
 		float legMaxSwing = 0.283f;
 
-		if (e.isAggressive()) {
+		if (e.isNoGravity()) {
+			leftArm.zRot = (float) -Math.PI / 2;
+			rightArm.zRot = (float) Math.PI / 2;
+			leftArm.xRot = 0;
+			rightArm.xRot = 0;
+		} else if (e.isAggressive()) {
 			leftArm.zRot = (float) -Math.PI / 2;
 			rightArm.zRot = (float) Math.PI / 2;
 			leftArm.xRot = 0;
@@ -63,7 +68,7 @@ public class CirnoModel<T extends CirnoEntity> extends HierarchicalModel<T> {
 			leftArm.xRot = Mth.cos(pLimbSwing * 0.6662F) * 2.0F * pLimbSwingAmount * 0.5F / f;
 		}
 
-		float legSwing = !e.onGround() ? 0 : Math.min(legMaxSwing, pLimbSwingAmount);
+		float legSwing = e.isNoGravity() || !e.onGround() ? 0 : Math.min(legMaxSwing, pLimbSwingAmount);
 		leftLeg.xRot = Mth.cos(pLimbSwing * 0.6662F + (float) Math.PI) * 1.4F * legSwing / f;
 		rightLeg.xRot = Mth.cos(pLimbSwing * 0.6662F) * 1.4F * legSwing / f;
 

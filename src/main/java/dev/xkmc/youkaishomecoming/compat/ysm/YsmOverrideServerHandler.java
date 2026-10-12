@@ -15,9 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Server-side authority for UUID model override commands. Legacy type actions are
- * retained for packet compatibility, but current rendering takes type mappings from
- * the client-wide YSM defaults config.
+ * Server-side authority for UUID and entity-type model bindings.
  * Validates the request (permissions, entity types, targets), persists it in
  * {@link YsmOverrideData} and broadcasts the resulting table to all clients.
  */
@@ -96,8 +94,7 @@ public class YsmOverrideServerHandler {
 	@Nullable
 	private static ResourceLocation validateType(String entityType) {
 		ResourceLocation id = ResourceLocation.tryParse(entityType);
-		if (id == null || !ForgeRegistries.ENTITY_TYPES.containsKey(id)
-				|| !Objects.equals(id.getNamespace(), YoukaisHomecoming.MODID)) {
+		if (id == null || !ForgeRegistries.ENTITY_TYPES.containsKey(id)) {
 			return null;
 		}
 		return id;
@@ -106,7 +103,7 @@ public class YsmOverrideServerHandler {
 	private static String applyTypeSet(YsmOverrideData data, YsmOverrideRequestToServer request) {
 		ResourceLocation type = validateType(request.entityType);
 		if (type == null) {
-			return "[YH/YSM] Unknown or non-YH entity type: " + request.entityType;
+			return "[YH/YSM] Unknown entity type: " + request.entityType;
 		}
 		if (request.modelId.isBlank() || request.textureName.isBlank()) {
 			return "[YH/YSM] Model and texture must not be blank.";
@@ -118,7 +115,7 @@ public class YsmOverrideServerHandler {
 	private static String applyTypeOff(YsmOverrideData data, YsmOverrideRequestToServer request) {
 		ResourceLocation type = validateType(request.entityType);
 		if (type == null) {
-			return "[YH/YSM] Unknown or non-YH entity type: " + request.entityType;
+			return "[YH/YSM] Unknown entity type: " + request.entityType;
 		}
 		data.setType(type, RenderBinding.disabled());
 		return "[YH/YSM] type " + type + " YSM rendering disabled.";
@@ -127,7 +124,7 @@ public class YsmOverrideServerHandler {
 	private static String applyTypeUnset(YsmOverrideData data, YsmOverrideRequestToServer request) {
 		ResourceLocation type = validateType(request.entityType);
 		if (type == null) {
-			return "[YH/YSM] Unknown or non-YH entity type: " + request.entityType;
+			return "[YH/YSM] Unknown entity type: " + request.entityType;
 		}
 		data.removeType(type);
 		return "[YH/YSM] type " + type + " uses its default mapping.";

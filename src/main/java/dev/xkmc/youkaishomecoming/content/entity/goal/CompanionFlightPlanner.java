@@ -86,12 +86,21 @@ public final class CompanionFlightPlanner {
         lastPlanTick = Math.min(lastPlanTick, tick - 2);
     }
 
+    public void replanNow() {
+        path = null;
+        requestedGoal = null;
+        lastPlanTick = Long.MIN_VALUE;
+    }
+
     /** Returns the next route node and advances nodes already reached. */
     public Vec3 waypoint(Mob mob) {
         if (!hasRoute()) return null;
         while (hasRoute()) {
             Vec3 waypoint = path.getNextEntityPos(mob);
-            if (mob.position().distanceToSqr(waypoint) <= 0.64) {
+            // A path node is a turn point, not the centre of the entity's
+            // collision box.  Advancing at 0.8 blocks can cut a corner and
+            // make the following segment immediately hit the same wall.
+            if (mob.position().distanceToSqr(waypoint) <= 0.16) {
                 path.advance();
                 continue;
             }

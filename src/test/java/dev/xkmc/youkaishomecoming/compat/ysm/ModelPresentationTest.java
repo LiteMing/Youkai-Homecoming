@@ -15,6 +15,13 @@ public final class ModelPresentationTest {
         ownedPresetContracts();
         serializationContracts();
         signalContracts();
+        var disabled = YSMCompatConfig.RenderBinding.disabled();
+        check("disabled model binding needs no model ID", !disabled.enabled() && disabled.modelId().isEmpty());
+        equal("enabled model binding keeps its complete path", YSMCompatConfig.RenderBinding.enabled("contract/model/main", "default").modelId(), "contract/model/main");
+        boolean rejectedEmpty = false;
+        try { YSMCompatConfig.RenderBinding.enabled("", "default"); }
+        catch (IllegalArgumentException expected) { rejectedEmpty = true; }
+        check("enabled model binding still rejects empty paths", rejectedEmpty);
         check("different model entries never alias", !YsmModelPaths.same("contract/model/main", "contract/model/arrow"));
         check("pack-only paths do not alias main", !YsmModelPaths.same("contract/model", "contract/model/main"));
         System.out.println("ModelPresentationTest: " + passed + " contracts passed");

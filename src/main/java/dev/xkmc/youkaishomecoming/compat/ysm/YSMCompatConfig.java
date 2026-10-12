@@ -296,7 +296,7 @@ public final class YSMCompatConfig {
 		// Single choke point: command text, config JSON and saved data may all carry a quoted
 		// id (chat copy-paste, StringArgumentType.escapeIfRequired). Normalize it here so the
 		// binding resolves to the real model instead of silently matching nothing.
-		modelId = YsmModelPaths.modelId(modelId);
+		modelId = !enabled && (modelId == null || modelId.isBlank()) ? "" : YsmModelPaths.modelId(modelId);
 		// Binding appearance uses the same bounded numeric literals as presets, but never expires.
 		parameters = new YsmPresetBridge.Preset("binding", modelId, "", "", 0, parameters).parameters();
 	}

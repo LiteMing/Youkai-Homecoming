@@ -71,6 +71,14 @@ public final class ModelPresentationTest {
 	}
 
 	private static void ownedPresetContracts() {
+		var nativeInputs = new java.util.LinkedHashMap<String, Float>();
+		for (int i = 0; i < 93; i++) nativeInputs.put("v.native_" + i, (float) i);
+		var fullPreset = new YsmPresetBridge.Preset("editor:native_controls", "test/model/main", "native controls", "extra5", 0, nativeInputs);
+		var fullState = YsmPresentationState.EMPTY.applyPreset("test/model/main", fullPreset, 100, 0, SOURCE,
+				YsmPresentationState.WIRE_MAX_PARAMETERS, "cchat:native-preset");
+		equal("full native control snapshot applies atomically", fullState.parameters().size(), 93);
+		equal("full native snapshot survives entity NBT", YsmPresentationState.fromTag(fullState.toTag()), fullState);
+		check("full native snapshot releases its script owner", fullState.releaseOwned("cchat:native-preset").parameters().isEmpty());
 		var preset = new YsmPresetBridge.Preset("contract:preview", "test/model/main", "test", "extra5", 20, Map.of("v.face", 1f, "v.mouth", 2f));
 		var base = YsmPresentationState.EMPTY.setParameter("v.other", 7, 100, 0, SOURCE, 8);
 		var owned = base.applyPreset("test/model/main", preset, 100, 0, SOURCE, 8, "cchat:request-one");

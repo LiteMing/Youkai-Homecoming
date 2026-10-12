@@ -921,7 +921,7 @@ public class YHModConfig {
 						.defineInRange("maxTicks", 72000, 1, Integer.MAX_VALUE);
 				modelPresentationMaxParameters = builder.comment("Maximum simultaneous numeric parameter overrides per entity.")
 						.translation("config.youkaishomecoming.common.model_presentation.maxParameters")
-						.defineInRange("maxParameters", 32, 1, dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETERS);
+						.defineInRange("maxParameters", dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETERS, 1, dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETERS);
 				modelPresentationMaxParameterValue = builder.comment("Maximum absolute numeric model parameter value accepted by commands and scripts.")
 						.translation("config.youkaishomecoming.common.model_presentation.maxParameterValue")
 						.defineInRange("maxParameterValue", 1000000.0, 1.0, dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETER_VALUE);

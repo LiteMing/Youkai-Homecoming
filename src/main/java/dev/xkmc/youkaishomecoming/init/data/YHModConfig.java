@@ -425,10 +425,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue smallFairyStrength;
 
 		// 0.28: bounded, server-authored model presentation requests.
-		public final ForgeConfigSpec.IntValue modelPresentationDefaultTicks;
-		public final ForgeConfigSpec.IntValue modelPresentationMaxTicks;
-		public final ForgeConfigSpec.IntValue modelPresentationMaxParameters;
-		public final ForgeConfigSpec.DoubleValue modelPresentationMaxParameterValue;
+		public final ForgeConfigSpec.IntValue modelHintMaxTicks;
 		public final ForgeConfigSpec.DoubleValue modelPresentationWalkSpeed;
 		public final ForgeConfigSpec.IntValue spellCardPresentationTicks;
 
@@ -913,18 +910,7 @@ public class YHModConfig {
 
 			builder.translation("config.youkaishomecoming.common.model_presentation").push("model_presentation");
 			{
-				modelPresentationDefaultTicks = builder.comment("Default duration of manual model animation/parameter requests, in ticks. Clamped to maxTicks.")
-						.translation("config.youkaishomecoming.common.model_presentation.defaultTicks")
-						.defineInRange("defaultTicks", 100, 1, Integer.MAX_VALUE);
-				modelPresentationMaxTicks = builder.comment("Maximum finite model presentation duration. An explicit duration of 0 lasts until explicitly cleared.")
-						.translation("config.youkaishomecoming.common.model_presentation.maxTicks")
-						.defineInRange("maxTicks", 72000, 1, Integer.MAX_VALUE);
-				modelPresentationMaxParameters = builder.comment("Maximum simultaneous numeric parameter overrides per entity.")
-						.translation("config.youkaishomecoming.common.model_presentation.maxParameters")
-						.defineInRange("maxParameters", dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETERS, 1, dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETERS);
-				modelPresentationMaxParameterValue = builder.comment("Maximum absolute numeric model parameter value accepted by commands and scripts.")
-						.translation("config.youkaishomecoming.common.model_presentation.maxParameterValue")
-						.defineInRange("maxParameterValue", 1000000.0, 1.0, dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState.WIRE_MAX_PARAMETER_VALUE);
+				modelHintMaxTicks = builder.comment("Maximum spell-side model hint duration, in ticks.").defineInRange("hintMaxTicks", 72000, 1, Integer.MAX_VALUE);
 				modelPresentationWalkSpeed = builder.comment("Minimum horizontal blocks per tick for the model WALK signal; presentation only.")
 						.translation("config.youkaishomecoming.common.model_presentation.walkSpeed")
 						.defineInRange("walkSpeed", 0.05, 0.0, 1.0);

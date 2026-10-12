@@ -215,7 +215,6 @@ public class GeneralEventHandlers {
 		if (event.getEntity() instanceof ServerPlayer player) {
 			ClassicControlService.reset(player);
 			CustomSpellCircleStorage.syncAllToPlayer(player);
-			dev.xkmc.youkaishomecoming.compat.ysm.YsmOverrideServerHandler.syncToPlayer(player);
 		}
 	}
 

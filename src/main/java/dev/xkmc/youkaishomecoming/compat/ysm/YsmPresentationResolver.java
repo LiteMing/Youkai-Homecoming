@@ -18,12 +18,12 @@ public final class YsmPresentationResolver {
 	private YsmPresentationResolver() { }
 
 	public static Resolved resolve(String model, @Nullable Map<String, YsmPresetBridge.Preset> presets, YsmPresentationSignals signals,
-			YsmPresentationState explicit, long now) {
-		return resolve(model, presets, signals, explicit, now, Map.of());
+			long now) {
+		return resolve(model, presets, signals, now, Map.of());
 	}
 
 	public static Resolved resolve(String model, @Nullable Map<String, YsmPresetBridge.Preset> presets, YsmPresentationSignals signals,
-			YsmPresentationState explicit, long now, Map<String, Float> bindingParameters) {
+			long now, Map<String, Float> bindingParameters) {
 		Map<String, Float> parameters = new LinkedHashMap<>(bindingParameters);
 		Body body = null;
 		boolean combatExpressionRouted = false;
@@ -40,12 +40,6 @@ public final class YsmPresentationResolver {
 				body = layer(model, presets, trigger, event.at(), event.sequence(), now, parameters, body);
 			}
 		}
-		var animation = explicit.animation();
-		if (animation != null && animation.active(now) && animation.matchesModel(model))
-			body = new Body(animation.clip(), "explicit:" + explicit.sequence(), animation.source().name(), true);
-		explicit.parameters().forEach((key, value) -> {
-			if (value.active(now) && value.matchesModel(model)) parameters.put(key, value.value());
-		});
 		var victory = signals.event(Trigger.BOSS_VICTORY);
 		body = layer(model, presets, Trigger.BOSS_VICTORY, victory.at(), victory.sequence(), now, parameters, body);
 		if (signals.state().beaten()) {

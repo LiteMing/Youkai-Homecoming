@@ -29,10 +29,6 @@ public interface YsmRenderOverrideTarget {
 
 	String describeYsmRenderOverride();
 
-	YsmPresentationState getYsmPresentation();
-
-	void setYsmPresentation(YsmPresentationState state);
-
 	/** World game time for live entities; the isolated simulation clock for previews. */
 	long getYsmPresentationTime();
 
@@ -40,28 +36,9 @@ public interface YsmRenderOverrideTarget {
 
 	void setYsmSignals(YsmPresentationSignals signals);
 
-	/** Only server-saved bindings are knowable here; client resource defaults need an explicit model ID. */
-	default String currentYsmModel() {
-		if (!getYsmModelOverride().isEmpty()) return getYsmModelOverride();
-		if (this instanceof net.minecraft.world.entity.Entity entity && entity.getServer() != null) {
-			var data = YsmOverrideData.get(entity.getServer());
-			var binding = data.getEntityOverrides().get(entity.getUUID());
-			if (binding == null) binding = data.getTypeOverrides().get(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
-			if (binding != null && binding.enabled()) return binding.modelId();
-		}
-		return "";
-	}
-
 	default boolean canMutateYsmPresentation() {
 		return this instanceof net.minecraft.world.entity.Entity entity && !entity.level().isClientSide()
 				&& entity.getServer() != null && entity.getServer().isSameThread();
-	}
-
-	default void expireYsmPresentation() {
-		YsmPresentationState current = getYsmPresentation();
-		YsmPresentationState next = current.expire(getYsmPresentationTime());
-		if (next != current) setYsmPresentation(next);
-		YsmPresentationRuntime.tick(this);
 	}
 
 	static String normalizeYsmOverride(String value) {

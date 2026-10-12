@@ -8,7 +8,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
  *
  * <p>This is deliberately limited to the action-scoped override fields that the
  * client renderer still consumes: model, texture and an animation hint. It
- * does not contain the newer YHModel presentation state (presets, parameters
+ * does not contain the newer OYSM presentation requests (presets, parameters
  * or exact clips); those belong to the YSM editor and its shared profile.
  */
 public record YsmRenderConfig(String model, String texture, String hint, int duration, String clearTarget) {

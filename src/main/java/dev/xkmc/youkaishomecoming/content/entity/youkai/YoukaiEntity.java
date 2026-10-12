@@ -32,7 +32,6 @@ import dev.xkmc.youkaishomecoming.init.registrate.YHEntities;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationRuntime;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
-import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -103,15 +102,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 	private static final EntityDataAccessor<Integer> YSM_MODEL_OVERRIDE_UNTIL = SPELL_DATA.define(SyncedData.INT, 0, "ysmModelOverrideUntil");
 	private static final EntityDataAccessor<Integer> YSM_TEXTURE_OVERRIDE_UNTIL = SPELL_DATA.define(SyncedData.INT, 0, "ysmTextureOverrideUntil");
 	private static final EntityDataAccessor<Integer> YSM_ANIMATION_OVERRIDE_UNTIL = SPELL_DATA.define(SyncedData.INT, 0, "ysmAnimationOverrideUntil");
-	private static final EntityDataAccessor<CompoundTag> YSM_PRESENTATION = SPELL_DATA.define(
-			new SyncedData.Serializer<>(EntityDataSerializers.COMPOUND_TAG, CompoundTag::copy,
-					tag -> tag instanceof CompoundTag value ? value.copy() : new CompoundTag()), new CompoundTag(),
-			YsmPresentationState.ENTITY_TAG);
 	private static final EntityDataAccessor<CompoundTag> YSM_SIGNALS = SPELL_DATA.define(
 			new SyncedData.Serializer<>(EntityDataSerializers.COMPOUND_TAG, CompoundTag::copy,
 					tag -> tag instanceof CompoundTag value ? value.copy() : new CompoundTag()), new CompoundTag(), null);
 
-	private final YsmPresentationState.Cache ysmPresentationCache = new YsmPresentationState.Cache();
 	private final YsmPresentationSignals.Cache ysmSignalsCache = new YsmPresentationSignals.Cache();
 
 	public static final int BEATEN_NONE = 0;
@@ -1046,16 +1040,6 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	@Override
-	public YsmPresentationState getYsmPresentation() {
-		return ysmPresentationCache.read(entityData.get(YSM_PRESENTATION));
-	}
-
-	@Override
-	public void setYsmPresentation(YsmPresentationState state) {
-		entityData.set(YSM_PRESENTATION, state.toTag());
-	}
-
-	@Override
 	public YsmPresentationSignals getYsmSignals() {
 		return ysmSignalsCache.read(entityData.get(YSM_SIGNALS));
 	}
@@ -1219,7 +1203,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void tick() {
 		super.tick();
 		if (!level().isClientSide()) {
-			expireYsmPresentation();
+			YsmPresentationRuntime.tick(this);
 			int expiredMask = 0;
 			if (isYsmFieldExpired(YSM_MODEL_OVERRIDE_UNTIL)) {
 				expiredMask |= YSM_CLEAR_MODEL;

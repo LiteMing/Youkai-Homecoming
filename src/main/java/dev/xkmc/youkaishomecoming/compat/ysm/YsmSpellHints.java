@@ -72,7 +72,7 @@ public final class YsmSpellHints {
 		}
 		LivingEntity caster = caster(source);
 		if (!(caster.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
-		// Retire the old entity-local hint field; model, texture and explicit /yhysm clips remain separate.
+		// Retire the old entity-local hint field; model, texture and explicit OYSM clips remain separate.
 		if (caster instanceof YsmRenderOverrideTarget target) target.clearYsmRenderOverride("animation");
 		if (hint.isBlank()) {
 			clear(caster);

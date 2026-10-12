@@ -6,15 +6,7 @@ import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderConfig;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellHints;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 
-/**
- * Lightweight spell-side YSM context hint.
- *
- * <p>Model selection, presets, exact clips and parameters belong to the
- * shared /yhysm editor. This node remains only as an escape hatch for a spell
- * author who needs to feed the legacy YSM animation-hint context for a
- * bounded spell interval. Shooter uses the same {@link YsmRenderConfig}
- * override route.
- */
+/** Bounded spell context hints; OYSM owns model selection and preset requests. */
 public record YsmRenderAction(String hint, int duration) implements SpellAction {
 
 	public static final Codec<YsmRenderAction> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -33,7 +25,7 @@ public record YsmRenderAction(String hint, int duration) implements SpellAction 
 
 	@Override
 	public void execute(SpellContext ctx) {
-		if (duration > dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON.modelPresentationMaxTicks.get()) {
+		if (duration > dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON.modelHintMaxTicks.get()) {
 			throw new IllegalArgumentException("YSM hint duration exceeds configured maximum");
 		}
 		YsmSpellHints.apply(ctx, hint, duration);

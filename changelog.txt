@@ -1,3 +1,10 @@
+2.7.0+HCDRS 0.35.0
+- 通用实体模型绑定、preset 应用、动画/参数请求及 owner 生命周期完全移交 OYSM HCD 0.5.0；删除 /yhysm、YHModel、第二套存档状态、命令补全和覆盖同步包，不保留旧入口或迁移读取。
+- 角色、玩家及普通生物统一由 /ysm set model|preset 和 EntityPresentationAPI 设置；预设使用资源来源声明的命名空间，YH 内容为 youkaishomecoming:xxx。
+- YH 仅提供内容资产、默认模型、战斗/符卡业务信号和显式客户端表现 provider，保持法阵 → OYSM → TLM → 原生渲染顺序。CChat 脚本和 Web Editor 同步切换为 OYSM 契约，CChat Java 无需修改。
+- 修复灵梦、琪露诺原生渲染器声明接管后未委托 OYSM；露米娅同样在法阵之后委托模型。接管声明绑定实际渲染器，小妖精及其他替换渲染器保留 OYSM 通用入口。
+- 构建和自动化契约通过；真实游戏渲染、联机与重启持久化仍需实机验收。
+
 2.7.0+HCDRS 0.34.0
 - 通用模型 editor、preset 定义和语义绑定的保存/同步全部移交 OYSM HCD 0.4.0；删除 YH profile 数据层、网络包、旧 editor panels 和兼容导入路径。
 - YH 仅注册资源、定义参数与业务信号，读取 OYSM 分配的 ID 和最新绑定。模型资源移动到 models/ysm，模型入口必须完整指定 main/arm/projectile/vehicle。

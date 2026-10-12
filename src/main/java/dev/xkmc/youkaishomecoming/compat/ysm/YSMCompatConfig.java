@@ -41,6 +41,21 @@ public final class YSMCompatConfig {
 	private YSMCompatConfig() {
 	}
 
+    /** Common setup publishes content defaults through OYSM's binding contract. */
+    public static void initialize(JsonObject root) {
+        MODEL_RULES.clear();
+        DEFAULT_BINDINGS.clear();
+        loadDocument("packaged defaults", root);
+        loadExternalConfig();
+        rip.ysm.api.entity.EntityModelBindingAPI.registerDefaults(YoukaisHomecoming.MODID, entity -> {
+            if (entity instanceof YsmRenderOverrideTarget target && !target.getYsmModelOverride().isBlank())
+                return new rip.ysm.api.entity.EntityModelBindingAPI.Binding(target.getYsmModelOverride(), target.getYsmTextureOverride());
+            var binding = defaultBinding(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
+            return binding == null || !binding.enabled() ? null :
+                    new rip.ysm.api.entity.EntityModelBindingAPI.Binding(binding.modelId(), binding.textureName());
+        });
+    }
+
 	public static void reload(ResourceManager manager) {
 		MODEL_RULES.clear();
 		DEFAULT_BINDINGS.clear();
@@ -155,17 +170,25 @@ public final class YSMCompatConfig {
 		if (!object.has("parameters") || !object.get("parameters").isJsonObject()) return Map.of();
 		Map<String, Float> result = new LinkedHashMap<>();
 		for (Map.Entry<String, JsonElement> entry : object.getAsJsonObject("parameters").entrySet()) {
-			if (result.size() >= YsmPresentationState.WIRE_MAX_PARAMETERS || !entry.getValue().isJsonPrimitive()
+			if (result.size() >= 128 || !entry.getValue().isJsonPrimitive()
 					|| !entry.getValue().getAsJsonPrimitive().isNumber()) continue;
 			float value;
 			try { value = entry.getValue().getAsFloat(); }
 			catch (RuntimeException ignored) { continue; }
-			if (!Float.isFinite(value) || Math.abs(value) > YsmPresentationState.WIRE_MAX_PARAMETER_VALUE) continue;
-			try { result.put(YsmPresentationState.normalizeParameter(entry.getKey()), value); }
+			if (!Float.isFinite(value) || Math.abs(value) > 1_000_000_000.0) continue;
+			try { result.put(normalizeParameter(entry.getKey()), value); }
 			catch (IllegalArgumentException ignored) { }
 		}
 		return result;
 	}
+
+    static String normalizeParameter(String name) {
+        String value = name.trim().toLowerCase(java.util.Locale.ROOT);
+        if (value.startsWith("variable.")) value = "v." + value.substring(9);
+        if (value.length() > 128 || !value.matches("v\\.(?:roaming\\.)?[a-z_][a-z0-9_]*") || value.equals("v.roaming"))
+            throw new IllegalArgumentException("Invalid numeric model input");
+        return value;
+    }
 
 	private static void loadRule(String source, String modelId, JsonObject object) {
 		if (StringUtils.isBlank(modelId)) {

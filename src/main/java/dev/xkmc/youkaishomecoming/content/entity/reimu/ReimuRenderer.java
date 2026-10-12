@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.content.entity.reimu;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleLayer;
+import dev.xkmc.youkaishomecoming.compat.ysm.YSMClientCompat;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -29,6 +30,9 @@ public class ReimuRenderer extends MobRenderer<MaidenEntity, ReimuModel<MaidenEn
 	public void render(MaidenEntity rumia, float yaw, float pTick, PoseStack pose, MultiBufferSource buffer,
 			int light) {
 		SpellCircleLayer.renderImpl(pose, buffer, light, rumia, pTick, entityRenderDispatcher.cameraOrientation());
+		if (YSMClientCompat.delegateRender(rumia, yaw, pTick, pose, buffer, light)) {
+			return;
+		}
 		super.render(rumia, yaw, pTick, pose, buffer, light);
 	}
 

@@ -35,9 +35,9 @@ public final class YsmClientPresentation {
 		Map<String, Float> bindingParameters = Map.of();
 		if (preview != null) bindingParameters = preview.parameters();
 		else {
-			var binding = YSMClientCompat.resolveBinding(entity);
-			if (binding != null && YsmModelPaths.same(binding.modelId(), model)) bindingParameters = binding.parameters();
-		}
+            var binding = YSMCompatConfig.defaultBinding(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
+            if (binding != null && YsmModelPaths.same(binding.modelId(), model)) bindingParameters = binding.parameters();
+        }
 		if (!(entity instanceof YsmRenderOverrideTarget target))
 			return new YsmPresentationResolver.Resolved(null, Map.of(), false, false);
 		var signals = target.getYsmSignals();
@@ -52,7 +52,7 @@ public final class YsmClientPresentation {
 			else if (state == null && signals.state().beaten()) signals = signals.advance(YsmPresentationSignals.Trigger.IDLE, false, target.getYsmPresentationTime());
 		}
 		var resolved = YsmPresentationResolver.resolve(model, YsmPresetBridge.presets(model), signals,
-				target.getYsmPresentation(), target.getYsmPresentationTime(), bindingParameters);
+				target.getYsmPresentationTime(), bindingParameters);
 		if (!resolved.beaten() && resolved.body() != null && !resolved.body().explicit() && !YsmSpellHintClient.animationOverride(entity).isEmpty())
 			return new YsmPresentationResolver.Resolved(null, resolved.parameters(), false, resolved.combatExpressionRouted());
 		return resolved;

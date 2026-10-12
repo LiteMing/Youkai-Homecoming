@@ -16,13 +16,15 @@ public final class YsmOpenYsmSupport {
 			Class.forName("rip.ysm.api.ExternalModelPackAPI", false, loader);
 			Class.forName("rip.ysm.api.ModelReference", false, loader);
 			Class.forName("rip.ysm.api.ExternalPresetAPI", false, loader);
+			Class.forName("rip.ysm.api.entity.EntityModelBindingAPI", false, loader);
+			Class.forName("rip.ysm.api.entity.EntityPresentationAPI", false, loader);
 			return true;
 		} catch (ClassNotFoundException | LinkageError ignored) {
 			return false;
 		}
 	}
 
-	/** Calls only the public OYSM editor contract; YH never constructs an OYSM screen. */
+	/** Spell preview offers a link to the public OYSM editor. */
 	public static boolean openEditor(String initialModel) {
 		if (!AVAILABLE) return false;
 		try {

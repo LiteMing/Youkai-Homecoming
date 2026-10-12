@@ -3,7 +3,6 @@ package dev.xkmc.youkaishomecoming.content.spell.preview;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
-import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
@@ -104,7 +103,6 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	private final java.util.IdentityHashMap<SpellAction, Integer> previewActionIds = new java.util.IdentityHashMap<>();
 	private String ysmModelOverride = "";
 	private String previewModel = "", previewTexture = "default";
-	private YsmPresentationState ysmPresentation = YsmPresentationState.EMPTY;
 	private YsmPresentationSignals ysmSignals = YsmPresentationSignals.EMPTY;
 	private String ysmTextureOverride = "";
 	private String ysmAnimationOverride = "";
@@ -314,7 +312,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	 */
 	public void tick() {
 		expireYsmRenderOverride();
-		expireYsmPresentation();
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationRuntime.tick(this);
 		tickFakeCaster();
 		// Auto-reset safety flag when entity count drops below limit
 		if (safetyTripped && localEntities.size() + pendingEntities.size() < maxEntityCount) {
@@ -807,7 +805,6 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	}
 
 	public void clear() {
-		ysmPresentation = YsmPresentationState.EMPTY;
 		ysmSignals = YsmPresentationSignals.EMPTY;
 		localEntities.clear();
 		pendingEntities.clear();
@@ -946,19 +943,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		return Math.max(0.0f, Math.min(64.0f, size));
 	}
 
-	@Override
-	public YsmPresentationState getYsmPresentation() {
-		return ysmPresentation;
-	}
-
 	public void setPreviewYsmBinding(String model, String texture) {
 		previewModel = YsmRenderOverrideTarget.normalizeYsmOverride(model);
 		previewTexture = texture == null || texture.isBlank() ? "default" : texture;
-	}
-
-	@Override
-	public void setYsmPresentation(YsmPresentationState state) {
-		ysmPresentation = state;
 	}
 
 	@Override
@@ -975,7 +962,6 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	/** Advances only the isolated model clock; no spell, damage, AI or world ticks. */
 	public void tickModelPreview() {
 		fakeCaster.tickCount++;
-		ysmPresentation = ysmPresentation.expire(getYsmPresentationTime());
 		var state = ysmSignals.state();
 		boolean walking = state == dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals.Trigger.WALK;
 		boolean flying = state == dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals.Trigger.FLY;
@@ -1288,11 +1274,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		@Override public String getYsmAnimationOverride() { return holder.getYsmAnimationOverride(); }
 		@Override public int getYsmOverrideTicksRemaining() { return holder.getYsmOverrideTicksRemaining(); }
 		@Override public String describeYsmRenderOverride() { return holder.describeYsmRenderOverride(); }
-		@Override public YsmPresentationState getYsmPresentation() { return holder.getYsmPresentation(); }
-		@Override public void setYsmPresentation(YsmPresentationState state) { holder.setYsmPresentation(state); }
 		@Override public long getYsmPresentationTime() { return holder.getYsmPresentationTime(); }
 		@Override public YsmPresentationSignals getYsmSignals() { return holder.getYsmSignals(); }
-		@Override public void setYsmSignals(YsmPresentationSignals signals) { holder.setYsmSignals(signals); }
+		@Override public void setYsmSignals(YsmPresentationSignals value) { holder.setYsmSignals(value); }
 		@Override public boolean canMutateYsmPresentation() { return true; }
 
 		@Override

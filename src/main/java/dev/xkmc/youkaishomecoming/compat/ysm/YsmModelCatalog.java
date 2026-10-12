@@ -85,7 +85,7 @@ public record YsmModelCatalog(Status status, String detail, List<String> animati
 		if (!parameter.isEmpty() && matcher.matches()) {
 			try {
 				float parsed = Float.parseFloat(matcher.group(2));
-				if (YsmPresentationState.normalizeParameter(matcher.group(1)).equals(parameter) && Float.isFinite(parsed)) value = parsed;
+				if (YSMCompatConfig.normalizeParameter(matcher.group(1)).equals(parameter) && Float.isFinite(parsed)) value = parsed;
 			} catch (IllegalArgumentException ignored) { }
 		}
 		return new Choice(label, expression, value);

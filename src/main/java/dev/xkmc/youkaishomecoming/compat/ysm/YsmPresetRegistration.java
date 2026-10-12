@@ -32,6 +32,7 @@ public final class YsmPresetRegistration {
 			Path file = modFile.getFile().getSecureJar().getPath("/" + RESOURCE);
 			if (!Files.isRegularFile(file)) return;
 			JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+            YSMCompatConfig.initialize(root);
 			Class<?> api = Class.forName("rip.ysm.api.ExternalPresetAPI", false, YsmPresetRegistration.class.getClassLoader());
 			api.getMethod("registerBindingKeys", Collection.class).invoke(null,
 					java.util.Arrays.stream(YsmPresentationSignals.Trigger.values()).map(YsmPresentationSignals.Trigger::id).toList());

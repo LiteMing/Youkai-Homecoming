@@ -77,6 +77,7 @@ public class YHClient {
 
 	@SubscribeEvent
 	public static void clientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(YSMClientCompat::register);
 		// 直接在这里注册醉酒效果渲染器
 		MinecraftForge.EVENT_BUS.register(DrunkEffectRenderer.class);
 		MinecraftForge.EVENT_BUS.register(ClientForgeEvents.class);
@@ -144,7 +145,6 @@ public class YHClient {
 		event.registerAbove(VanillaGuiOverlay.HOTBAR.id(), "auto_dodge_status", new AutoDodgeStatusOverlay());
 		event.registerAbove(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id(), "pvp_danmaku_status", new PvpDanmakuStatusOverlay());
 		event.registerAbove(VanillaGuiOverlay.POTION_ICONS.id(), "active_spell_hud", new ActiveSpellHudOverlay());
-		event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "ysm_debug", YSMClientCompat::renderDebugOverlay);
 	}
 
 	@SubscribeEvent

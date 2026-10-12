@@ -20,7 +20,6 @@ import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.LivingCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
-import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationState;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.nbt.CompoundTag;
@@ -51,8 +50,6 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	private static final EntityDataAccessor<Integer> YSM_MODEL_OVERRIDE_UNTIL = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Integer> YSM_TEXTURE_OVERRIDE_UNTIL = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Integer> YSM_ANIMATION_OVERRIDE_UNTIL = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
-	private static final EntityDataAccessor<CompoundTag> YSM_PRESENTATION = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
-	private final YsmPresentationState.Cache ysmPresentationCache = new YsmPresentationState.Cache();
 	private static final EntityDataAccessor<CompoundTag> YSM_SIGNALS = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
 	private final YsmPresentationSignals.Cache ysmSignalsCache = new YsmPresentationSignals.Cache();
 
@@ -89,7 +86,6 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		entityData.define(YSM_MODEL_OVERRIDE_UNTIL, 0);
 		entityData.define(YSM_TEXTURE_OVERRIDE_UNTIL, 0);
 		entityData.define(YSM_ANIMATION_OVERRIDE_UNTIL, 0);
-		entityData.define(YSM_PRESENTATION, new CompoundTag());
 		entityData.define(YSM_SIGNALS, new CompoundTag());
 	}
 
@@ -138,18 +134,8 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		super.tick();
 		if (!level().isClientSide()) {
 			expireYsmRenderOverride();
-			expireYsmPresentation();
+			dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationRuntime.tick(this);
 		}
-	}
-
-	@Override
-	public YsmPresentationState getYsmPresentation() {
-		return ysmPresentationCache.read(entityData.get(YSM_PRESENTATION));
-	}
-
-	@Override
-	public void setYsmPresentation(YsmPresentationState state) {
-		entityData.set(YSM_PRESENTATION, state.toTag());
 	}
 
 	@Override
@@ -452,16 +438,12 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	public void addAdditionalSaveData(CompoundTag nbt) {
 		super.addAdditionalSaveData(nbt);
 		nbt.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
-		nbt.put(YsmPresentationState.ENTITY_TAG, entityData.get(YSM_PRESENTATION).copy());
 	}
 
 	public void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
 		if (nbt.contains("auto-serial")) {
 			Wrappers.run(() -> TagCodec.fromTag(nbt.getCompound("auto-serial"), getClass(), this, (f) -> true));
-		}
-		if (nbt.contains(YsmPresentationState.ENTITY_TAG, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
-			entityData.set(YSM_PRESENTATION, nbt.getCompound(YsmPresentationState.ENTITY_TAG).copy());
 		}
 	}
 

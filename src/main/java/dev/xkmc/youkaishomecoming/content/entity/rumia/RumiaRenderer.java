@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.rumia;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleLayer;
+import dev.xkmc.youkaishomecoming.compat.ysm.YSMClientCompat;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -36,6 +37,9 @@ public class RumiaRenderer extends MobRenderer<RumiaEntity, RumiaModel<RumiaEnti
 	@Override
 	public void render(RumiaEntity rumia, float yaw, float pTick, PoseStack pose, MultiBufferSource buffer, int light) {
 		SpellCircleLayer.renderImpl(pose, buffer, light, rumia, pTick, entityRenderDispatcher.cameraOrientation());
+		if (YSMClientCompat.delegateRender(rumia, yaw, pTick, pose, buffer, light)) {
+			return;
+		}
 		super.render(rumia, yaw, pTick, pose, buffer, light);
 	}
 }

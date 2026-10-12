@@ -8,6 +8,11 @@ public final class CompanionFlightMathTest {
     private static void check(boolean value) { checks++; if (!value) throw new AssertionError("check " + checks); }
     private static void near(Point a, Point b) { check(Math.abs(a.x()-b.x()) < 1e-9 && Math.abs(a.y()-b.y()) < 1e-9 && Math.abs(a.z()-b.z()) < 1e-9); }
     public static void main(String[] args) {
+        check(dailyFollow(TargetMode.LEGACY, MovementMode.STEER));
+        check(dailyFollow(TargetMode.LEGACY, MovementMode.STEER_AVOIDANCE));
+        check(!dailyFollow(TargetMode.PLAYER_LOCAL, MovementMode.STEER_AVOIDANCE));
+        check(!dailyFollow(TargetMode.ABSOLUTE, MovementMode.STEER_AVOIDANCE));
+        check(!dailyFollow(TargetMode.LEGACY, MovementMode.LOCK_TO_TARGET));
         Point player = new Point(100, 80, -20);
         near(target(TargetMode.PLAYER_LOCAL, player, 0, new Point(2, -10, 3)), new Point(98, 70, -17));
         near(target(TargetMode.PLAYER_LOCAL, player, 90, new Point(2, -10, 3)), new Point(97, 70, -22));

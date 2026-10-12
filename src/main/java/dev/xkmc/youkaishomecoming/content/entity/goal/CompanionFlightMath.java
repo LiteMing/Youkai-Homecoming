@@ -3,7 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.goal;
 /** Deterministic target geometry shared by the Goal and narrow JVM checks. */
 public final class CompanionFlightMath {
     public enum TargetMode { LEGACY, PLAYER_LOCAL, PLAYER_WORLD, ABSOLUTE }
-    public enum MovementMode { STEER, LOCK_TO_TARGET }
+    public enum MovementMode { STEER, STEER_AVOIDANCE, LOCK_TO_TARGET }
     public enum FacingMode { TRAVEL, PLAYER_BODY, PLAYER_VIEW, KEEP }
     public record Point(double x, double y, double z) {}
     private CompanionFlightMath() {}
@@ -29,7 +29,7 @@ public final class CompanionFlightMath {
     }
 
     public static boolean dailyFollow(TargetMode targetMode, MovementMode movementMode) {
-        return targetMode == TargetMode.LEGACY && movementMode == MovementMode.STEER;
+        return targetMode == TargetMode.LEGACY && (movementMode == MovementMode.STEER || movementMode == MovementMode.STEER_AVOIDANCE);
     }
 
     public static Point slotTarget(Point player, float yaw, int slot, double spacing) {

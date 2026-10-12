@@ -98,22 +98,6 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         if (companionPlayer == null) return;
         tickCount++;
 
-        // A blocked sweep can leave the entity with zero velocity while the
-        // cached route remains technically active.  Replan once after a short
-        // stationary interval so a corner does not hold the companion forever.
-        if (lastPosition != null && sampledTarget != null
-                && youkai.position().distanceToSqr(lastPosition) < 0.0004
-                && youkai.position().distanceToSqr(sampledTarget) > 1.0) {
-            stalledTicks++;
-        } else {
-            stalledTicks = 0;
-        }
-        lastPosition = youkai.position();
-        if (stalledTicks >= 6) {
-            planner.replanNow();
-            stalledTicks = 0;
-        }
-
         // This Goal owns movement. Prevent FlyingMoveControl from adding a
         // second acceleration or changing the configured facing after tick().
         youkai.getNavigation().stop();
@@ -129,6 +113,23 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         settingsJson = json;
         var config = dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON;
         boolean daily = dailyFollow(settings.targetMode(), settings.movementMode());
+        boolean avoidance = daily && settings.movementMode() == MovementMode.STEER_AVOIDANCE;
+        // A blocked sweep can leave the entity with zero velocity while the
+        // cached route remains technically active.  Replan once after a short
+        // stationary interval so a corner does not hold the companion forever.
+        if (avoidance && lastPosition != null && sampledTarget != null
+                && youkai.position().distanceToSqr(lastPosition) < 0.0004
+                && youkai.position().distanceToSqr(sampledTarget) > 1.0) {
+            stalledTicks++;
+        } else {
+            stalledTicks = 0;
+        }
+        lastPosition = youkai.position();
+        if (stalledTicks >= 6) {
+            planner.replanNow();
+            stalledTicks = 0;
+        }
+
         int previousSlot = slot;
         if (daily && config.companionAutomaticSlots.get()) {
             if (slotRegistry == null) {
@@ -157,7 +158,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
             youkai.getPersistentData().putString("yh_companion_flight_status", "BLOCKED_TARGET");
             return;
         }
-        if ((!daily || settings.movementMode() == MovementMode.LOCK_TO_TARGET) && !validEndpoint(requested)) {
+        boolean lockToTarget = settings.movementMode() == MovementMode.LOCK_TO_TARGET;
+        if (lockToTarget && !withinBuildHeight(sampledTarget) || !daily && !validEndpoint(requested)) {
             planner.reset();
             youkai.setDeltaMovement(Vec3.ZERO);
             youkai.getPersistentData().putString("yh_companion_flight_status", "BLOCKED_TARGET");
@@ -165,9 +167,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         }
         youkai.getPersistentData().putString("yh_companion_flight_status", "ACTIVE");
         Vec3 effectiveTarget = sampledTarget;
-        boolean lockToTarget = settings.movementMode() == MovementMode.LOCK_TO_TARGET;
         boolean farCatchUp = youkai.position().distanceToSqr(effectiveTarget) > 50 * 50
-                && (!daily || validEndpoint(requested));
+                && withinBuildHeight(effectiveTarget) && validEndpoint(requested);
         if (lockToTarget || farCatchUp) {
             youkai.getNavigation().stop();
             youkai.teleportTo(effectiveTarget.x, effectiveTarget.y, effectiveTarget.z);
@@ -192,9 +193,11 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
             velocity = new Vec3(curVel.x * 0.40, curVel.y * 0.40 + bobVy, curVel.z * 0.40);
             if (velocity.length() > settings.maxSpeed()) velocity = velocity.normalize().scale(settings.maxSpeed());
         }
-        boolean routeActive = daily && planner.hasRoute();
-        boolean directBlocked = daily && dist3D > 0.8 && !routeActive && !validSweep(velocity);
-        if (daily && (routeActive || directBlocked)) {
+        avoidance &= withinBuildHeight(youkai.position()) && withinBuildHeight(sampledTarget);
+        if (!avoidance) planner.reset();
+        boolean routeActive = avoidance && planner.hasRoute();
+        boolean directBlocked = avoidance && dist3D > 0.8 && !routeActive && !validSweep(velocity);
+        if (avoidance && (routeActive || directBlocked)) {
             int plannerHorizon = config.companionPlannerHorizon.get();
             int plannerReplanTicks = config.companionPlannerReplanTicks.get();
             if (planner.shouldPlan(requested, tickCount, plannerReplanTicks)) {
@@ -244,8 +247,7 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         if (settings.targetMode() == TargetMode.ABSOLUTE
                 && !settings.dimension().equals(level.dimension().location().toString())) return false;
         var box = youkai.getBoundingBox().move(new Vec3(target.x(), target.y(), target.z()).subtract(youkai.position()));
-        if (box.minY < level.getMinBuildHeight() || box.maxY > level.getMaxBuildHeight()
-                || !level.getWorldBorder().isWithinBounds(box)) return false;
+        if (!level.getWorldBorder().isWithinBounds(box)) return false;
         return level.hasChunkAt(BlockPos.containing(box.minX, box.minY, box.minZ))
                 && level.hasChunkAt(BlockPos.containing(box.maxX, box.maxY, box.maxZ));
     }
@@ -254,6 +256,12 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         var level = youkai.level();
         var box = youkai.getBoundingBox().move(new Vec3(target.x(), target.y(), target.z()).subtract(youkai.position()));
         return level.noCollision(youkai, box);
+    }
+
+    private boolean withinBuildHeight(Vec3 position) {
+        var box = youkai.getBoundingBox().move(position.subtract(youkai.position()));
+        return box.minY >= youkai.level().getMinBuildHeight()
+                && box.maxY <= youkai.level().getMaxBuildHeight();
     }
 
     private boolean validSweep(Vec3 displacement) {

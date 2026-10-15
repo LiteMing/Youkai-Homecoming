@@ -124,7 +124,8 @@ public abstract class BaseProjectile extends AsyncProjectile {
 				return;
 			}
 			var owner = getOwner();
-			if (tickCount >= lifetime() + 10 || owner == null || !owner.isAlive()) {
+			if (tickCount >= lifetime() + 10 || (!retainsOwnerAfterRemoval()
+					&& (owner == null || !owner.isAlive()))) {
 				data.removed = true;
 				markErased(false);
 			}

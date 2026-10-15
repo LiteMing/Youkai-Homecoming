@@ -406,21 +406,21 @@ public class YHBaseDanmakuEntity extends BaseProjectile implements IYHDanmaku {
 	private void syncBounceToClient(Vec3 pos, Vec3 vel, int bounceCount) {
 		if (getOwner() instanceof LivingEntity le && !level().isClientSide) {
 			dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toTrackingPlayers(
-					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), pos, vel, bounceCount, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.BOUNCE), le);
+					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), pos, vel, bounceCount, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.BOUNCE), dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager.trackingEntity(le));
 		}
 	}
 
 	private void syncHoldToClient(Vec3 holdPos, Vec3 incomingVel) {
 		if (getOwner() instanceof LivingEntity le && !level().isClientSide) {
 			dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toTrackingPlayers(
-					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), holdPos, incomingVel, 0, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.HOLD), le);
+					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), holdPos, incomingVel, 0, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.HOLD), dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager.trackingEntity(le));
 		}
 	}
 
 	private void syncContinueToClient(Vec3 resumePos, Vec3 vel) {
 		if (getOwner() instanceof LivingEntity le && !level().isClientSide) {
 			dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toTrackingPlayers(
-					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), resumePos, vel, 0, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.CONTINUE), le);
+					new dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket(getId(), resumePos, vel, 0, dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.ResetKind.CONTINUE), dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager.trackingEntity(le));
 		}
 	}
 

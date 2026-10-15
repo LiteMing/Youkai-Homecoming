@@ -335,6 +335,20 @@ public class GrazeHelper {
 		return "item:" + BuiltInRegistries.ITEM.getKey(stack.getItem());
 	}
 
+	/** Possession, independent of cooldown, payment or combat availability. */
+	public static boolean hasSpellSourceCard(Player player, String cardKey) {
+		Predicate<ItemStack> matches = stack -> !stack.isEmpty()
+				&& stack.getItem() instanceof ISpellItem && cardKey.equals(spellCardKey(stack));
+		var inventory = player.getInventory();
+		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+			if (matches.test(inventory.getItem(slot))) return true;
+		}
+		// Dragging a card between slots still counts as carrying it. Container
+		// slots themselves do not: a card deposited in a chest has left the player.
+		if (player.containerMenu != null && matches.test(player.containerMenu.getCarried())) return true;
+		return !CuriosManager.findFirstSpellItem(player, matches).isEmpty();
+	}
+
 	public static boolean tryForceCloseSpell(ServerPlayer player, ItemStack stack) {
 		if (!SpellContainer.hasActiveSpell(player)) return false;
 		var cap = GrazeCapability.HOLDER.get(player);

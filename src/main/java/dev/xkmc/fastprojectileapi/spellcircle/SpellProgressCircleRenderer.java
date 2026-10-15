@@ -8,6 +8,7 @@ import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.spell.SpellProgressColor;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
@@ -41,6 +42,11 @@ public final class SpellProgressCircleRenderer {
 				pose, buffer, SpellRenderState.getSpell(TEX), entity.tickCount + pTick, light);
 		handle.alpha = alpha;
 		pose.pushPose();
+		if (progress.preparing()) {
+			renderTimeProgress(handle, progress, pTick);
+			pose.popPose();
+			return;
+		}
 		SpellComponent.Stroke hpOutline = stroke(HP_RADIUS, 2.8f, HP_OUTLINE_Z, outlineColor(entity));
 		renderHealthProgress(handle, hpOutline, progress, true);
 		SpellComponent.Stroke hpBackground = stroke(HP_RADIUS, 2.0f, HP_BACKGROUND_Z, "0x55445555");
@@ -48,13 +54,17 @@ public final class SpellProgressCircleRenderer {
 		SpellComponent.Stroke hp = stroke(HP_RADIUS, 1.6f, HP_PROGRESS_Z, "0xFFFFFFFF");
 		renderHealthProgress(handle, hp, progress, false);
 		renderHealthMarkers(handle, progress);
+		renderTimeProgress(handle, progress, pTick);
+		pose.popPose();
+	}
+
+	private static void renderTimeProgress(SpellComponent.RenderHandle handle, Progress progress, float pTick) {
 		if (progress.durationTicks() > 0) {
 			SpellComponent.Stroke timeBackground = stroke(46, 1.6f, 0.05f, "0x55445555");
 			timeBackground.render(handle);
 			SpellComponent.Stroke time = stroke(46, 1.6f, 0.05f, "0xFF55D9FF");
 			renderRemainingProgress(handle, time, progress.timeRatio(pTick));
 		}
-		pose.popPose();
 	}
 
 	private static String outlineColor(Entity entity) {
@@ -151,7 +161,8 @@ public final class SpellProgressCircleRenderer {
 			if (state == null || !state.active()) return null;
 			return new Progress(state.healthLeft(), state.healthTotal(), state.segmentMaxHealth(),
 					state.elapsedTicks(), state.targetTicks(), state.receivedTick(),
-					state.completedHealth(), state.healthSegments().length, state.healthSegments());
+					state.completedHealth(), state.healthSegments().length, state.healthSegments(),
+					state.state() == CertificationState.PREPARE);
 		}
 		if (entity instanceof Player) {
 			if (entity == Minecraft.getInstance().player) {
@@ -159,7 +170,8 @@ public final class SpellProgressCircleRenderer {
 				if (trial != null && trial.active()) {
 					return new Progress(trial.healthLeft(), trial.healthTotal(), trial.segmentMaxHealth(),
 							trial.elapsedTicks(), trial.targetTicks(), trial.receivedTick(),
-							trial.completedHealth(), trial.healthSegments().length, trial.healthSegments());
+							trial.completedHealth(), trial.healthSegments().length, trial.healthSegments(),
+							trial.state() == CertificationState.PREPARE);
 				}
 				var own = GrazeCapability.HOLDER.get((Player) entity).getPlayerSpellStatus();
 				if (own.active()) {
@@ -193,11 +205,18 @@ public final class SpellProgressCircleRenderer {
 
 	private record Progress(float health, float maxHealth, float segmentMaxHealth,
 							int elapsedTicks, int durationTicks, int receivedTick,
-							int completedHealth, int segmentCount, int[] healthSegments) {
+							int completedHealth, int segmentCount, int[] healthSegments, boolean preparing) {
+		private Progress(float health, float maxHealth, float segmentMaxHealth,
+				int elapsedTicks, int durationTicks, int receivedTick, int completedHealth,
+				int segmentCount, int[] healthSegments) {
+			this(health, maxHealth, segmentMaxHealth, elapsedTicks, durationTicks, receivedTick,
+					completedHealth, segmentCount, healthSegments, false);
+		}
+
 		private Progress(float health, float maxHealth, int elapsedTicks, int durationTicks,
 						  int receivedTick, int completedHealth, int segmentCount) {
 			this(health, maxHealth, maxHealth, elapsedTicks, durationTicks, receivedTick,
-					completedHealth, segmentCount, new int[0]);
+					completedHealth, segmentCount, new int[0], false);
 		}
 
 		float healthRatio() {

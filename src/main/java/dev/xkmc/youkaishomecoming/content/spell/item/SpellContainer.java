@@ -5,6 +5,8 @@ import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
 import dev.xkmc.l2library.capability.conditionals.*;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
+import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
 import dev.xkmc.youkaishomecoming.content.spell.SpellProgressColor;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
@@ -19,6 +21,7 @@ import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -35,8 +38,16 @@ public class SpellContainer extends ConditionalToken {
 
 	private static final Provider PVD = new Provider();
 
+	private static SpellContainer get(Player player) {
+		var conditionals = ConditionalData.HOLDER.get(player);
+		// While ticking, L2Library holds live tokens in its iteration snapshot.
+		// getOrCreateData alone would create a replacement in the pending map.
+		SpellContainer current = conditionals.getData(SPELL);
+		return current != null ? current : conditionals.getOrCreateData(PVD, PVD);
+	}
+
 	public static void clear(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		data.clearSpellState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
 		erase(data.combatItemCache);
 		erase(data.ambientItemCache);
@@ -45,7 +56,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Revoke spell/non-spell casts without touching ordinary item projectiles or combat resources. */
 	public static void clearSpellCasts(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		data.clearSpellState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
 		GrazeCapability.HOLDER.get(sp).clearActiveNonSpellCard();
 		DanmakuManager.flushErases();
@@ -53,7 +64,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Clear spell output and item projectiles fired during the current STG combat only. */
 	public static void clearCombat(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		data.clearSpellState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
 		erase(data.combatItemCache);
 		DanmakuManager.flushErases();
@@ -61,22 +72,33 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Remove loose item projectiles from before STG combat without touching the new combat state. */
 	public static void clearOutsideCombat(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		erase(data.ambientItemCache);
 		DanmakuManager.flushErases();
 	}
 
 	/** Track a loose item projectile in the combat domain it was fired from. */
 	public static void track(ServerPlayer sp, SimplifiedProjectile e, boolean combatScoped) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		(combatScoped ? data.combatItemCache : data.ambientItemCache).add(e);
 	}
 
 	public static void trackProxy(ServerPlayer sp, DanmakuProxyEntity proxy, @Nullable String cardKey) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		proxy.bindCardKey(cardKey);
 		data.proxies.add(proxy);
 		if (proxy.cardType() != SpellCardType.NON_SPELL) data.activeSpellCardKey = cardKey;
+	}
+
+	/** Item casts retain their source; normal consumption of single-use cards is exempt. */
+	public static void bindSourceCard(ServerPlayer sp, ItemStack stack, boolean singleUse) {
+		var data = get(sp);
+		String requiredKey = singleUse ? null : GrazeHelper.spellCardKey(stack);
+		if (stack.getItem() instanceof DynamicSpellItem && DynamicSpellItem.isNonSpell(stack)) {
+			data.requiredNonSpellCardKey = requiredKey;
+		} else {
+			data.requiredSpellCardKey = requiredKey;
+		}
 	}
 
 	/**
@@ -84,19 +106,20 @@ public class SpellContainer extends ConditionalToken {
 	 * card and the non-spell projectiles already in flight.
 	 */
 	public static void clearActiveNonSpell(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		for (var proxy : List.copyOf(data.proxies)) {
 			if (!proxy.isRemoved() && proxy.cardType() == SpellCardType.NON_SPELL) {
 				proxy.stopGenerationPreserveDanmaku();
 			}
 		}
 		data.proxies.removeIf(DanmakuProxyEntity::isRemoved);
+		data.requiredNonSpellCardKey = null;
 		GrazeCapability.HOLDER.get(sp).clearActiveNonSpellCard();
 		DanmakuManager.flushErases();
 	}
 
 	public static boolean forceCloseActiveSpell(ServerPlayer sp, @Nullable String fallbackCardKey) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		if (data.spells.isEmpty() && data.proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
 			return false;
 		}
@@ -115,25 +138,25 @@ public class SpellContainer extends ConditionalToken {
 
 	/** True while the player is releasing a spell card (an active proxy exists). */
 	public static boolean hasActiveProxy(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		return data.proxies.stream().anyMatch(DanmakuProxyEntity::isGenerating);
 	}
 
 	/** True while either a legacy or data-driven player spell is being released. */
 	public static boolean hasActiveSpell(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		return !data.spells.isEmpty() ||
 				data.proxies.stream().anyMatch(DanmakuProxyEntity::isGenerating);
 	}
 
 	/** Exact ownership check for presentation attached to a legacy player spell. */
 	public static boolean isActiveItemSpell(Player player, ItemSpell spell) {
-		return ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD).spells.contains(spell);
+		return get(player).spells.contains(spell);
 	}
 
 	/** True only for a real spell card; an enabled non-spell remains an ordinary attack. */
 	public static boolean hasActiveSpellCard(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		return !data.spells.isEmpty() || data.proxies.stream().anyMatch(proxy ->
 				!proxy.isRemoved() && proxy.cardType() != SpellCardType.NON_SPELL);
 	}
@@ -145,7 +168,7 @@ public class SpellContainer extends ConditionalToken {
 
 	@Nullable
 	public static ActiveSpellInfo activeSpellInfo(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		DanmakuProxyEntity proxy = data.proxies.stream()
 				.filter(SpellContainer::isActiveSpellCardProxy).findFirst().orElse(null);
 		if (proxy == null || proxy.getSpellRuntime() == null
@@ -157,7 +180,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Clear all player-owned spell output when a beaten state starts. */
 	public static void clearForBeaten(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		boolean active = !data.spells.isEmpty() || !data.cache.isEmpty() ||
 				!data.combatItemCache.isEmpty() || !data.ambientItemCache.isEmpty() ||
 				data.proxies.stream().anyMatch(proxy -> !proxy.isRemoved());
@@ -168,7 +191,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** True when an active data-driven spell currently owns the player's movement. */
 	public static boolean restrictsManualMovement(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		return data.proxies.stream().anyMatch(proxy -> !proxy.isRemoved() && proxy.restrictsManualMovement());
 	}
 
@@ -192,7 +215,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Server-authoritative snapshot used by the PVP spell-circle projection. */
 	public static ActiveSpellStatus activeSpellStatus(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		DanmakuProxyEntity proxy = data.proxies.stream()
 				.filter(SpellContainer::isActiveSpellCardProxy).findFirst().orElse(null);
 		if (proxy == null) return ActiveSpellStatus.NONE;
@@ -211,7 +234,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** True while a spellcard_init plan is protecting the active player spell. */
 	public static boolean hasActiveSpellBar(Player player) {
-		var data = ConditionalData.HOLDER.get(player).getOrCreateData(PVD, PVD);
+		var data = get(player);
 		return data.spellBarMax > 0 && data.proxies.stream().anyMatch(SpellContainer::isActiveSpellCardProxy);
 	}
 
@@ -227,7 +250,7 @@ public class SpellContainer extends ConditionalToken {
 	 * breaks the spell and costs one LIFE.
 	 */
 	public static void startSpellBar(ServerPlayer sp, int maxHp, @Nullable String cardKey, Component spellName) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		data.endSpellBar(sp);
 		data.spellBarMax = Math.max(1, maxHp);
 		data.spellBarValue = data.spellBarMax;
@@ -238,7 +261,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Initializes dynamic health and reconciles the total shield after a runtime phase switch. */
 	public static void syncRuntimeSpellBar(ServerPlayer sp, DanmakuProxyEntity proxy) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		if (!data.proxies.contains(proxy)) return;
 		var runtime = proxy.getSpellRuntime();
 		if (runtime == null || runtime.getSpellHealthTotal() <= 0) {
@@ -260,7 +283,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Refreshes the player and opponent Bossbars from the proxy's current tick. */
 	public static void refreshSpellBossBar(ServerPlayer sp, DanmakuProxyEntity proxy) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		if (data.spellBarMax > 0 && data.proxies.contains(proxy) && !proxy.isRemoved()) {
 			data.syncPlayerSpellStatus(sp);
 		}
@@ -268,10 +291,11 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Removes a proxy-owned Bossbar even when the capability token is discarded first. */
 	public static void onProxyRemoved(ServerPlayer sp, DanmakuProxyEntity proxy) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		if (!data.proxies.remove(proxy)) return;
-		if (data.proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
+		if (data.spells.isEmpty() && data.proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
 			data.activeSpellCardKey = null;
+			data.requiredSpellCardKey = null;
 			data.endSpellBar(sp);
 			data.lockPos = null;
 		} else if (data.spellBarMax > 0) {
@@ -279,6 +303,7 @@ public class SpellContainer extends ConditionalToken {
 		}
 		if (data.proxies.stream().noneMatch(other -> other.isGenerating()
 				&& other.cardType() == SpellCardType.NON_SPELL)) {
+			data.requiredNonSpellCardKey = null;
 			GrazeCapability.HOLDER.get(sp).clearActiveNonSpellCard();
 		}
 	}
@@ -302,7 +327,7 @@ public class SpellContainer extends ConditionalToken {
 	}
 
 	public static void removeSpellBar(ServerPlayer sp) {
-		ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD).endSpellBar(sp);
+		get(sp).endSpellBar(sp);
 	}
 
 	/**
@@ -320,7 +345,7 @@ public class SpellContainer extends ConditionalToken {
 	@Nullable
 	public static GrazeCapability.HitType consumeSpellBarHit(ServerPlayer sp, @Nullable LivingEntity source,
 			float damage, boolean playerSpellProjectile) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		if (data.spellBarMax <= 0) {
 			return null;
 		}
@@ -364,7 +389,7 @@ public class SpellContainer extends ConditionalToken {
 
 	/** Interrupt the currently released spell card (erases its danmaku). */
 	public static void breakActiveSpell(ServerPlayer sp) {
-		var data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		var data = get(sp);
 		for (var proxy : List.copyOf(data.proxies)) {
 			if (isActiveSpellCardProxy(proxy)) {
 				proxy.eraseAllDanmaku(null);
@@ -384,6 +409,11 @@ public class SpellContainer extends ConditionalToken {
 	private Component spellBarName;
 	@Nullable
 	private String activeSpellCardKey;
+	@SerialClass.SerialField
+	@Nullable
+	private String requiredSpellCardKey;
+	@Nullable
+	private String requiredNonSpellCardKey;
 	@Nullable
 	private ServerBossEvent ownSpellBossEvent;
 	@Nullable
@@ -482,7 +512,7 @@ public class SpellContainer extends ConditionalToken {
 		if (!SpellPermissionService.canCast(sp)) return;
 		ItemSpell spell = sup.get();
 		spell.start(sp, target);
-		SpellContainer data = ConditionalData.HOLDER.get(sp).getOrCreateData(PVD, PVD);
+		SpellContainer data = get(sp);
 		data.spells.add(spell);
 		data.activeSpellCardKey = cardKey;
 	}
@@ -507,6 +537,8 @@ public class SpellContainer extends ConditionalToken {
 		spells.clear();
 		proxies.clear();
 		activeSpellCardKey = null;
+		requiredSpellCardKey = null;
+		requiredNonSpellCardKey = null;
 		endSpellBar(sp);
 	}
 
@@ -519,6 +551,7 @@ public class SpellContainer extends ConditionalToken {
 		spells.clear();
 		proxies.removeIf(DanmakuProxyEntity::isRemoved);
 		activeSpellCardKey = null;
+		requiredSpellCardKey = null;
 		endSpellBar(sp);
 	}
 
@@ -535,6 +568,15 @@ public class SpellContainer extends ConditionalToken {
 
 	@Override
 	public boolean tick(Player player) {
+		if (player instanceof ServerPlayer sp) {
+			if (requiredSpellCardKey != null && !GrazeHelper.hasSpellSourceCard(sp, requiredSpellCardKey)) {
+				forceCloseActiveSpell(sp, requiredSpellCardKey);
+				requiredSpellCardKey = null;
+			}
+			if (requiredNonSpellCardKey != null && !GrazeHelper.hasSpellSourceCard(sp, requiredNonSpellCardKey)) {
+				clearActiveNonSpell(sp);
+			}
+		}
 		if (player instanceof ServerPlayer sp && !SpellPermissionService.canCast(sp)
 				&& (!spells.isEmpty() || !proxies.isEmpty())) {
 			clearSpellState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
@@ -554,10 +596,12 @@ public class SpellContainer extends ConditionalToken {
 		proxies.removeIf(DanmakuProxyEntity::isRemoved);
 		if (spells.isEmpty() && proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
 			activeSpellCardKey = null;
+			requiredSpellCardKey = null;
 		}
 		if (proxies.stream().noneMatch(proxy -> proxy.isGenerating()
 				&& proxy.cardType() == SpellCardType.NON_SPELL) && player instanceof ServerPlayer sp) {
 			GrazeCapability.HOLDER.get(sp).clearActiveNonSpellCard();
+			requiredNonSpellCardKey = null;
 		}
 		if (proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy) && spellBarMax > 0) {
 			// spell ended naturally: drop the bar

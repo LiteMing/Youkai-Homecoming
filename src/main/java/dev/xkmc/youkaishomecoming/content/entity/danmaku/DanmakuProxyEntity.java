@@ -412,6 +412,10 @@ public class DanmakuProxyEntity extends PathfinderMob
 		return danmakuHolder.eraseAllDanmakuAndCount(this, player);
 	}
 
+	public boolean eraseDanmaku(SimplifiedProjectile projectile) {
+		return danmakuHolder.eraseProjectile(this, projectile, true);
+	}
+
 	public int eraseDanmakuInRadius(Vec3 center, double radius, @Nullable Player player) {
 		return danmakuHolder.eraseDanmakuInRadius(this, center, radius, player);
 	}

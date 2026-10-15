@@ -23,7 +23,8 @@ public class CertificationStartRequestToServer extends SerialPacketBase {
 	public String quoteId = "";
 
 	@SerialClass.SerialField
-	public byte[] snapshotPng = new byte[0];
+	// l2serial allocates incoming arrays only when their initial value is null.
+	public byte[] snapshotPng;
 
 	@SerialClass.SerialField
 	public boolean freshSnapshot;
@@ -65,6 +66,11 @@ public class CertificationStartRequestToServer extends SerialPacketBase {
 						YHLangData.CERT_START_REJECTED.get()), false);
 			} else if (snapshotPng != null && snapshotPng.length > 0) {
 				CertifiedSpellStorage.saveSnapshot(player.server, quote.definitionHash(), snapshotPng);
+				// Refresh existing viewers too, including a previously cached face of this definition.
+				for (ServerPlayer viewer : player.server.getPlayerList().getPlayers()) {
+					dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toClientPlayer(
+							new CertifiedSpellSnapshotToClient(quote.definitionHash(), snapshotPng), viewer);
+				}
 			}
 		});
 		context.setPacketHandled(true);

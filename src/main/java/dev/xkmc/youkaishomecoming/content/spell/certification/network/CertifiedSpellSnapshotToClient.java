@@ -15,7 +15,8 @@ public class CertifiedSpellSnapshotToClient extends SerialPacketBase {
 	public String hash = "";
 
 	@SerialClass.SerialField
-	public byte[] pngBytes = new byte[0];
+	// l2serial allocates incoming arrays only when their initial value is null.
+	public byte[] pngBytes;
 
 	public CertifiedSpellSnapshotToClient() {
 	}
@@ -28,7 +29,7 @@ public class CertifiedSpellSnapshotToClient extends SerialPacketBase {
 	@Override
 	public void handle(NetworkEvent.Context context) {
 		context.enqueueWork(() -> {
-			if (hash != null && !hash.isBlank() && pngBytes.length > 0) {
+			if (hash != null && !hash.isBlank() && pngBytes != null) {
 				SpellCardTextureCache.onSnapshotReceived(hash, pngBytes);
 			}
 		});

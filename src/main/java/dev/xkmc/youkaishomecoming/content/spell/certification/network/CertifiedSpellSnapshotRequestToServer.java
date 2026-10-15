@@ -28,11 +28,9 @@ public class CertifiedSpellSnapshotRequestToServer extends SerialPacketBase {
 		ServerPlayer player = context.getSender();
 		if (player == null) return;
 		context.enqueueWork(() -> {
-			if (hash == null || hash.isBlank()) return;
+			if (hash == null || !hash.matches("[0-9a-f]{64}")) return;
 			byte[] bytes = CertifiedSpellStorage.loadSnapshot(player.server, hash);
-			if (bytes != null && bytes.length > 0) {
-				YoukaisHomecoming.HANDLER.toClientPlayer(new CertifiedSpellSnapshotToClient(hash, bytes), player);
-			}
+			YoukaisHomecoming.HANDLER.toClientPlayer(new CertifiedSpellSnapshotToClient(hash, bytes), player);
 		});
 		context.setPacketHandled(true);
 	}

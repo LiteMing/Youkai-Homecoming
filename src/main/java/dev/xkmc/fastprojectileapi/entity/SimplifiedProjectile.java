@@ -26,6 +26,7 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 	private UUID ownerUUID;
 	@Nullable
 	private Entity cachedOwner;
+	private boolean retainOwnerAfterRemoval;
 	private final Set<UUID> ignoredEntityIds = new HashSet<>();
 
 	public SimplifiedProjectile(EntityType<?> pEntityType, Level pLevel) {
@@ -119,7 +120,7 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 
 	@Nullable
 	public Entity getOwner() {
-		if (cachedOwner != null && !cachedOwner.isRemoved()) {
+		if (cachedOwner != null && (retainOwnerAfterRemoval || !cachedOwner.isRemoved())) {
 			return cachedOwner;
 		} else if (ownerUUID != null && level() instanceof ServerLevel) {
 			cachedOwner = ((ServerLevel) level()).getEntity(ownerUUID);
@@ -127,6 +128,15 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 		} else {
 			return null;
 		}
+	}
+
+	/** Explicit runtime opt-in for draining projectiles; normal owner lookup is unchanged. */
+	public void retainOwnerAfterRemoval() {
+		retainOwnerAfterRemoval = true;
+	}
+
+	public boolean retainsOwnerAfterRemoval() {
+		return retainOwnerAfterRemoval;
 	}
 
 	@OverridingMethodsMustInvokeSuper
@@ -171,6 +181,7 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 		buffer.writeLong(level().getGameTime() - tickCount);
 		var owner = getOwner();
 		buffer.writeInt(owner == null ? -1 : owner.getId());
+		buffer.writeBoolean(retainOwnerAfterRemoval);
 	}
 
 	@OverridingMethodsMustInvokeSuper
@@ -187,6 +198,7 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 				setOwner(e);
 			}
 		}
+		retainOwnerAfterRemoval = data.readBoolean();
 	}
 
 	public abstract boolean isValid();

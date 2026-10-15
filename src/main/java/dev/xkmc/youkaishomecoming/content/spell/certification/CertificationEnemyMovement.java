@@ -46,15 +46,8 @@ public class CertificationEnemyMovement {
 		if (velocity.lengthSqr() > maxSpeed * maxSpeed) {
 			velocity = velocity.normalize().scale(maxSpeed);
 		}
-		Vec3 before = entity.position();
 		entity.move(MoverType.SELF, velocity);
-		if (entity.position().distanceToSqr(before) + 1.0e-6 < velocity.lengthSqr() * 0.25) {
-			// A wall blocked the waypoint. Re-pick from the free-point filter instead
-			// of repeatedly pushing the entity into the same block.
-			waypoint = null;
-			waypointTimer = 0;
-			velocity = Vec3.ZERO;
-		}
+		entity.setDeltaMovement(Vec3.ZERO);
 	}
 
 	private void pickWaypoint(SpellCertificationEntity entity) {

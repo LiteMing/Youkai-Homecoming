@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.spell.shooter;
 import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
+import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.l2serial.serialization.codec.PacketCodec;
 import dev.xkmc.l2serial.serialization.codec.TagCodec;
@@ -10,6 +11,8 @@ import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemLaserEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.TextDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuColor;
@@ -29,6 +32,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -39,10 +43,11 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Objects;
 
 @SerialClass
-public class ShooterEntity extends ProjectileHealthEntity implements LivingCardHolder, SpellCircleHolder, MoverOwner, YsmRenderOverrideTarget {
+public class ShooterEntity extends ProjectileHealthEntity implements LivingCardHolder, SpellCircleHolder, MoverOwner, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
 
 	private static final EntityDataAccessor<String> YSM_MODEL_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDataAccessor<String> YSM_TEXTURE_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.STRING);
@@ -55,6 +60,10 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@SerialClass.SerialField
 	private ShooterData data = ShooterData.EMPTY;
+	@SerialClass.SerialField
+	private DanmakuDeathMode danmakuDeathMode = DanmakuDeathMode.DRAIN;
+	private final ArrayList<SimplifiedProjectile> emittedDanmaku = new ArrayList<>();
+	private boolean deathDanmakuCleanupDone;
 	private final float[] inheritedBulletDamage = new float[YHDanmaku.Bullet.values().length];
 	private final float[] inheritedLaserDamage = new float[YHDanmaku.Laser.values().length];
 	private boolean hasInheritedDamage;
@@ -75,6 +84,46 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	public ShooterEntity(EntityType<? extends LivingEntity> type, Level level) {
 		super(type, level);
+	}
+
+	@Override
+	public DanmakuDeathMode getDanmakuDeathMode() {
+		return danmakuDeathMode;
+	}
+
+	@Override
+	public void setDanmakuDeathMode(DanmakuDeathMode mode) {
+		danmakuDeathMode = Objects.requireNonNull(mode, "mode");
+	}
+
+	@Override
+	public void die(DamageSource source) {
+		super.die(source);
+		if (dead) finishEmittedDanmaku();
+	}
+
+	@Override
+	public void remove(RemovalReason reason) {
+		if (reason == RemovalReason.KILLED || reason == RemovalReason.DISCARDED) {
+			finishEmittedDanmaku();
+		}
+		super.remove(reason);
+	}
+
+	private void finishEmittedDanmaku() {
+		if (level().isClientSide() || deathDanmakuCleanupDone) return;
+		deathDanmakuCleanupDone = true;
+		if (spellCard != null) spellCard.reset();
+		// The same list covers world entities and shots forwarded to a shared proxy.
+		for (var projectile : emittedDanmaku) {
+			if (getDanmakuDeathMode() == DanmakuDeathMode.CLEAR) {
+				if (nonSpellHost == null || !nonSpellHost.eraseDanmaku(projectile)) projectile.markErased(true);
+			} else {
+				projectile.retainOwnerAfterRemoval();
+			}
+		}
+		emittedDanmaku.clear();
+		DanmakuManager.flushErases();
 	}
 
 	@Override
@@ -133,6 +182,8 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		}
 		super.tick();
 		if (!level().isClientSide()) {
+			emittedDanmaku.removeIf(projectile -> projectile.isRemoved() || !projectile.isValid());
+			if (!isAlive()) finishEmittedDanmaku();
 			expireYsmRenderOverride();
 			dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationRuntime.tick(this);
 		}
@@ -241,8 +292,20 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public void shoot(Entity danmaku) {
+		if (deathDanmakuCleanupDone && getDanmakuDeathMode() == DanmakuDeathMode.CLEAR) {
+			if (danmaku instanceof SimplifiedProjectile projectile) projectile.markErased(false);
+			else danmaku.discard();
+			return;
+		}
+		// Set before fastAdd / proxy dispatch, which can serialize spawn data immediately.
+		if (danmaku instanceof SimplifiedProjectile projectile && getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) {
+			projectile.retainOwnerAfterRemoval();
+		}
 		if (nonSpellHost != null) nonSpellHost.shoot(danmaku);
 		else LivingCardHolder.super.shoot(danmaku);
+		if (!deathDanmakuCleanupDone && danmaku instanceof SimplifiedProjectile projectile && !projectile.isRemoved() && projectile.isValid()) {
+			emittedDanmaku.add(projectile);
+		}
 	}
 
 	@Override

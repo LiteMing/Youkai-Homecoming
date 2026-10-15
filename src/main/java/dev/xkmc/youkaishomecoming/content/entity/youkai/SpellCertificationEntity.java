@@ -7,51 +7,88 @@ import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
 /**
- * Dedicated certification enemy (design doc §6). Inherits YoukaiEntity so the
- * OYSM/TLM render chain, spell runtime lifecycle and spell circles work, but
- * disables all ordinary youkai/boss semantics:
+ * A single card-shaped certification target. Reuses the spell runtime and health
+ * machinery, without a character model or a second, physical display item.
  * <ul>
- *   <li>cannot be hurt or killed (actuallyHurt/die are no-ops);</li>
+	 *   <li>only player danmaku can deplete its spell health; normal death is disabled;</li>
  *   <li>no AI goals, no loot, an author-only boss bar, no persistence (shouldBeSaved false);</li>
  *   <li>danmaku only hits the creator (shouldHurt by author id, D13);</li>
  *   <li>No-Hit contacts funnel through {@link CertificationContactGateway} (D8).</li>
  * </ul>
  */
-public class SpellCertificationEntity extends GeneralYoukaiEntity {
+public class SpellCertificationEntity extends YoukaiEntity {
+
+	private static final EntityDataAccessor<ItemStack> DISPLAY_CARD = SynchedEntityData.defineId(
+			SpellCertificationEntity.class, EntityDataSerializers.ITEM_STACK);
 
 	@Nullable
 	private UUID authorId;
 	@Nullable
 	private CertificationController controller;
 
-	public SpellCertificationEntity(EntityType<? extends GeneralYoukaiEntity> type, Level level) {
+	public SpellCertificationEntity(EntityType<? extends SpellCertificationEntity> type, Level level) {
 		super(type, level);
-		// Certification target hovers in place (no gravity) so player shots can
-		// reliably land; knockback is disabled for the same reason (INV-3: gravity
-		// handling is explicit — floating is the intended behaviour for the target).
 		setNoGravity(true);
-		// the enemy itself is invisible: the player sees the floating spell card
-		// (the consumed draft) instead of a youkai model
-		setInvisible(true);
+		// Waypoints prefer open space, but walls cannot pin the target in place.
+		noPhysics = true;
 	}
 
-	/**
-	 * Certification targets are never rendered by the vanilla/TLM paths. The
-	 * dedicated renderer may still explicitly delegate them to OYSM when a model
-	 * binding is configured.
-	 */
 	@Override
-	public boolean isInvisible() {
-		return true;
+	protected void defineSynchedData() {
+		super.defineSynchedData();
+		entityData.define(DISPLAY_CARD, ItemStack.EMPTY);
+	}
+
+	public ItemStack displayCard() {
+		return entityData.get(DISPLAY_CARD);
+	}
+
+	public void setDisplayCard(ItemStack stack) {
+		entityData.set(DISPLAY_CARD, stack.copy());
+	}
+
+	@Override
+	public boolean isPushable() {
+		return false;
+	}
+
+	@Override
+	public void push(Entity other) {
+		// A certification card does not push players or other entities.
+	}
+
+	@Override
+	protected void pushEntities() {
+	}
+
+	@Override
+	public boolean isPushedByFluid() {
+		return false;
+	}
+
+	@Override
+	public @Nullable ResourceLocation getSpellCircle() {
+		return shouldShowSpellCircle() ? dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.loc("ex_rumia") : null;
+	}
+
+	@Override
+	public float getCircleSize(float partialTick) {
+		return shouldShowSpellCircle() ? 1 : 0;
 	}
 
 	@Override
@@ -181,7 +218,7 @@ public class SpellCertificationEntity extends GeneralYoukaiEntity {
 		if (!level().isClientSide() && controller != null) {
 			controller.tick(this);
 		}
-		// SUCCESS keeps ticking so the 1-second beaten defeat animation plays
+		// The controller owns cleanup, including its short terminal display interval.
 		if (controller == null || controller.isActive() || controller.isSuccess()) {
 			super.aiStep();
 		}

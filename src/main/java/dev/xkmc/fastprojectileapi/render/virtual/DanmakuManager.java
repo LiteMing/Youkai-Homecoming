@@ -28,6 +28,11 @@ public class DanmakuManager {
 		trackingOverride = entity;
 	}
 
+	/** Runtime tracking host may differ from the projectile's original damage owner. */
+	public static LivingEntity trackingEntity(LivingEntity owner) {
+		return trackingOverride != null ? trackingOverride : owner;
+	}
+
 	public static void send(LivingEntity user, List<SimplifiedProjectile> proj) {
 		int size = proj.size();
 		if (size <= MAX_PER_PACKET) {
@@ -46,7 +51,7 @@ public class DanmakuManager {
 	 * Buffer an erase request. Call {@link #flushErases()} at end of tick to send.
 	 */
 	public static void erase(LivingEntity user, SimplifiedProjectile proj, boolean kill) {
-		LivingEntity effectiveUser = trackingOverride != null ? trackingOverride : user;
+		LivingEntity effectiveUser = trackingEntity(user);
 		// If user changed (different owner entity), flush the previous batch first
 		if (eraseUser != null && eraseUser != effectiveUser && !eraseIds.isEmpty()) {
 			flushErases();

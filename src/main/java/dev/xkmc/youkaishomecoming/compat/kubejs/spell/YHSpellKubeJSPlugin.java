@@ -9,6 +9,7 @@ import dev.xkmc.youkaishomecoming.compat.kubejs.stg.YHStgKubeJSEvents;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStg;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
 import dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi;
+import dev.xkmc.youkaishomecoming.compat.kubejs.YHDanmakuApi;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
 import dev.xkmc.youkaishomecoming.content.spell.condition.SpellConditions;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
@@ -31,6 +32,7 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 		event.add("YHSpellConfig", YHSpellConfig.class);
 		event.add("YHStg", YHStg.class);
         if (event.getType() == ScriptType.SERVER) event.add("YHCompanion", YHCompanionApi.class);
+		if (event.getType() == ScriptType.SERVER) event.add("YHDanmaku", YHDanmakuApi.class);
 		event.add("SpellConditions", SpellConditions.class);
 		event.add("SpellActions", SpellActions.class);
 		if (event.getType() == ScriptType.CLIENT) {
@@ -42,6 +44,7 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 	public void registerClasses(ScriptType type, ClassFilter filter) {
 		filter.allow("dev.xkmc.youkaishomecoming.compat.stg");
         if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi");
+		if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHDanmakuApi");
 		filter.allow("dev.xkmc.youkaishomecoming.content.spell");
 	}
 

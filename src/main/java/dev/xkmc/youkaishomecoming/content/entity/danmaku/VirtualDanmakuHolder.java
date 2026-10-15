@@ -62,6 +62,24 @@ public class VirtualDanmakuHolder {
 		return allDanmakus.size();
 	}
 
+	/** Transfer live projectiles without resetting their age, motion or network IDs. */
+	public void transferTo(VirtualDanmakuHolder destination) {
+		if (destination == this) throw new IllegalArgumentException("Cannot transfer to self");
+		for (var projectile : allDanmakus) {
+			projectile.retainOwnerAfterRemoval();
+		}
+		destination.allDanmakus.addAll(allDanmakus);
+		if (temp != null) {
+			for (var projectile : temp) projectile.retainOwnerAfterRemoval();
+			destination.allDanmakus.addAll(temp);
+			temp.clear();
+		}
+		destination.toBeSent.addAll(toBeSent);
+		allDanmakus.clear();
+		toBeSent.clear();
+		removeDanmaku = true;
+	}
+
 	// ==================== Tick ====================
 
 	/**
@@ -99,6 +117,19 @@ public class VirtualDanmakuHolder {
 
 	public void eraseAllDanmaku(LivingEntity trackingHost, @Nullable Player player) {
 		eraseAllDanmakuAndCount(trackingHost, player);
+	}
+
+	/** Erase one projectile using this holder's tracking owner. */
+	public boolean eraseProjectile(LivingEntity trackingHost, SimplifiedProjectile projectile, boolean kill) {
+		boolean removed = allDanmakus.remove(projectile);
+		if (temp != null) removed |= temp.remove(projectile);
+		if (!removed) return false;
+		toBeSent.remove(projectile);
+		DanmakuManager.setTrackingOverride(trackingHost);
+		projectile.markErased(kill);
+		DanmakuManager.flushErases();
+		DanmakuManager.setTrackingOverride(null);
+		return true;
 	}
 
 	public int eraseAllDanmakuAndCount(LivingEntity trackingHost, @Nullable Player player) {

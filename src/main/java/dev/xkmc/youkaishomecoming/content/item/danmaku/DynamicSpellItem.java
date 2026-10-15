@@ -60,6 +60,7 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 	private static final String TAG_CARD_TYPE = "yh_spell_card_type";
 	private static final String TAG_EX_SPELL = "yh_ex_spell";
 	private static final String TAG_CARD_FACE_REFRESH_REQUIRED = "yh_card_face_refresh_required";
+	private static final String TAG_CARD_FACE_HASH = "yh_card_face_hash";
 	/** Mark on OP-given cards: a complete spell card that casts directly (no editor). */
 	private static final String TAG_COMPLETE = "complete";
 	/**
@@ -213,6 +214,17 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 
 	public static boolean requiresCardFaceRefresh(ItemStack stack) {
 		return stack.hasTag() && stack.getTag().getBoolean(TAG_CARD_FACE_REFRESH_REQUIRED);
+	}
+
+	/** Presentation identity only: never grants certification or casting rights. */
+	public static void setCardFaceHash(ItemStack stack, String hash) {
+		stack.getOrCreateTag().putString(TAG_CARD_FACE_HASH, hash);
+	}
+
+	public static String getCardFaceHash(ItemStack stack) {
+		String certified = CertifiedSpellValidator.getCertifiedHash(stack);
+		if (certified != null && !certified.isBlank()) return certified;
+		return stack.hasTag() ? stack.getTag().getString(TAG_CARD_FACE_HASH) : "";
 	}
 
 	public static void setCardFaceRefreshRequired(ItemStack stack, boolean required) {
@@ -609,6 +621,7 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 			if (nonSpell) proxy.bindNonSpellBudget(getRank(stack));
 			sp.serverLevel().addFreshEntity(proxy);
 			SpellContainer.trackProxy(sp, proxy, cardKey);
+			SpellContainer.bindSourceCard(sp, stack, singleUse);
 			if (lastSpell) {
 				GrazeCapability.HOLDER.get(sp).activateLastSpell();
 			}

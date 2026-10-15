@@ -74,7 +74,8 @@ public class SpellCircleWorldRenderer {
 	}
 
 	private static boolean usesDirectSpellCircleRenderer(EntityRenderer<?> renderer) {
-		return renderer instanceof ShooterRenderer<?> ||
+		return renderer instanceof dev.xkmc.youkaishomecoming.client.render.SpellCertificationRenderer ||
+				renderer instanceof ShooterRenderer<?> ||
 				renderer instanceof GeneralYoukaiRenderer<?> ||
 				renderer instanceof RumiaRenderer ||
 				renderer instanceof ReimuRenderer ||

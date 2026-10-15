@@ -92,6 +92,7 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 				return false;
 			}
 			SpellContainer.castSpell(sp, spell, target, GrazeHelper.spellCardKey(stack));
+			SpellContainer.bindSourceCard(sp, stack, isSingleUse(stack));
 			GrazeHelper.onPlayerSpellCast(sp);
 			if (cooldown) {
 				int cd = YHModConfig.COMMON.playerSpellCooldown.get();

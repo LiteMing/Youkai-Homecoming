@@ -2,11 +2,14 @@ package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 
 import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
+import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
+import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
+import dev.xkmc.youkaishomecoming.init.registrate.YHEntities;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -51,6 +54,29 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	// ==================== Virtual danmaku infrastructure ====================
 
 	private final VirtualDanmakuHolder danmakuHolder = new VirtualDanmakuHolder();
+	@Nullable
+	private LivingEntity drainingSource;
+
+	/** Keep only emitted danmaku alive, independently of the source's death animation. */
+	@Nullable
+	public static EntitySpellProxyEntity drainRemaining(LivingEntity source, VirtualDanmakuHolder holder) {
+		if (!(source.level() instanceof ServerLevel level)) return null;
+		SpellRuntime sourceRuntime = source instanceof SpellRuntimeHost host ? host.getSpellRuntime() : null;
+		if (holder.isEmpty() && (sourceRuntime == null || !sourceRuntime.hasPendingHoldActions())) return null;
+		var proxy = new EntitySpellProxyEntity(YHEntities.ENTITY_SPELL_PROXY.get(), level);
+		proxy.drainingSource = source;
+		if (source instanceof SpellRuntimeHost host) {
+			proxy.setTarget(host.targetEntity());
+			proxy.runtime = host.getSpellRuntime();
+		}
+		proxy.copyHostTransform(source);
+		if (level.addFreshEntity(proxy)) {
+			holder.transferTo(proxy.danmakuHolder);
+			return proxy;
+		}
+		holder.cleanup(source);
+		return null;
+	}
 
 	// ==================== Host binding ====================
 
@@ -143,6 +169,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	@Nullable
 	public Entity attachedHost() {
+		if (drainingSource != null) return drainingSource;
 		if (hostEntity == null && hostId != null) {
 			resolveHost();
 		}
@@ -150,7 +177,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	}
 
 	public boolean isFixedPositionProxy() {
-		return hostId == null && hostEntity == null;
+		return drainingSource == null && hostId == null && hostEntity == null;
 	}
 
 	public void setTarget(@Nullable LivingEntity target) {
@@ -171,6 +198,21 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	public void tick() {
 		this.baseTick();
 		if (level().isClientSide()) return;
+
+		if (drainingSource != null) {
+			refreshTarget();
+			// Only callbacks belonging to emitted projectiles may continue; no cast loop.
+			DanmakuManager.setTrackingOverride(this);
+			try {
+				if (runtime != null) runtime.tickDelayed(this);
+			} finally {
+				DanmakuManager.flushErases();
+				DanmakuManager.setTrackingOverride(null);
+			}
+			danmakuHolder.tickDanmaku(this, drainingSource);
+			if (danmakuHolder.isEmpty() && (runtime == null || !runtime.hasPendingHoldActions())) discard();
+			return;
+		}
 
 		if (!validateHost()) {
 			return;
@@ -316,6 +358,9 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	@Override
 	public void shoot(Entity danmaku) {
+		if (drainingSource != null && danmaku instanceof SimplifiedProjectile projectile) {
+			projectile.retainOwnerAfterRemoval();
+		}
 		if (danmaku instanceof ItemDanmakuEntity e) {
 			if (e.afterExpiry != null) {
 				e.afterExpiry.setup(this);
@@ -360,6 +405,15 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		return hostEntity instanceof LivingEntity le && !le.isRemoved() ? le : this;
 	}
 
+	/**
+	 * The entity whose spell created the projectiles. During death draining the
+	 * proxy is only a packet-tracking and ticking host; it must not replace the
+	 * original caster for ownership, damage attribution, or combat cleanup.
+	 */
+	private LivingEntity sourceEntity() {
+		return drainingSource != null ? drainingSource : trackingHost();
+	}
+
 	@Override
 	public int activeDanmakuCount() {
 		return danmakuHolder.activeProjectileCount();
@@ -369,12 +423,12 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	@Override
 	public LivingEntity self() {
-		return trackingHost();
+		return sourceEntity();
 	}
 
 	@Override
 	public LivingEntity shooter() {
-		return trackingHost();
+		return sourceEntity();
 	}
 
 	@Override
@@ -386,7 +440,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	@Nullable
 	@Override
 	public LivingEntity owner() {
-		return trackingHost();
+		return sourceEntity();
 	}
 
 	@Nullable
@@ -452,6 +506,9 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	public boolean isFinished() {
 		if (isRemoved()) return true;
+		if (drainingSource != null) {
+			return danmakuHolder.isEmpty() && (runtime == null || !runtime.hasPendingHoldActions());
+		}
 		boolean runtimeFinished = runtime != null && runtime.isFinished();
 		boolean pendingHold = runtime != null && runtime.hasPendingHoldActions();
 		return SpellProxyLifecycle.isFinished(maxDuration, spellTickCount,

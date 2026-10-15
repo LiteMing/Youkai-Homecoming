@@ -8,13 +8,15 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -23,11 +25,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * 若未找到则向服务端发起拉取并在收到后动态注册为 DynamicTexture。
  */
 @OnlyIn(Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT, modid = YoukaisHomecoming.MODID)
 public final class SpellCardTextureCache {
 
 	private static final Map<String, DynamicTexture> DYNAMIC_TEXTURES = new ConcurrentHashMap<>();
 	private static final Map<String, ResourceLocation> TEXTURES = new ConcurrentHashMap<>();
-	private static final Set<String> PENDING_REQUESTS = ConcurrentHashMap.newKeySet();
+	private static final Map<String, Long> REQUEST_TIMES = new ConcurrentHashMap<>();
+	// Absent = not confirmed this connection; false = server explicitly has no photo.
+	private static final Map<String, Boolean> AVAILABILITY = new ConcurrentHashMap<>();
+	private static final long RETRY_MILLIS = 5_000;
 
 	private SpellCardTextureCache() {
 	}
@@ -44,7 +50,7 @@ public final class SpellCardTextureCache {
 	@Nullable
 	public static ResourceLocation getLocalBySpellId(ResourceLocation spellId) {
 		if (spellId == null) return null;
-		return loadLocalSnapshot(spellId.toString(), false);
+		return loadLocalSnapshot(spellId.toString());
 	}
 
 	/**
@@ -53,38 +59,30 @@ public final class SpellCardTextureCache {
 	@Nullable
 	public static ResourceLocation getOrRequestCertified(String definitionHash) {
 		if (definitionHash == null || definitionHash.isBlank()) return null;
-		ResourceLocation loc = loadLocalSnapshot(definitionHash, true);
-		if (loc != null) return loc;
+		ResourceLocation loc = TEXTURES.get(toStorageKey(definitionHash));
+		Boolean available = AVAILABILITY.get(definitionHash);
+		if (available != null) return available ? loc : null;
 
 		// 向服务端发送原始 definitionHash 请求
-		if (PENDING_REQUESTS.add(definitionHash)) {
+		long now = net.minecraft.Util.getMillis();
+		Long previous = REQUEST_TIMES.get(definitionHash);
+		if (previous == null || now - previous >= RETRY_MILLIS) {
+			if (loc == null) loc = loadLocalSnapshot(definitionHash);
+			REQUEST_TIMES.put(definitionHash, now);
+			// Photos can be retaken without changing the spell. Confirm once per
+			// connection even when an older local face is immediately available.
 			YoukaisHomecoming.HANDLER.toServer(new CertifiedSpellSnapshotRequestToServer(definitionHash));
 		}
-		return null;
+		return loc;
 	}
 
 	@Nullable
-	private static ResourceLocation loadLocalSnapshot(String rawKey, boolean migrateLegacyHashFile) {
+	private static ResourceLocation loadLocalSnapshot(String rawKey) {
 		String storageKey = toStorageKey(rawKey);
 		ResourceLocation loc = TEXTURES.get(storageKey);
 		if (loc != null) return loc;
 		Path snapshotDir = Minecraft.getInstance().gameDirectory.toPath().resolve("spell_snapshots");
 		Path localFile = snapshotDir.resolve(storageKey + ".png");
-		if (!Files.isRegularFile(localFile) && migrateLegacyHashFile
-				&& rawKey.matches("[0-9a-fA-F]{64}")) {
-			// Older builds wrote the canonical hash without applying toStorageKey.
-			// Migrate that file on first read so persistence survives the hotfix.
-			Path legacyFile = snapshotDir.resolve(rawKey + ".png");
-			if (Files.isRegularFile(legacyFile)) {
-				localFile = legacyFile;
-				try {
-					Files.createDirectories(snapshotDir);
-					Files.copy(legacyFile, snapshotDir.resolve(storageKey + ".png"),
-							java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-				} catch (Exception ignored) {
-				}
-			}
-		}
 		if (!Files.isRegularFile(localFile)) return null;
 		try {
 			return registerTextureByStorageKey(storageKey, Files.readAllBytes(localFile));
@@ -95,8 +93,15 @@ public final class SpellCardTextureCache {
 
 	public static void onSnapshotReceived(String definitionHash, byte[] pngBytes) {
 		if (definitionHash == null || definitionHash.isBlank()) return;
-		PENDING_REQUESTS.remove(definitionHash);
-		saveLocalSnapshot(definitionHash, pngBytes);
+		REQUEST_TIMES.put(definitionHash, net.minecraft.Util.getMillis());
+		if (pngBytes != null && pngBytes.length == 0) AVAILABILITY.put(definitionHash, false);
+		else if (saveLocalSnapshot(definitionHash, pngBytes) != null) AVAILABILITY.put(definitionHash, true);
+	}
+
+	@SubscribeEvent
+	public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+		REQUEST_TIMES.clear();
+		AVAILABILITY.clear();
 	}
 
 	/** Writes a snapshot under the same derived key used by all cache lookups. */
@@ -148,6 +153,8 @@ public final class SpellCardTextureCache {
 
 	public static void invalidate(String rawKey) {
 		if (rawKey == null || rawKey.isBlank()) return;
+		AVAILABILITY.remove(rawKey);
+		REQUEST_TIMES.remove(rawKey);
 		String storageKey = toStorageKey(rawKey);
 		DYNAMIC_TEXTURES.remove(storageKey);
 		ResourceLocation loc = TEXTURES.remove(storageKey);

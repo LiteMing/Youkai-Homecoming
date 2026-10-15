@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.content.capability;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
 import dev.xkmc.l2library.capability.conditionals.ConditionalData;
+import dev.xkmc.l2library.init.L2LibraryConfig;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
 import dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenTrailAction;
@@ -16,6 +17,8 @@ import dev.xkmc.youkaishomecoming.content.spell.difficulty.DifficultyModifiers;
 import dev.xkmc.youkaishomecoming.content.spell.feedback.NoopFeedbackSink;
 import dev.xkmc.youkaishomecoming.content.spell.item.PlayerHolder;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
+import dev.xkmc.youkaishomecoming.content.spell.item.ItemSpell;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
@@ -31,6 +34,8 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -82,6 +87,10 @@ public final class SpellCombatEntryTest {
 		CommentedConfig config = CommentedConfig.inMemory();
 		YHModConfig.COMMON_SPEC.correct(config);
 		YHModConfig.COMMON_SPEC.setConfig(config);
+		CommentedConfig libraryConfig = CommentedConfig.inMemory();
+		L2LibraryConfig.COMMON_SPEC.correct(libraryConfig);
+		L2LibraryConfig.COMMON_SPEC.setConfig(libraryConfig);
+		L2LibraryConfig.COMMON.restoreFullHealthOnRespawn.set(false);
 		ForgeRegistry<Item> items = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
 		items.unfreeze();
 		((MappedRegistry<Item>) BuiltInRegistries.ITEM).unfreeze();
@@ -93,6 +102,8 @@ public final class SpellCombatEntryTest {
 		testPaymentAndBrokenCards();
 		testLastSpellEntry();
 		testPermissionCastBoundary();
+		testSourcePossessionAndCancellation();
+		testProxySourceCancellation();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
 	}
 
@@ -139,6 +150,8 @@ public final class SpellCombatEntryTest {
 		check("entry and selection only quote and do not spend XP", player.experienceLevel == 1000);
 		set(player.graze, "forcedDanmakuCombat", true);
 		player.graze.setBomb(0);
+		check("manual combat without an opponent keeps free entry eligibility", GrazeHelper.hasSpellCard(player));
+		set(player.graze, "playerOpponents", new java.util.LinkedHashSet<>(List.of(java.util.UUID.randomUUID())));
 		check("combat qualification uses Bomb rather than XP", !GrazeHelper.hasSpellCard(player));
 		player.graze.setBomb(100);
 		check("affordable combat card remains available", GrazeHelper.hasSpellCard(player));
@@ -219,6 +232,121 @@ public final class SpellCombatEntryTest {
 		ItemStack stack = DynamicSpellItem.createStack(item, id, false);
 		DynamicSpellItem.setComplete(stack, complete);
 		return stack;
+	}
+
+	private static void testSourcePossessionAndCancellation() throws Exception {
+		TestPlayer player = player();
+		player.operator = true;
+		ItemStack source = card(SpellCardType.NORMAL, true);
+		String key = GrazeHelper.spellCardKey(source);
+		player.inventory.items.set(0, source);
+		check("source in hand is retained", GrazeHelper.hasSpellSourceCard(player, key));
+		player.inventory.items.set(0, ItemStack.EMPTY);
+		player.inventory.items.set(20, source);
+		check("moving source to backpack retains it", GrazeHelper.hasSpellSourceCard(player, key));
+		player.inventory.items.set(20, ItemStack.EMPTY);
+		player.inventory.offhand.set(0, source);
+		check("source in offhand is retained", GrazeHelper.hasSpellSourceCard(player, key));
+		player.inventory.offhand.set(0, ItemStack.EMPTY);
+		var chest = new SimpleContainer(27);
+		player.containerMenu = ChestMenu.threeRows(1, player.inventory, chest);
+		player.containerMenu.setCarried(source);
+		check("cursor drag retains source", GrazeHelper.hasSpellSourceCard(player, key));
+		player.containerMenu.setCarried(ItemStack.EMPTY);
+		chest.setItem(0, source);
+		check("a card in the open chest is no longer owned", !GrazeHelper.hasSpellSourceCard(player, key));
+		player.inventory.items.set(0, source.copy());
+		check("same identity replacement retains source", GrazeHelper.hasSpellSourceCard(player, key));
+		ItemStack other = card(SpellCardType.TIMEOUT_SPELL, true);
+		player.inventory.items.set(0, other);
+		check("an unrelated card cannot sustain the cast", !GrazeHelper.hasSpellSourceCard(player, key));
+
+		player.inventory.items.set(0, source);
+		TestItemSpell running = new TestItemSpell();
+		SpellContainer.castSpell(player, () -> running, null, key);
+		SpellContainer.bindSourceCard(player, source, false);
+		SpellContainer state = player.conditional.data.values().stream()
+				.filter(SpellContainer.class::isInstance).map(SpellContainer.class::cast).findFirst().orElseThrow();
+		var nonSpellProxy = allocate(TestNonSpellProxy.class);
+		SpellContainer.trackProxy(player, nonSpellProxy, "spell:non_spell_fixture");
+		SpellContainer.onProxyRemoved(player, nonSpellProxy);
+		player.conditional.tick();
+		check("non-spell removal leaves legacy source binding active", running.ticks == 1 && SpellContainer.hasActiveSpell(player));
+		check("nested lookup sees the ticking legacy spell", running.visibleDuringTick);
+		check("nested lookup retains the original token", player.conditional.data.containsValue(state));
+		set(player.graze, "forcedDanmakuCombat", true);
+		player.inventory.items.set(0, ItemStack.EMPTY);
+		player.conditional.tick();
+		check("loss cancels before another legacy emission", running.ticks == 1 && !SpellContainer.hasActiveSpell(player));
+		check("loss applies the manual cancel combat consequence", player.graze.isSpellCardUnavailable(key));
+
+		TestPlayer consumed = player();
+		consumed.operator = true;
+		TestItemSpell singleUse = new TestItemSpell();
+		SpellContainer.castSpell(consumed, () -> singleUse, null, key);
+		SpellContainer.bindSourceCard(consumed, source, true);
+		consumed.conditional.tick();
+		check("normal single-use consumption does not cancel", singleUse.ticks == 1 && SpellContainer.hasActiveSpell(consumed));
+	}
+
+	private static void testProxySourceCancellation() throws Exception {
+		TestPlayer player = player();
+		player.operator = true;
+		ItemStack source = card(SpellCardType.NORMAL, true);
+		ItemStack nonSpell = card(SpellCardType.NON_SPELL, true);
+		player.inventory.items.set(0, source);
+		player.inventory.items.set(1, nonSpell);
+		var proxy = allocate(TestCardProxy.class);
+		proxy.player = player;
+		SpellContainer.trackProxy(player, proxy, GrazeHelper.spellCardKey(source));
+		SpellContainer.bindSourceCard(player, source, false);
+		var nonSpellProxy = allocate(TestNonSpellProxy.class);
+		SpellContainer.trackProxy(player, nonSpellProxy, GrazeHelper.spellCardKey(nonSpell));
+		SpellContainer.bindSourceCard(player, nonSpell, false);
+		player.graze.setActiveNonSpellCard(GrazeHelper.spellCardKey(nonSpell));
+		var original = player.conditional.data.values().stream()
+				.filter(SpellContainer.class::isInstance).findFirst().orElseThrow();
+		player.conditional.tick();
+		check("held dynamic spell survives scheduled tick", proxy.reason == null && SpellContainer.hasActiveSpellCard(player));
+		player.inventory.items.set(0, ItemStack.EMPTY);
+		player.conditional.tick();
+		check("lost dynamic spell uses manual cancel reason", proxy.reason == DanmakuProxyEntity.EndReason.PLAYER_CANCEL);
+		check("lost dynamic spell clears active card", !SpellContainer.hasActiveSpellCard(player));
+		check("nested proxy removal retains the original token", player.conditional.data.containsValue(original));
+		check("spell cancellation preserves unrelated non-spell", nonSpellProxy.isGenerating() && SpellContainer.hasActiveSpell(player));
+		player.inventory.items.set(1, ItemStack.EMPTY);
+		player.conditional.tick();
+		check("lost non-spell stops generation", !nonSpellProxy.isGenerating() && !SpellContainer.hasActiveSpell(player));
+		check("lost non-spell preserves draining proxy", !nonSpellProxy.isRemoved() && player.conditional.data.containsValue(original));
+		check("lost non-spell clears its active marker", player.graze.getActiveNonSpellCardKey() == null);
+	}
+
+	private static final class TestItemSpell extends ItemSpell {
+		int ticks;
+		boolean visibleDuringTick;
+		@Override public void start(net.minecraft.world.entity.player.Player player,
+				net.minecraft.world.entity.LivingEntity target) {}
+		@Override public boolean tick(net.minecraft.world.entity.player.Player player) {
+			visibleDuringTick = SpellContainer.isActiveItemSpell(player, this);
+			ticks++;
+			return false;
+		}
+	}
+
+	private static final class TestNonSpellProxy extends DanmakuProxyEntity {
+		private TestNonSpellProxy() { super(null, null); }
+		@Override public SpellCardType cardType() { return SpellCardType.NON_SPELL; }
+	}
+
+	private static final class TestCardProxy extends DanmakuProxyEntity {
+		TestPlayer player;
+		EndReason reason;
+		private TestCardProxy() { super(null, null); }
+		@Override public SpellCardType cardType() { return SpellCardType.NORMAL; }
+		@Override public void cleanup(EndReason reason) {
+			this.reason = reason;
+			SpellContainer.onProxyRemoved(player, this);
+		}
 	}
 
 	private static TestPlayer player() throws Exception {

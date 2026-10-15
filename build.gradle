@@ -154,6 +154,57 @@ tasks.register('runBounceSurfaceResponseTest', JavaExec) {
     dependsOn tasks.named('testClasses')
 }
 
+// Compile only this regression and its headless bootstrap, not the full test source set.
+def compileDanmakuDeathModeTest = tasks.register('compileDanmakuDeathModeTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/entity/danmaku/DanmakuDeathModeTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/danmaku-death-mode'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runDanmakuDeathModeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify death modes, owner retention, shooter dispatch, and virtual handoff without starting Minecraft.'
+    dependsOn compileDanmakuDeathModeTest
+    classpath = files(compileDanmakuDeathModeTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeTest'
+}
+
+def compileCertificationSyncTest = tasks.register('compileCertificationSyncTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/CertificationSyncTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/certification-sync'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runCertificationSyncTest', JavaExec) {
+    group = 'verification'
+    description = 'Round-trip certification photo packets and the synchronized card stack without starting Minecraft.'
+    dependsOn compileCertificationSyncTest
+    classpath = files(compileCertificationSyncTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.CertificationSyncTest'
+}
+
+def compileSpellCombatEntryTest = tasks.register('compileSpellCombatEntryTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/capability/SpellCombatEntryTest.java')
+    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-combat-entry'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runSpellCombatEntryTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify item cast eligibility, source possession, and cancellation without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
+}
+
 tasks.register('runModelPresentationTest', JavaExec) {
     group = 'verification'
     description = 'Verify YH entity request ownership, expiry, persistence and battle signals without launching the game.'

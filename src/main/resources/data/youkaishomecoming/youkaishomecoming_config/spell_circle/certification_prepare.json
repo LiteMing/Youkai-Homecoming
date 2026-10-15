@@ -1,0 +1,12 @@
+{
+  "map": {
+    "youkaishomecoming:certification_prepare": {
+      "strokes": [
+        { "vertex": 96, "cycle": 1, "radius": 50, "width": 0.6, "color": "0x9955D9FF" },
+        { "vertex": 6, "cycle": 1, "radius": 40, "width": 0.8, "color": "0xCC55D9FF" },
+        { "vertex": 6, "cycle": 1, "radius": 40, "width": 0.8, "angle": 0.5235988, "color": "0xCC55D9FF" }
+      ],
+      "layers": []
+    }
+  }
+}

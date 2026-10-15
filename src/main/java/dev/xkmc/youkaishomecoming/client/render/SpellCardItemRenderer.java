@@ -3,7 +3,6 @@ package dev.xkmc.youkaishomecoming.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
-import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -46,12 +45,12 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 
 	private void renderCard(ItemStack stack, ItemDisplayContext transformType,
 			PoseStack poseStack, MultiBufferSource buffer, boolean applyItemTransform, float alpha) {
-		String hash = CertifiedSpellValidator.getCertifiedHash(stack);
+		String hash = DynamicSpellItem.getCardFaceHash(stack);
 		ResourceLocation textureLoc = hash != null && !hash.isBlank()
 				? SpellCardTextureCache.getOrRequestCertified(hash)
 				: null;
 
-		if (textureLoc == null) {
+		if (textureLoc == null && (hash == null || hash.isBlank())) {
 			var id = DynamicSpellItem.getSpellId(stack);
 			if (id != null) {
 				textureLoc = SpellCardTextureCache.getLocalBySpellId(id);

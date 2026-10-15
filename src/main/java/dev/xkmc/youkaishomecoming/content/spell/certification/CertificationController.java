@@ -29,7 +29,6 @@ import java.util.UUID;
  * /kill, unload, disconnect or dimension changes never leak virtual danmaku.
  */
 public class CertificationController {
-	private static final int DISPLAY_ITEM_SYNC_INTERVAL = 2;
 
 	private final SpellCertificationEntity entity;
 	private final ServerPlayer author;
@@ -47,6 +46,7 @@ public class CertificationController {
 
 	private CertificationState state = CertificationState.DEPOSIT_PAID;
 	private int countdown;
+	private int prepareTicks;
 	private int elapsedTicks;
 	private int successTicks;
 	private int activeThreatTicks;
@@ -55,8 +55,6 @@ public class CertificationController {
 	private boolean combatForcedByCertification;
 	/** The draft card consumed at trial start; returned (same path as the reward) when the trial fails. */
 	@Nullable private ItemStack consumedDraft;
-	/** Floating spell-card display following the (invisible) certification enemy. */
-	@Nullable private net.minecraft.world.entity.item.ItemEntity displayItem;
 
 	public void setStartReceipt(PaymentReceipt receipt) {
 		this.startReceipt = receipt;
@@ -65,6 +63,7 @@ public class CertificationController {
 	/** The draft card consumed at trial start; returned on failure. */
 	public void setConsumedDraft(ItemStack draft) {
 		this.consumedDraft = draft.copy();
+		dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.setCardFaceHash(consumedDraft, definitionHash);
 	}
 	@Nullable private Vec3 lastPlayerPos;
 	private long lastSyncTick = -1;
@@ -175,7 +174,8 @@ public class CertificationController {
 
 	public void beginPrepare() {
 		state = CertificationState.PREPARE;
-		countdown = YHModConfig.COMMON.certificationCountdownTicks.get();
+		prepareTicks = YHModConfig.COMMON.certificationCountdownTicks.get();
+		countdown = prepareTicks;
 		bossEvent.addPlayer(author);
 		bossEvent.setVisible(true);
 		// the author becomes the enemy's target so spell aim (AimMode.Target) works,
@@ -183,20 +183,11 @@ public class CertificationController {
 		entity.targets.add(author);
 		dev.xkmc.youkaishomecoming.compat.stg.YHStgApi.setDanmakuCombat(author, true);
 		combatForcedByCertification = true;
-		// the floating spell card: the consumed draft (or a blank card) hovers at
-		// the enemy's spot — the only visible representation of the enemy
-		if (!(entity.level() instanceof net.minecraft.server.level.ServerLevel level)) {
-			logState("begin prepare");
-			author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_PREPARE.get(countdown / 20), false);
-			syncState();
-			return;
-		}
 		ItemStack shown = consumedDraft != null && !consumedDraft.isEmpty()
 				? consumedDraft.copy()
 				: new ItemStack(dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku.DYNAMIC_SPELL.get());
-		displayItem = new dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellRewardService.SpellDisplayItem(
-				level, entity.getX(), entity.getY() + 0.5, entity.getZ(), shown);
-		level.addFreshEntity(displayItem);
+		dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.setCardFaceHash(shown, definitionHash);
+		entity.setDisplayCard(shown);
 		logState("begin prepare");
 		author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_PREPARE.get(countdown / 20), false);
 		syncState();
@@ -211,19 +202,10 @@ public class CertificationController {
 	public void tick(SpellCertificationEntity e) {
 		if (e.level().isClientSide) return;
 		// lock-on: the certification enemy always faces the player while the
-		// trial prepares or runs (death animation takes over afterwards)
+		// trial prepares or runs
 		if (state == CertificationState.PREPARE || state == CertificationState.ACTIVE) {
 			e.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
 					author.getEyePosition());
-		}
-		// the floating spell card follows the enemy exactly
-		if (displayItem != null && !displayItem.isRemoved()) {
-			displayItem.setPos(e.getX(), e.getY() + 0.5, e.getZ());
-			if (e.level() instanceof net.minecraft.server.level.ServerLevel level
-					&& e.tickCount % DISPLAY_ITEM_SYNC_INTERVAL == 0) {
-				level.getChunkSource().broadcastAndSend(displayItem,
-						new net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket(displayItem));
-			}
 		}
 		long gameTime = e.level().getGameTime();
 		if (gameTime - lastSyncTick >= 20) {
@@ -245,7 +227,7 @@ public class CertificationController {
 			fail(e, CertificationFailReason.EXITED);
 			return;
 		}
-		if (countdown-- <= 0) {
+		if (--countdown <= 0) {
 			state = CertificationState.ACTIVE;
 			elapsedTicks = 0;
 			activeThreatTicks = 0;
@@ -305,7 +287,7 @@ public class CertificationController {
 	}
 
 	private void tickSuccess(SpellCertificationEntity e) {
-		// the defeat animation (beaten, exactly 1 second) plays before cleanup
+		// Keep the terminal state briefly before cleanup.
 		successTicks++;
 		if (successTicks >= 20) {
 			cleanup(e, true);
@@ -375,11 +357,11 @@ public class CertificationController {
 		state = CertificationState.SYSTEM_ERROR;
 		hideBossBar();
 		// Removal can happen before the normal terminal tick. Run the same
-		// resource/entity cleanup here so /kill and unload cannot leak projectiles,
-		// the display item, or the consumed draft card.
+		// resource/entity cleanup here so /kill and unload cannot leak projectiles
+		// or the consumed draft card.
 		entity.eraseAllDanmaku(null);
 		if (entity.getDanmakuHolder() != null) entity.getDanmakuHolder().clearSentQueue();
-		removeDisplayItem();
+		entity.setDisplayCard(ItemStack.EMPTY);
 		returnDraft(entity);
 		// Must restore forced danmaku combat here too: the player would otherwise
 		// be stuck in D15 (certification start always rejected) after the enemy
@@ -394,13 +376,8 @@ public class CertificationController {
 		successTicks = 0;
 		e.eraseAllDanmaku(null);
 		e.getDanmakuHolder().clearSentQueue();
-		// the floating draft display is replaced by the actual reward item
-		removeDisplayItem();
-		// the broken spell card plays the defeat animation: beaten for exactly
-		// 1 second (defeat -> falling -> prone) before the entity is cleaned up
-		e.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-				dev.xkmc.youkaishomecoming.init.registrate.YHEffects.BEATEN.get(), 20, 0));
-		e.beginDanmakuDefeat();
+		// The trial card is replaced by the pickable reward at this same position.
+		e.setDisplayCard(ItemStack.EMPTY);
 		restoreCombatState();
 		logState("success");
 		postCertificationEvent();
@@ -450,7 +427,7 @@ public class CertificationController {
 		e.getDanmakuHolder().clearSentQueue();
 		// a failed trial returns the consumed draft card along the same path as
 		// the reward (glowing, weightless, owner-locked at the enemy spot)
-		removeDisplayItem();
+		e.setDisplayCard(ItemStack.EMPTY);
 		returnDraft(e);
 		postCertificationEvent();
 		author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_FAIL.get(reason.displayName()), false);
@@ -521,7 +498,6 @@ public class CertificationController {
 		hideBossBar();
 		restoreCombatState();
 		logState("cleanup");
-		removeDisplayItem();
 		if (!success && startReceipt != null && failReason != null && failReason.fullRefund()) {
 			// refund already handled in fail(); guard against double refund
 			startReceipt = null;
@@ -530,13 +506,6 @@ public class CertificationController {
 		if (e.getDanmakuHolder() != null) e.getDanmakuHolder().clearSentQueue();
 		CertificationManager.INSTANCE.remove(authorId, this);
 		e.discard();
-	}
-
-	private void removeDisplayItem() {
-		if (displayItem != null && !displayItem.isRemoved()) {
-			displayItem.discard();
-		}
-		displayItem = null;
 	}
 
 	private void syncState() {
@@ -550,6 +519,11 @@ public class CertificationController {
 		int[] healthSegments = runtime == null ? new int[]{currentMaxHealth} : runtime.getSpellHealthSegments();
 		int currentElapsed = runtime == null ? elapsedTicks : runtime.getSpellElapsedTicks();
 		int currentDuration = runtime == null ? quote.durationTicks() : runtime.getSpellDurationTicks();
+		// PREPARE projects its own clock; the certificate and ACTIVE clock are unchanged.
+		if (state == CertificationState.PREPARE) {
+			currentElapsed = prepareTicks - countdown;
+			currentDuration = prepareTicks;
+		}
 		int remainingHealth = totalRemainingHealth(healthTotal, completedHealth, currentMaxHealth, currentHealth);
 		syncBossBar(healthTotal, remainingHealth, currentHealth, currentMaxHealth,
 				currentElapsed, currentDuration);

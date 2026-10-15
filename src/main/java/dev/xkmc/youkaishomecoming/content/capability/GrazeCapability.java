@@ -1075,7 +1075,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			return forcedDanmakuCombat || playerOpponents.contains(target.getUUID());
 		}
 		if (owner instanceof YoukaiEntity youkai) {
-			return sessions.containsKey(youkai.getUUID()) || youkai.targets.contains(player);
+			return sessions.containsKey(youkai.getUUID()) || youkai.shouldHurt(player);
 		}
 		if (proxy.targetEntity() == player) return true;
 		return forcedDanmakuCombat || owner instanceof Mob mob && mob.getTarget() == player;

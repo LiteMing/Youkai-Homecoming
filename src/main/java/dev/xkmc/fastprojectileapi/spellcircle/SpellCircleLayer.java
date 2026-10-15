@@ -3,6 +3,9 @@ package dev.xkmc.fastprojectileapi.spellcircle;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState;
+import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,6 +21,7 @@ import org.joml.Quaternionf;
 public class SpellCircleLayer<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
 
 	private static final ResourceLocation SPELL_TEXTURE = YoukaisHomecoming.loc("textures/entities/spell_circle.png");
+	private static final ResourceLocation PREPARE_CIRCLE = YoukaisHomecoming.loc("certification_prepare");
 
 	public SpellCircleLayer(LivingEntityRenderer<T, M> pRenderer) {
 		super(pRenderer);
@@ -37,8 +41,13 @@ public class SpellCircleLayer<T extends LivingEntity, M extends EntityModel<T>> 
 		ResourceLocation rl = null;
 		float scale = 0;
 		GrazeCapability playerState = entity instanceof Player player ? GrazeCapability.HOLDER.get(player) : null;
+		var trial = entity instanceof SpellCertificationEntity
+				? CertificationClientHandler.getState(entity.getId()) : null;
 		EntitySpellCircleManager.State override = EntitySpellCircleManager.getClientOverride(entity);
-		if (override != null) {
+		if (trial != null && trial.state() == CertificationState.PREPARE) {
+			rl = PREPARE_CIRCLE;
+			scale = 1;
+		} else if (override != null) {
 			if (!override.enabled() || override.circle() == null)
 				return;
 			rl = override.circle();

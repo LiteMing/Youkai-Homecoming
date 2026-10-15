@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.youkai;
 import dev.xkmc.fastprojectileapi.collision.EntityStorageHelper;
 import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
+import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
 import dev.xkmc.l2serial.serialization.SerialClass;
@@ -14,6 +15,9 @@ import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.boss.BossYoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeHolder;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.EntitySpellProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.rumia.RestrictData;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
@@ -71,11 +75,14 @@ import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.MinecraftForge;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.UUID;
 
 @SerialClass
 public abstract class YoukaiEntity extends PathfinderMob
-		implements SpellCircleHolder, SpellRuntimeHost, EntityCachingUser, YsmRenderOverrideTarget {
+		implements SpellCircleHolder, SpellRuntimeHost, EntityCachingUser, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
 
 	private static final int GROUND_HEIGHT = 5, ATTEMPT_ABOVE = 3;
 
@@ -129,6 +136,12 @@ public abstract class YoukaiEntity extends PathfinderMob
 	private final YoukaiDodgePilot dodgePilot = new YoukaiDodgePilot();
 	private boolean deathSpellCleanupDone;
 	@SerialClass.SerialField
+	private DanmakuDeathMode danmakuDeathMode = DanmakuDeathMode.CLEAR;
+	private final LinkedHashSet<UUID> drainingDanmakuTargetIds = new LinkedHashSet<>();
+	private final ArrayList<SimplifiedProjectile> worldDanmaku = new ArrayList<>();
+	@Nullable
+	private EntitySpellProxyEntity drainingDanmakuProxy;
+	@SerialClass.SerialField
 	private boolean recoverFromBeaten;
 
 	@SerialClass.SerialField
@@ -166,6 +179,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	public YoukaiEntity(EntityType<? extends YoukaiEntity> pEntityType, Level pLevel, int maxSize) {
 		super(pEntityType, pLevel);
+		this.danmakuDeathMode = defaultDanmakuDeathMode();
 		this.walkCtrl = moveControl;
 		this.walkNav = navigation;
 		if (walkNav instanceof GroundPathNavigation ground) {
@@ -176,6 +190,24 @@ public abstract class YoukaiEntity extends PathfinderMob
 		this.fltNav = new FlyingPathNavigation(this, level());
 		this.targets = new YoukaiTargetContainer(this, maxSize);
 		combatProgress.init(this);
+	}
+
+	/**
+	 * Supplies the type default before any script or integration override is
+	 * applied. Subclasses should override this instead of mutating the field.
+	 */
+	protected DanmakuDeathMode defaultDanmakuDeathMode() {
+		return DanmakuDeathMode.CLEAR;
+	}
+
+	@Override
+	public DanmakuDeathMode getDanmakuDeathMode() {
+		return danmakuDeathMode;
+	}
+
+	@Override
+	public void setDanmakuDeathMode(DanmakuDeathMode mode) {
+		this.danmakuDeathMode = Objects.requireNonNull(mode, "mode");
 	}
 
 	@Override
@@ -339,7 +371,9 @@ public abstract class YoukaiEntity extends PathfinderMob
 		ItemDanmakuEntity danmaku = new ItemDanmakuEntity(YHEntities.ITEM_DANMAKU.get(), this, level());
 		danmaku.setItem(YHDanmaku.Bullet.CIRCLE.get(color).asStack());
 		danmaku.setup(dmg, life, true, true, vec);
+		if (getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) danmaku.retainOwnerAfterRemoval();
 		level().addFreshEntity(danmaku);
+		if (!level().isClientSide() && !danmaku.isRemoved()) worldDanmaku.add(danmaku);
 	}
 
 	public void onDanmakuHit(LivingEntity e, IYHDanmaku danmaku) {
@@ -392,6 +426,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 			clearVanillaDefeatState();
 		}
 		if (!level().isClientSide()) {
+			worldDanmaku.removeIf(projectile -> projectile.isRemoved() || !projectile.isValid());
 			if (recoverFromBeaten && !hasEffect(YHEffects.BEATEN.get())) {
 				recoverFromBeaten = false;
 				setCombatProgress(combatProgress.maxProgress);
@@ -510,6 +545,14 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	protected void hurtFinalImpl(DamageSource source, float amount) {
 		if (combatProgress == null) return;
+		// Ending a player session can clear the live target list before die().
+		if (getCombatProgress() - amount <= 0 && getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) {
+			drainingDanmakuTargetIds.clear();
+			drainingDanmakuTargetIds.addAll(targets.snapshotIds());
+			if (source.getEntity() instanceof LivingEntity attacker) {
+				drainingDanmakuTargetIds.add(attacker.getUUID());
+			}
+		}
 		if (!source.is(YHDamageTypes.DANMAKU_TYPE) && source.getEntity() instanceof Player player) {
 			GrazeCapability.HOLDER.get(player).stopSession(getUUID());
 		}
@@ -521,9 +564,14 @@ public abstract class YoukaiEntity extends PathfinderMob
 		if (spellRuntime != null && spellRuntime.triggerSpellHealthBreak(this, source)) {
 			return;
 		}
-		eraseAllDanmaku(null);
+		if (getDanmakuDeathMode() == DanmakuDeathMode.CLEAR) eraseAllDanmaku(null);
 		boolean defeated = source.getEntity() instanceof Player player &&
 				GrazeHelper.tryDanmakuDefeat(player, this, source);
+		// A recoverable STG defeat still clears the screen. If the hit is lethal,
+		// stopSpellsAndClearDanmaku() applies the configured death mode instead.
+		if (defeated && getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) {
+			eraseAllDanmaku(null);
+		}
 		if (!defeated) {
 			setCombatProgress(remaining);
 		}
@@ -627,9 +675,23 @@ public abstract class YoukaiEntity extends PathfinderMob
 		if (level().isClientSide() || deathSpellCleanupDone) return;
 		deathSpellCleanupDone = true;
 		clearTemporarySpellCircle();
-		if (spellRuntime != null) spellRuntime.reset();
-		if (spellCard != null) spellCard.reset();
-		danmakuHolder.cleanup(this);
+		if (getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) {
+			drainingDanmakuTargetIds.addAll(targets.snapshotIds());
+			LivingEntity target = getTarget();
+			if (target != null) {
+				drainingDanmakuTargetIds.add(target.getUUID());
+			}
+			drainingDanmakuProxy = EntitySpellProxyEntity.drainRemaining(this, danmakuHolder);
+		} else {
+			if (spellRuntime != null) spellRuntime.reset();
+			if (spellCard != null) spellCard.reset();
+			danmakuHolder.cleanup(this);
+		}
+		for (var projectile : worldDanmaku) {
+			if (getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) projectile.retainOwnerAfterRemoval();
+			else projectile.markErased(true);
+		}
+		worldDanmaku.clear();
 	}
 
 	@Override
@@ -697,7 +759,9 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public boolean shouldHurt(LivingEntity le) {
-		return targets.contains(le);
+		if (isAlive()) return targets.contains(le);
+		return getDanmakuDeathMode() == DanmakuDeathMode.DRAIN
+				&& drainingDanmakuTargetIds.contains(le.getUUID());
 	}
 
 	@Override
@@ -914,7 +978,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public void danmakuHitTarget(IYHDanmaku self, DamageSource source, LivingEntity target) {
-		if (combatProgress.progress <= 0) return;
+		if (combatProgress.progress <= 0 && (isAlive() || getDanmakuDeathMode() != DanmakuDeathMode.DRAIN)) return;
 		if (!shouldHurt(target)) return;
 		float damage = self.damage(target);
 		if (target instanceof Player player) {
@@ -931,7 +995,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 		boolean immune = !target.hurt(source, damage);
 		float ahp = target.getHealth();
 		if (ahp >= hp && ahp > 0) immune = true;
-		onDanmakuHit(target, self);
+		if (isAlive()) onDanmakuHit(target, self);
 		if (target instanceof ServerPlayer player
 				&& this instanceof BossYoukaiEntity
 				&& YHModConfig.COMMON.bossDanmakuDefeatOutsideCombat.get()
@@ -943,7 +1007,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 						YHEffects.BEATEN.get(), duration, 0));
 			}
 		}
-		if (immune) {
+		if (immune && isAlive()) {
 			onDanmakuImmune(target, self, source);
 		}
 	}
@@ -953,17 +1017,25 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public int activeDanmakuCount() {
-		return danmakuHolder.activeProjectileCount();
+		var proxy = activeDrainingDanmakuProxy();
+		return proxy == null ? danmakuHolder.activeProjectileCount() : proxy.activeDanmakuCount();
 	}
 
 	@Override
 	public void settleSpellHealthTimeout() {
 		if (level().isClientSide() || combatProgress == null || getCombatProgress() <= 0) return;
-		eraseAllDanmaku(null);
+		if (getDanmakuDeathMode() == DanmakuDeathMode.CLEAR) eraseAllDanmaku(null);
+		else {
+			drainingDanmakuTargetIds.clear();
+			drainingDanmakuTargetIds.addAll(targets.snapshotIds());
+		}
 		boolean defeated = false;
 		if (targetEntity() instanceof Player player) {
 			defeated = GrazeHelper.tryDanmakuDefeat(player, this,
 					player.damageSources().playerAttack(player));
+		}
+		if (defeated && getDanmakuDeathMode() == DanmakuDeathMode.DRAIN) {
+			eraseAllDanmaku(null);
 		}
 		if (!defeated) {
 			setCombatProgress(0);
@@ -971,8 +1043,22 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public void shoot(Entity danmaku) {
+		if (!isAlive()) {
+			var proxy = activeDrainingDanmakuProxy();
+			if (getDanmakuDeathMode() == DanmakuDeathMode.DRAIN && proxy != null) {
+				proxy.shoot(danmaku);
+				return;
+			}
+			if (danmaku instanceof SimplifiedProjectile projectile) projectile.markErased(false);
+			else danmaku.discard();
+			return;
+		}
+		if (getDanmakuDeathMode() == DanmakuDeathMode.DRAIN && danmaku instanceof SimplifiedProjectile projectile) {
+			projectile.retainOwnerAfterRemoval();
+		}
 		if (!danmakuHolder.shoot(danmaku)) {
 			SpellRuntimeHost.super.shoot(danmaku);
+			if (danmaku instanceof SimplifiedProjectile projectile && !projectile.isRemoved()) worldDanmaku.add(projectile);
 		}
 	}
 
@@ -985,24 +1071,46 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public int eraseAllDanmakuAndCount(@Nullable Player player) {
+		var proxy = activeDrainingDanmakuProxy();
+		if (proxy != null) return proxy.eraseAllDanmakuAndCount(player);
 		return danmakuHolder.eraseAllDanmakuAndCount(this, player);
 	}
 
 	public int eraseDanmakuInRadius(Vec3 center, double radius, @Nullable Player player) {
+		var proxy = activeDrainingDanmakuProxy();
+		if (proxy != null) return proxy.eraseDanmakuInRadius(center, radius, player);
 		return danmakuHolder.eraseDanmakuInRadius(this, center, radius, player);
 	}
 
 	public void countDanmakuInFrustum(dev.xkmc.youkaishomecoming.compat.exposure.DanmakuFrustum frustum, int limit, dev.xkmc.youkaishomecoming.compat.exposure.EraseResult result) {
+		var proxy = activeDrainingDanmakuProxy();
+		if (proxy != null) {
+			proxy.countDanmakuInFrustum(frustum, limit, result);
+			return;
+		}
 		danmakuHolder.countDanmakuInFrustum(this, frustum, limit, result, getSpellDefinitionId());
 	}
 
 	public void eraseDanmakuInFrustum(dev.xkmc.youkaishomecoming.compat.exposure.DanmakuFrustum frustum, @Nullable Player player, int limit) {
+		var proxy = activeDrainingDanmakuProxy();
+		if (proxy != null) {
+			proxy.eraseDanmakuInFrustum(frustum, player, limit);
+			return;
+		}
 		danmakuHolder.eraseDanmakuInFrustum(this, frustum, player, limit);
+	}
+
+	@Nullable
+	private EntitySpellProxyEntity activeDrainingDanmakuProxy() {
+		return drainingDanmakuProxy != null && !drainingDanmakuProxy.isRemoved() ? drainingDanmakuProxy : null;
 	}
 
 	@Override
 	public void remove(RemovalReason reason) {
 		clearTemporarySpellCircle();
+		if (reason == RemovalReason.KILLED) {
+			stopSpellsAndClearDanmaku();
+		}
 		if (!danmakuHolder.isEmpty()) {
 			danmakuHolder.cleanup(this);
 		}

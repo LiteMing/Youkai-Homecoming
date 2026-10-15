@@ -181,7 +181,7 @@ public class YHEntities {
 					.entity("spell_certification", SpellCertificationEntity::new, MobCategory.MISC)
 					.properties(e -> e.sized(0.6F, 1.8f).clientTrackingRange(10).updateInterval(1))
 					.attributes(SpellCertificationEntity::createAttributes)
-					.renderer(() -> GeneralYoukaiRenderer::new)
+					.renderer(() -> dev.xkmc.youkaishomecoming.client.render.SpellCertificationRenderer::new)
 					.loot(EntityLootGen::noLoot).register();
 
 			YUKARI = YoukaisHomecoming.REGISTRATE

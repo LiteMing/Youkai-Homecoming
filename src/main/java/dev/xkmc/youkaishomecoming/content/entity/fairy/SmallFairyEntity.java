@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.entity.fairy;
 
 import dev.xkmc.youkaishomecoming.content.entity.UntargetedPlayerSpellHostile;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 
@@ -9,6 +10,11 @@ public class SmallFairyEntity extends FairyEntity implements UntargetedPlayerSpe
 
 	public SmallFairyEntity(EntityType<? extends SmallFairyEntity> type, Level level) {
 		super(type, level);
+	}
+
+	@Override
+	protected DanmakuDeathMode defaultDanmakuDeathMode() {
+		return DanmakuDeathMode.DRAIN;
 	}
 
 }

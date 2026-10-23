@@ -22,6 +22,7 @@ import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
+import dev.xkmc.youkaishomecoming.init.registrate.YHSounds;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -100,6 +101,9 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	/** Synced key for the single active non-spell runtime, if any. */
 	@SerialClass.SerialField(toTracking = true)
 	private String activeNonSpellCardKey = "";
+	/** Client projection of the currently released spell card; no item NBT is mutated. */
+	@SerialClass.SerialField(toTracking = true)
+	private String activeSpellCardKey = "";
 	@SerialClass.SerialField(toTracking = true)
 	private boolean lastSpellUsedThisCombat = false;
 	@SerialClass.SerialField(toTracking = true)
@@ -117,9 +121,11 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	@SerialClass.SerialField
 	private int[] playerSpellHealthSegments = new int[0];
 	@SerialClass.SerialField
-	private String stgCombatMode = StgCombatMode.NOVICE_AUTO_BOMB.name();
+	private String stgCombatMode = StgCombatMode.AUTO.name();
 
 	private boolean dirty = false;
+	/** Explicit non-player targets are session-local intent, never saved or auto-enrolled in STG. */
+	private final Set<UUID> selectedDanmakuTargets = new HashSet<>();
 	private int tempGraze = 0;
 	private int lastGraze = 0;
 	private int pvpStatusSyncCooldown = 0;
@@ -155,6 +161,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			trackedDanmakuCombat = false;
 			spellMovementRestricted = false;
 			activeNonSpellCardKey = "";
+			activeSpellCardKey = "";
 			lastSpellUsedThisCombat = false;
 			spellInvulnerable = false;
 			playerSpellHealth = 0;
@@ -225,6 +232,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	@Override
 	public void tick() {
+		if (player.level() instanceof ServerLevel level && player.tickCount % 20 == 0) {
+			selectedDanmakuTargets.removeIf(id -> !(level.getEntity(id) instanceof LivingEntity target)
+					|| !target.isAlive() || target.level() != player.level());
+		}
 		if (player.level() instanceof ServerLevel) {
 			int effectivePermission = SpellPermissionService.effectiveLevel(player);
 			if (spellPermissionLevel != effectivePermission) {
@@ -408,7 +419,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 				return HitType.INVUL;
 			}
 		}
-		if (getStgCombatMode().autoBombOnHit() && player instanceof ServerPlayer sp
+		if (getStgCombatMode().autoBombOnHit(source instanceof Player) && player instanceof ServerPlayer sp
 				&& GrazeHelper.tryCastBombSpell(sp)) {
 			MinecraftForge.EVENT_BUS.post(new StgBombEvent.Auto(sp, source, erased));
 			return HitType.BOMB;
@@ -432,11 +443,20 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 				return HitType.LIFE;
 			}
 			exitDanmakuCombatOnLastHit(source);
+			notifyLifeLost(source);
 			return HitType.LAST;
 		}
 		life -= SHARD;
 		restoreInitialBomb();
+		notifyLifeLost(source);
 		return HitType.LIFE;
+	}
+
+	private void notifyLifeLost(@Nullable LivingEntity source) {
+		if (source instanceof ServerPlayer attacker && attacker != player && !attacker.isAlliedTo(player)) {
+			// A private, higher-pitched MISS confirms a real Life loss to its attacker.
+			attacker.playNotifySound(YHSounds.MISS.get(), SoundSource.PLAYERS, 0.7f, 1.4f);
+		}
 	}
 	public void setWeak(int duration) {
 		weak = duration;
@@ -601,10 +621,12 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 				return HitType.LIFE;
 			}
 			exitDanmakuCombatOnLastHit(source);
+			notifyLifeLost(source);
 			return HitType.LAST;
 		}
 		life -= SHARD;
 		restoreInitialBomb();
+		notifyLifeLost(source);
 		return HitType.LIFE;
 	}
 
@@ -722,21 +744,32 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
 			return false;
 		}
-		if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
 		if (le instanceof Player target) {
-			return forcedDanmakuCombat || playerOpponents.contains(target.getUUID());
+			return PvpDuelService.canFight(player, target);
 		}
+		if (isSelectedDanmakuTarget(le)) return true;
+		if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
 		return sessions.isEmpty() || le instanceof Mob mob && mob.getTarget() == player;
+	}
+
+	public void selectDanmakuTarget(LivingEntity target) {
+		if (target == player || target instanceof Player || !target.isAlive()
+				|| target.level() != player.level() || target.isAlliedTo(player) || player.isAlliedTo(target)) return;
+		selectedDanmakuTargets.add(target.getUUID());
+	}
+
+	public boolean isSelectedDanmakuTarget(LivingEntity target) {
+		return !(target instanceof Player) && target.isAlive() && target.level() == player.level()
+				&& !player.isAlliedTo(target) && !target.isAlliedTo(player)
+				&& selectedDanmakuTargets.contains(target.getUUID());
 	}
 
 	public boolean shouldAbsorbDanmakuFrom(@Nullable LivingEntity source) {
 		if (!isInDanmakuCombat()) return false;
+		if (source instanceof Player attacker) return PvpDuelService.canFight(player, attacker);
 		if (forcedDanmakuCombat) return true;
 		if (source instanceof YoukaiEntity youkai) {
 			return sessions.containsKey(youkai.getUUID());
-		}
-		if (source instanceof Player player) {
-			return playerOpponents.contains(player.getUUID());
 		}
 		return false;
 	}
@@ -746,6 +779,12 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	 */
 	public boolean prepareDanmakuHitContext(@Nullable LivingEntity source) {
 		if (!GrazeHelper.canReceiveDanmaku(player)) return false;
+		if (source instanceof Player attacker) {
+			if (!PvpDuelService.canFight(player, attacker)) return false;
+			GrazeHelper.enterPvpSpellDuel(attacker, player);
+			if (!statusInitialized) initStatus();
+			return true;
+		}
 		if (forcedDanmakuCombat) {
 			if (!statusInitialized) initStatus();
 			return true;
@@ -759,18 +798,6 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (GrazeHelper.isManualCombatMode()) return false;
 			if (!youkai.targets.contains(player)) return false;
 			initSession(youkai);
-			return true;
-		}
-		if (source instanceof Player attacker) {
-			if (attacker.level() != player.level() || attacker.isAlliedTo(player)) return false;
-			if (playerOpponents.contains(attacker.getUUID())) {
-				if (!statusInitialized) initStatus();
-				return true;
-			}
-			// Manual mode: PvP absorb only after explicit spell-target duel setup
-			if (GrazeHelper.isManualCombatMode()) return false;
-			addPlayerOpponent(attacker);
-			HOLDER.get(attacker).addPlayerOpponent(player);
 			return true;
 		}
 		return false;
@@ -859,6 +886,18 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	public boolean isPlayerSpellActive() {
 		return playerSpellActive;
+	}
+
+	public boolean isSpellCardActive(@Nullable String cardKey) {
+		return cardKey != null && !cardKey.isBlank()
+				&& (cardKey.equals(activeSpellCardKey) || isNonSpellActive(cardKey));
+	}
+
+	public void setActiveSpellCardKey(@Nullable String cardKey) {
+		String next = cardKey == null ? "" : cardKey;
+		if (next.equals(activeSpellCardKey)) return;
+		activeSpellCardKey = next;
+		dirty = true;
 	}
 
 	/** Returns the server-selected non-spell card key, or {@code null} when none is active. */
@@ -1064,7 +1103,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		if (owner == null) return false;
 		if (owner.isAlliedTo(player)) return false;
 		if (owner instanceof Player target) {
-			return forcedDanmakuCombat || playerOpponents.contains(target.getUUID());
+			return PvpDuelService.canFight(player, target);
 		}
 		return true;
 	}
@@ -1075,7 +1114,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		if (owner == null) return false;
 		if (owner.isAlliedTo(player)) return false;
 		if (owner instanceof Player target) {
-			return forcedDanmakuCombat || playerOpponents.contains(target.getUUID());
+			return PvpDuelService.canFight(player, target);
 		}
 		if (owner instanceof YoukaiEntity youkai) {
 			return sessions.containsKey(youkai.getUUID()) || youkai.shouldHurt(player);
@@ -1134,7 +1173,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	private int eraseActiveDanmakuForHit(@Nullable LivingEntity source) {
 		int erased = eraseActiveDanmaku(0, true);
 		if (source instanceof ServerPlayer sp) {
-			SpellContainer.clearCombat(sp);
+			SpellContainer.clearCombatOnHit(sp);
 		}
 		return erased;
 	}
@@ -1157,6 +1196,8 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	 * Full STG defeat: clear sessions, reset resources, apply weak/beaten, fire {@link StgCombatEvent.Defeat}.
 	 */
 	private void exitDanmakuCombatOnLastHit(@Nullable LivingEntity fatalSource) {
+		if (player instanceof ServerPlayer) PvpDuelService.clear(player);
+		selectedDanmakuTargets.clear();
 		// Snapshot opponents before clearing so external mods can settle dialogue/score.
 		OpponentSnapshot snap = player instanceof ServerPlayer sp
 				? snapshotOpponents(sp)
@@ -1176,6 +1217,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		playerSpellActive = false;
 		spellMovementRestricted = false;
 		activeNonSpellCardKey = "";
+		activeSpellCardKey = "";
 		lastSpellUsedThisCombat = false;
 		spellInvulnerable = false;
 		hidden = 0;
@@ -1204,7 +1246,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 		for (UUID opponentId : playerOpponents) {
 			if (level.getEntity(opponentId) instanceof ServerPlayer opponent) {
-				SpellContainer.clearCombat(opponent);
+				SpellContainer.clearCombatOnHit(opponent);
 			}
 		}
 
@@ -1270,12 +1312,14 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	 * Does not wipe life/bomb/power — those persist until death, defeat, or sleep top-up.
 	 */
 	public void clearCombatState(boolean eraseDanmaku) {
+		if (player instanceof ServerPlayer) PvpDuelService.clear(player);
+		selectedDanmakuTargets.clear();
 		if (eraseDanmaku) {
 			eraseActiveDanmaku(0, true);
 			if (player.level() instanceof ServerLevel level) {
 				for (UUID opponentId : playerOpponents) {
 					if (level.getEntity(opponentId) instanceof ServerPlayer opponent) {
-						SpellContainer.clearCombat(opponent);
+						SpellContainer.clearCombatOnHit(opponent);
 					}
 				}
 			}
@@ -1292,6 +1336,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		playerSpellActive = false;
 		spellMovementRestricted = false;
 		activeNonSpellCardKey = "";
+		activeSpellCardKey = "";
 		lastSpellUsedThisCombat = false;
 		spellInvulnerable = false;
 		hidden = 0;

@@ -5,6 +5,7 @@ import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.compat.curios.CuriosManager;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import net.minecraft.client.Minecraft;
@@ -26,6 +27,34 @@ public final class DanmakuClientState {
 	public static boolean isNonSpellActive(Player player, ItemStack stack) {
 		if (player == null || stack.isEmpty() || !DynamicSpellItem.isNonSpell(stack)) return false;
 		return GrazeCapability.HOLDER.get(player).isNonSpellActive(GrazeHelper.spellCardKey(stack));
+	}
+
+	/** Server-synced activation, applied only to a stack actually carried by its caster. */
+	public static boolean isActiveCard(Player player, ItemStack stack) {
+		return player != null && !stack.isEmpty() && stack.getItem() instanceof ISpellItem
+				&& GrazeCapability.HOLDER.get(player).isSpellCardActive(GrazeHelper.spellCardKey(stack));
+	}
+
+	public static boolean isActiveCard(ItemStack stack) {
+		var mc = Minecraft.getInstance();
+		Player local = mc.player;
+		if (isActiveCard(local, stack)) {
+			var inventory = local.getInventory();
+			for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+				if (inventory.getItem(slot) == stack) return true;
+			}
+			if (local.containerMenu != null && local.containerMenu.getCarried() == stack) return true;
+			if (!CuriosManager.findFirstSpellItem(local, candidate -> candidate == stack).isEmpty()) return true;
+		}
+		// A remote player's held card uses that player's tracked activation key.
+		// Chest slots, dropped cards and preview copies never inherit local activation.
+		if (mc.level != null) {
+			for (Player other : mc.level.players()) {
+				if (other != local && (other.getMainHandItem() == stack || other.getOffhandItem() == stack)
+						&& isActiveCard(other, stack)) return true;
+			}
+		}
+		return false;
 	}
 
 	public static boolean isBoundSpellDraft(ItemStack stack) {

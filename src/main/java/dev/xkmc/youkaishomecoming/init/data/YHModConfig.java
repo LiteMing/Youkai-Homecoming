@@ -441,6 +441,8 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue initialPower;
 		public final ForgeConfigSpec.IntValue beatenDurationTicks;
 		public final ForgeConfigSpec.BooleanValue manualDanmakuCombat;
+		public final ForgeConfigSpec.DoubleValue pvpDuelInviteRange;
+		public final ForgeConfigSpec.IntValue pvpDuelInviteTicks;
 		public final ForgeConfigSpec.DoubleValue spellCirclePlayerFadeStartLife;
 		public final ForgeConfigSpec.DoubleValue spellCirclePlayerFadeEndLife;
 		public final ForgeConfigSpec.DoubleValue spellCirclePlayerMinAlpha;
@@ -812,9 +814,15 @@ public class YHModConfig {
 						.translation("config.youkaishomecoming.common.danmaku_battle.beatenDurationTicks")
 						.defineInRange("beatenDurationTicks", 1500, 1, 1000000);
 				manualDanmakuCombat = builder.comment("When true (default), players must enable STG combat manually (Shift+RMB spell card)")
-						.comment("and are not auto-entered by enemy danmaku. When false, restores legacy auto-entry behavior.")
+						.comment("and are not auto-entered by enemy danmaku. When false, enables automatic PvE entry. PvP always requires mutual consent.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat")
 						.define("manualDanmakuCombat", true);
+				pvpDuelInviteRange = builder.comment("Maximum distance between players while confirming a PvP danmaku duel")
+						.translation("config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteRange")
+						.defineInRange("pvpDuelInviteRange", 64.0, 1.0, 64.0);
+				pvpDuelInviteTicks = builder.comment("Pending PvP duel confirmation lifetime in ticks; 600 ticks = 30 seconds")
+						.translation("config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteTicks")
+						.defineInRange("pvpDuelInviteTicks", 600, 20, 72000);
 				spellCirclePlayerFadeStartLife = builder.comment("Player STG spell circle starts fading below this life (2.8 default; disabled during certification)")
 						.translation("config.youkaishomecoming.common.danmaku_battle.spellCirclePlayerFadeStartLife")
 						.defineInRange("spellCirclePlayerFadeStartLife", 2.8, 0.5, 20.0);

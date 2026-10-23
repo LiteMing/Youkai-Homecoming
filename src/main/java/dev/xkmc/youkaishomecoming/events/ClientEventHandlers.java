@@ -56,12 +56,14 @@ public class ClientEventHandlers {
 
 	@SubscribeEvent
 	public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+		dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 	}
 
 	@SubscribeEvent
 	public static void onClientLevelUnload(LevelEvent.Unload event) {
 		if (event.getLevel().isClientSide()) {
+			dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 			dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 		}
 	}

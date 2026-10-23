@@ -121,14 +121,12 @@ public interface LivingCardHolder extends CardHolder {
 		LivingEntity target = targetEntity();
 		if (source instanceof net.minecraft.world.entity.player.Player caster) {
 			java.util.Set<java.util.UUID> harmfulPlayers = new java.util.LinkedHashSet<>();
-			// An explicitly selected player remains a valid target even when neither
-			// player has joined a team.
+			// Explicit targets and untargeted shots share mutual PvP consent.
 			if (target instanceof net.minecraft.world.entity.player.Player selected
-					&& selected != caster && !caster.isAlliedTo(selected)) {
+					&& GrazeHelper.isUntargetedPlayerSpellTarget(caster, selected)) {
 				harmfulPlayers.add(selected.getUUID());
 			}
-			// A player assigned to any team is a default combat target. Vanilla
-			// alliance checks above still protect members of the caster's own team.
+			// Only confirmed or mutually combat-ready players enter the snapshot.
 			for (net.minecraft.world.entity.player.Player candidate : caster.level().players()) {
 				if (candidate != caster && GrazeHelper.isUntargetedPlayerSpellTarget(caster, candidate)) {
 					harmfulPlayers.add(candidate.getUUID());

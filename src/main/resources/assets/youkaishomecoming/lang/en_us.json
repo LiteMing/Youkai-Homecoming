@@ -540,7 +540,7 @@
   "config.youkaishomecoming.common.danmaku_battle.invulFrameForDanmaku": "Danmaku Invulnerability Frames",
   "config.youkaishomecoming.common.danmaku_battle.invulFrameForDanmaku.tooltip": "Enable danmaku damage invulnerability frame against non-player non-youkai mobs. It's always enabled against player and youkais",
   "config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat": "Manual Danmaku Combat",
-  "config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat.tooltip": "When true (default), players must enable STG combat manually (Shift+RMB spell card) and are not auto-entered by enemy danmaku. When false, restores legacy auto-entry behavior.",
+  "config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat.tooltip": "When true (default), players must enable STG combat manually (Shift+RMB spell card) and are not auto-entered by enemy danmaku. When false, enables automatic PvE entry. PvP always requires mutual consent.",
   "config.youkaishomecoming.common.danmaku_battle.maxPowerLossOnMiss": "Max Power Loss on Hit",
   "config.youkaishomecoming.common.danmaku_battle.maxPowerLossOnMiss.tooltip": "Maximum loss of power when you take a hit",
   "config.youkaishomecoming.common.danmaku_battle.missInvulTime": "Hit Invulnerability Time",
@@ -2087,5 +2087,16 @@
   "youkaishomecoming.spell.permission.level.3": "3 EXP — hooks and experimental nodes",
   "youkaishomecoming.spell.permission.level.4": "4 OP — all permitted nodes",
   "config.youkaishomecoming.common.model_presentation.hintMaxTicks": "Maximum Spell Model Hint Duration",
-  "config.youkaishomecoming.common.model_presentation.hintMaxTicks.tooltip": "Maximum duration of spell action model hints in ticks; OpenYSM owns generic presentation requests"
+  "config.youkaishomecoming.common.model_presentation.hintMaxTicks.tooltip": "Maximum duration of spell action model hints in ticks; OpenYSM owns generic presentation requests",
+  "config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteRange": "PvP duel confirmation distance",
+  "config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteRange.tooltip": "Maximum distance while awaiting confirmation. Exceeding it cancels the invitation. Default: 64 blocks.",
+  "config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteTicks": "PvP duel confirmation lifetime",
+  "config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteTicks.tooltip": "Invitation timeout in game ticks. Default: 600 ticks (30 seconds).",
+  "youkaishomecoming.message.pvp_duel.unavailable": "Cannot invite this player: both players need a usable spell or non-spell card and must be able to fight",
+  "youkaishomecoming.message.pvp_duel.busy": "A duel invitation is already pending. Confirm it or wait for it to expire",
+  "youkaishomecoming.message.pvp_duel.sent": "Duel invitation sent to %s; waiting for confirmation",
+  "youkaishomecoming.message.pvp_duel.received": "%s invites you to a danmaku duel",
+  "youkaishomecoming.message.pvp_duel.confirm": "Aim a ready card at %s and right-click, or press %s + %s to accept",
+  "youkaishomecoming.message.pvp_duel.started": "Danmaku duel with %s started. Use your card again to attack",
+  "youkaishomecoming.message.pvp_duel.cancelled": "Duel invitation ended"
 }

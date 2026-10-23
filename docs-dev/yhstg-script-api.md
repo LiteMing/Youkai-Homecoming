@@ -20,6 +20,51 @@ validation, payment, cooldown, single-use consumption, and KubeJS cast hooks.
 Scripts must not inspect or deduct Bomb separately; the configured/replaced
 spell payment provider owns the affordability check and deduction.
 
+As of 0.36.2, the default combat mode is `auto`: non-player hits use novice
+automatic Bomb, while player-sourced hits use classic Life loss. Explicit
+`novice` and `classic` selections apply to both PvE and PvP. Manual Bomb APIs
+work in every mode. Mode selection is independent of the classic client
+movement controls.
+
+Operators can select a player's mode with `/yhstg mode <player> <mode>`:
+
+```text
+/yhstg mode @s auto
+/yhstg mode @s novice
+/yhstg mode @s classic
+```
+
+`YHStg.setMode(player, "auto" | "novice" | "classic")` exposes the same selection
+to scripts; `YHStgApi.setMode(player, StgCombatMode.AUTO)` is the typed Java
+equivalent. `YHStg.getMode(player)` returns the selected mode, without changing
+it on PvP entry or exit. Saved novice/classic selections remain explicit
+overrides; select `auto` to use the new context-sensitive behavior.
+
+Hit and opponent-exit cleanup erases an attacker's current non-spell output
+without disabling its sustained firing loop or source-card possession check.
+Ordinary spell-card interruption, the hit player's own firing cancellation,
+manual stop, source loss and permission revocation retain their existing rules.
+
+PvP requires mutual consent. Players who have both explicitly enabled combat
+(default Shift+F) retain immediate combat. Otherwise, aiming a ready spell or
+non-spell card at a player and right-clicking only sends an invitation; it does
+not cast, pay, or apply cooldown. The recipient accepts by aiming a ready card
+back and right-clicking, or by pressing the combat shortcut. Acceptance enables
+combat for both players; use the card again to attack. Both need a usable spell
+or non-spell card in their carried inventory. Pending invitations outline the opponent
+only for the two participants and expire on distance, timeout, dimension change,
+death, logout, or loss of eligibility. Distance and timeout are configured by
+`pvpDuelInviteRange` (64 blocks) and `pvpDuelInviteTicks` (600 ticks).
+Automatic Bomb and script casts never invite or accept another player, and
+unconfirmed player danmaku cannot cause Life or HP damage to that player.
+
+Right-clicking a highlighted non-player living target with a ready card also
+marks it as a temporary damage target for that caster. This enables passive
+creatures without enrolling them in STG Life sessions or making them hostile to
+other players. Marks are not saved; combat exit, defeat, logout and dimension
+change clear them, and invalid or unloaded targets are removed. Allied entities
+remain protected.
+
 ```js
 if (YHStg.castSpell(player)) {
   // The card was found, validated, paid for, and released.
@@ -56,7 +101,7 @@ The classic planar-control toggle is server-authoritative but projected to the
 local client. Client scripts can read the accepted state through
 `YHStgClient.isClassicControlEnabled()` or `YHStgClient.getControlMode()`.
 `getControlMode()` returns `"classic"` or `"modern"`; this is separate from
-the server-side novice/classic Bomb setting exposed by `YHStg.getMode(player)`.
+the server-side auto/novice/classic Bomb setting exposed by `YHStg.getMode(player)`.
 
 `YHStgEvents.classicControlChanged` fires in `kubejs/client_scripts` only when
 the accepted client state actually changes. It also fires with modern mode when

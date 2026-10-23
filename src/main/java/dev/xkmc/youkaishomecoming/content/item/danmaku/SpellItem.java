@@ -61,6 +61,16 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+		return use(level, player, hand, null);
+	}
+
+	@Override
+	public InteractionResultHolder<ItemStack> useOnEntity(Player player, InteractionHand hand, LivingEntity target) {
+		return use(player.level(), player, hand, target);
+	}
+
+	private InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand,
+			@Nullable LivingEntity clickedTarget) {
 		ItemStack stack = player.getItemInHand(hand);
 		if (player.isShiftKeyDown() && GrazeHelper.isPlayerSpellBeingCast(player)) {
 			if (!level.isClientSide && player instanceof ServerPlayer sp) {
@@ -77,6 +87,7 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 			return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
 		}
 		boolean consume = !player.getAbilities().instabuild && !(player instanceof FakePlayer);
+		if (GrazeHelper.handleSpellTargetUse(player, stack, clickedTarget)) return InteractionResultHolder.consume(stack);
 		if (!castSpell(stack, player, consume, true)) {
 			return InteractionResultHolder.fail(stack);
 		}
@@ -124,6 +135,13 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 		if (user instanceof Player player && level.isClientSide && sel) {
 			RayTraceUtil.clientUpdateTarget(player, GrazeHelper.SPELL_TARGET_RANGE);
 		}
+	}
+
+	@Override
+	@net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
+	public boolean isFoil(ItemStack stack) {
+		return super.isFoil(stack)
+				|| dev.xkmc.youkaishomecoming.content.client.DanmakuClientState.isActiveCard(stack);
 	}
 
 	@Override

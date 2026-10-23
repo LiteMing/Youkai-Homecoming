@@ -24,6 +24,7 @@
 		"effect.VillagerMixin"
 	],
 	"client": [
+		"client.PvpDuelGlowMixin",
 		"SpellAiClientCommandMixin",
 		"CriterionGridMixin",
 		"effect.GameRendererMixin",

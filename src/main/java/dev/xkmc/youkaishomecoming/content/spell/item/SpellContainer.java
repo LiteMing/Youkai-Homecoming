@@ -70,6 +70,19 @@ public class SpellContainer extends ConditionalToken {
 		DanmakuManager.flushErases();
 	}
 
+	/** Clear an attacker's output after a hit without disabling sustained non-spell fire. */
+	public static void clearCombatOnHit(ServerPlayer sp) {
+		var data = get(sp);
+		data.clearActiveSpellCardState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
+		for (var proxy : List.copyOf(data.proxies)) {
+			if (!proxy.isRemoved() && proxy.cardType() == SpellCardType.NON_SPELL) {
+				proxy.eraseAllDanmaku(null);
+			}
+		}
+		erase(data.combatItemCache);
+		DanmakuManager.flushErases();
+	}
+
 	/** Remove loose item projectiles from before STG combat without touching the new combat state. */
 	public static void clearOutsideCombat(ServerPlayer sp) {
 		var data = get(sp);
@@ -87,7 +100,7 @@ public class SpellContainer extends ConditionalToken {
 		var data = get(sp);
 		proxy.bindCardKey(cardKey);
 		data.proxies.add(proxy);
-		if (proxy.cardType() != SpellCardType.NON_SPELL) data.activeSpellCardKey = cardKey;
+		if (proxy.cardType() != SpellCardType.NON_SPELL) data.setActiveSpellCardKey(sp, cardKey);
 	}
 
 	/** Item casts retain their source; normal consumption of single-use cards is exempt. */
@@ -294,7 +307,7 @@ public class SpellContainer extends ConditionalToken {
 		var data = get(sp);
 		if (!data.proxies.remove(proxy)) return;
 		if (data.spells.isEmpty() && data.proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
-			data.activeSpellCardKey = null;
+			data.setActiveSpellCardKey(sp, null);
 			data.requiredSpellCardKey = null;
 			data.endSpellBar(sp);
 			data.lockPos = null;
@@ -409,6 +422,11 @@ public class SpellContainer extends ConditionalToken {
 	private Component spellBarName;
 	@Nullable
 	private String activeSpellCardKey;
+
+	private void setActiveSpellCardKey(Player player, @Nullable String cardKey) {
+		activeSpellCardKey = cardKey;
+		GrazeCapability.HOLDER.get(player).setActiveSpellCardKey(cardKey);
+	}
 	@SerialClass.SerialField
 	@Nullable
 	private String requiredSpellCardKey;
@@ -514,7 +532,7 @@ public class SpellContainer extends ConditionalToken {
 		spell.start(sp, target);
 		SpellContainer data = get(sp);
 		data.spells.add(spell);
-		data.activeSpellCardKey = cardKey;
+		data.setActiveSpellCardKey(sp, cardKey);
 	}
 
 	@SerialClass.SerialField
@@ -536,7 +554,7 @@ public class SpellContainer extends ConditionalToken {
 		}
 		spells.clear();
 		proxies.clear();
-		activeSpellCardKey = null;
+		setActiveSpellCardKey(sp, null);
 		requiredSpellCardKey = null;
 		requiredNonSpellCardKey = null;
 		endSpellBar(sp);
@@ -550,7 +568,7 @@ public class SpellContainer extends ConditionalToken {
 		}
 		spells.clear();
 		proxies.removeIf(DanmakuProxyEntity::isRemoved);
-		activeSpellCardKey = null;
+		setActiveSpellCardKey(sp, null);
 		requiredSpellCardKey = null;
 		endSpellBar(sp);
 	}
@@ -595,7 +613,7 @@ public class SpellContainer extends ConditionalToken {
 		ambientItemCache.removeIf(e -> !e.isValid());
 		proxies.removeIf(DanmakuProxyEntity::isRemoved);
 		if (spells.isEmpty() && proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) {
-			activeSpellCardKey = null;
+			setActiveSpellCardKey(player, null);
 			requiredSpellCardKey = null;
 		}
 		if (proxies.stream().noneMatch(proxy -> proxy.isGenerating()

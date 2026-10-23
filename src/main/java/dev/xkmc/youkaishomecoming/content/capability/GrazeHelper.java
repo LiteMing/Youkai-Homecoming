@@ -7,6 +7,7 @@ import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.compat.curios.CuriosManager;
 import dev.xkmc.youkaishomecoming.content.effect.BeatenEffect;
 import dev.xkmc.youkaishomecoming.content.entity.UntargetedPlayerSpellHostile;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
@@ -58,14 +59,37 @@ public class GrazeHelper {
 	}
 
 	@Nullable
+	public static LivingEntity getAimedSpellTarget(Player player) {
+		if (player.level().isClientSide()) return RayTraceUtil.serverGetTarget(player);
+		var hit = RayTraceUtil.rayTraceEntity(player, SPELL_TARGET_RANGE,
+				e -> e != player && e instanceof LivingEntity && e.isAlive() && e.isPickable()
+						&& !e.isSpectator() && !(e instanceof DanmakuHostProxy));
+		return hit != null && hit.getEntity() instanceof LivingEntity living ? living : null;
+	}
+
+	/** Right-click intent is distinct from automatic Bomb and script casts. */
+	public static boolean handleSpellTargetUse(Player player, ItemStack stack, @Nullable LivingEntity clickedTarget) {
+		if (!(player instanceof ServerPlayer sp) || !isSpellStack(stack)) return false;
+		var cap = GrazeCapability.HOLDER.get(sp);
+		if (cap.isNonSpellActive(spellCardKey(stack))) return false;
+		LivingEntity aimed = clickedTarget != null ? clickedTarget : getAimedSpellTarget(sp);
+		if (aimed instanceof ServerPlayer opponent) return PvpDuelService.handleCardUse(sp, opponent);
+		if (aimed != null && dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService.canCast(sp)
+				&& !forbidDanmaku(sp)) cap.selectDanmakuTarget(aimed);
+		return false;
+	}
+
+	@Nullable
 	public static LivingEntity resolveSpellTarget(Player player) {
-		LivingEntity target = RayTraceUtil.serverGetTarget(player);
+		LivingEntity target = getAimedSpellTarget(player);
 		if (isValidPlayerSpellTarget(player, target)) {
+			if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return null;
 			addSession(player, target);
 			return target;
 		}
 		target = getTarget(player);
-		return isValidPlayerSpellTarget(player, target) ? target : null;
+		if (!isValidPlayerSpellTarget(player, target)) return null;
+		return target instanceof Player opponent && !PvpDuelService.canFight(player, opponent) ? null : target;
 	}
 
 	public static boolean isValidPlayerSpellTarget(Player player, @Nullable LivingEntity target) {
@@ -80,6 +104,7 @@ public class GrazeHelper {
 		if (target instanceof YoukaiEntity || target instanceof Player) {
 			return true;
 		}
+		if (GrazeCapability.HOLDER.get(player).isSelectedDanmakuTarget(target)) return true;
 		if (target instanceof Enemy) {
 			return true;
 		}
@@ -111,6 +136,8 @@ public class GrazeHelper {
 				|| player.isAlliedTo(target)) {
 			return false;
 		}
+		if (target instanceof Player opponent) return PvpDuelService.canFight(player, opponent);
+		if (GrazeCapability.HOLDER.get(player).isSelectedDanmakuTarget(target)) return true;
 		if (target instanceof ShooterEntity shooter) {
 			var owner = shooter.getOwner();
 			return owner != player && (owner == null || !player.isAlliedTo(owner));
@@ -155,7 +182,8 @@ public class GrazeHelper {
 	public static boolean tryToggleManualCombat(Player player) {
 		if (player.level().isClientSide()) return false;
 		if (!(player instanceof ServerPlayer sp)) return false;
-		if (!isManualCombatMode()) return false;
+		if (PvpDuelService.handleCombatToggle(sp)) return true;
+		if (!isManualCombatMode() && !GrazeCapability.HOLDER.get(sp).isForcedDanmakuCombat()) return false;
 		if (forbidDanmaku(sp)) {
 			return false;
 		}
@@ -196,33 +224,16 @@ public class GrazeHelper {
 	}
 
 	/**
-	 * PvP: spell targeting pulls both players into STG when they each have a spell card.
-	 * Opponent without spell cards is left out (HP damage path).
+	 * PvP sessions require mutual combat readiness or an accepted invitation.
 	 */
 	public static void enterPvpSpellDuel(Player attacker, Player opponent) {
 		if (attacker.level().isClientSide()) return;
-		if (attacker == opponent || attacker.level() != opponent.level() || attacker.isAlliedTo(opponent)) return;
-		if (!canReceiveDanmaku(attacker) || !canReceiveDanmaku(opponent)) return;
+		if (!PvpDuelService.canFight(attacker, opponent)) return;
 		var atkCap = GrazeCapability.HOLDER.get(attacker);
 		var defCap = GrazeCapability.HOLDER.get(opponent);
-
-		if (isManualCombatMode()) {
-			if (!atkCap.isForcedDanmakuCombat() && !hasSpellCard(attacker)) return;
-			if (!atkCap.isForcedDanmakuCombat()) {
-				atkCap.setForcedDanmakuCombat(true, false);
-			}
-			if (hasSpellCard(opponent) || defCap.isForcedDanmakuCombat()) {
-				if (!defCap.isForcedDanmakuCombat()) {
-					defCap.setForcedDanmakuCombat(true, false);
-				}
-				atkCap.addPlayerOpponent(opponent);
-				defCap.addPlayerOpponent(attacker);
-				defCap.sync();
-			}
-			atkCap.sync();
-			return;
-		}
-
+		if (atkCap.hasPlayerOpponent(opponent.getUUID()) && defCap.hasPlayerOpponent(attacker.getUUID())) return;
+		PvpDuelService.clear(attacker);
+		PvpDuelService.clear(opponent);
 		atkCap.addPlayerOpponent(opponent);
 		defCap.addPlayerOpponent(attacker);
 		atkCap.sync();

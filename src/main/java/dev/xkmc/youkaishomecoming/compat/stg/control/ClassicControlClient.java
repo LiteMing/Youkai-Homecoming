@@ -182,6 +182,11 @@ public final class ClassicControlClient {
 				ControlKey.COMBAT_MODIFIER.displayName(), ControlKey.COMBAT_TOGGLE.displayName());
 	}
 
+	public static Component duelConfirmHint(String opponent) {
+		return YHLangData.PVP_DUEL_CONFIRM.get(opponent,
+				ControlKey.COMBAT_MODIFIER.displayName(), ControlKey.COMBAT_TOGGLE.displayName());
+	}
+
 	private static float axis(Minecraft minecraft, ControlKey positiveKey, ControlKey negativeKey) {
 		return (positiveKey.isDown(minecraft) ? 1 : 0) - (negativeKey.isDown(minecraft) ? 1 : 0);
 	}

@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -115,7 +116,10 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 		}
 
 		RenderType cardRenderType = ForgeRenderTypes.getUnlitTranslucent(cardTexture, false);
-		VertexConsumer frontBuilder = buffer.getBuffer(cardRenderType);
+		boolean foil = applyItemTransform && stack.hasFoil();
+		// Independent 0..1 texture UVs need vanilla's entity-model foil path (like
+		// the trident), not the atlas-sprite path used by baked item models.
+		VertexConsumer cardBuilder = ItemRenderer.getFoilBufferDirect(buffer, cardRenderType, false, foil);
 		Matrix4f mat = poseStack.last().pose();
 
 		// 正面（弹幕快照或默认 84x128 底纹）
@@ -124,12 +128,11 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 		int r = (color >>> 16) & 0xFF;
 		int g = (color >>> 8) & 0xFF;
 		int b = color & 0xFF;
-		quadColor(frontBuilder, mat, -w, w, -h, h, thickness, 0, 1, 0, 1,
+		quadColor(cardBuilder, mat, -w, w, -h, h, thickness, 0, 1, 0, 1,
 				LightTexture.FULL_BRIGHT, r, g, b, a);
 
 		// 背面（与正面保持一致材质，镜像贴附）
-		VertexConsumer backBuilder = buffer.getBuffer(cardRenderType);
-		quadColor(backBuilder, mat, w, -w, -h, h, -thickness, 0, 1, 0, 1,
+		quadColor(cardBuilder, mat, w, -w, -h, h, -thickness, 0, 1, 0, 1,
 				LightTexture.FULL_BRIGHT, r, g, b, a);
 
 		if (frameTexture != null) {

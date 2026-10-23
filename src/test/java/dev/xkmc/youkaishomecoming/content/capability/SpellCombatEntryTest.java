@@ -4,9 +4,15 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.tterrag.registrate.util.entry.RegistryEntry;
 import dev.xkmc.l2library.capability.conditionals.ConditionalData;
 import dev.xkmc.l2library.init.L2LibraryConfig;
+import dev.xkmc.l2library.serial.config.PacketHandlerWithConfig;
+import dev.xkmc.l2serial.network.SimplePacketBase;
+import dev.xkmc.youkaishomecoming.compat.stg.StgCombatMode;
+import dev.xkmc.youkaishomecoming.content.client.DanmakuClientState;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
 import dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenTrailAction;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
@@ -27,7 +33,10 @@ import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
+import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
+import dev.xkmc.youkaishomecoming.init.registrate.YHAttributes;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
+import dev.xkmc.youkaishomecoming.init.registrate.YHSounds;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Direction;
 import net.minecraft.core.MappedRegistry;
@@ -38,6 +47,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -50,7 +63,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityManager;
@@ -79,12 +94,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Headless selection/payment regressions; does not start a Forge server or test packet delivery. */
 public final class SpellCombatEntryTest {
 
 	private static int checks;
 	private static DynamicSpellItem item;
+	private static TestBombItem bombItem;
 
 	public static void main(String[] args) throws Exception {
 		if (args.length == 0) {
@@ -106,6 +123,8 @@ public final class SpellCombatEntryTest {
 		((MappedRegistry<Item>) BuiltInRegistries.ITEM).unfreeze();
 		item = new DynamicSpellItem(new Item.Properties());
 		items.register(new ResourceLocation("yh_test", "spell"), item);
+		bombItem = new TestBombItem();
+		items.register(new ResourceLocation("yh_test", "bomb"), bombItem);
 		items.freeze();
 		BuiltInRegistries.ITEM.freeze();
 		testInventoryEligibility();
@@ -115,7 +134,255 @@ public final class SpellCombatEntryTest {
 		testSourcePossessionAndCancellation();
 		testProxySourceCancellation();
 		testCreativeCombatDamage();
+		testHitCleanupAndActiveCards();
+		testPvpLifeAndSound();
+		testPvpConfirmationAndSelectedTargets();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
+	}
+
+	private static void testHitCleanupAndActiveCards() throws Exception {
+		TestPlayer player = player();
+		player.operator = true;
+		ItemStack source = card(SpellCardType.NORMAL, true);
+		ItemStack nonSpell = card(SpellCardType.NON_SPELL, true);
+		player.inventory.items.set(0, source);
+		player.inventory.items.set(1, nonSpell);
+		TestCardProxy spell = allocate(TestCardProxy.class);
+		spell.player = player;
+		SpellContainer.trackProxy(player, spell, GrazeHelper.spellCardKey(source));
+		TestNonSpellProxy attack = allocate(TestNonSpellProxy.class);
+		SpellContainer.trackProxy(player, attack, GrazeHelper.spellCardKey(nonSpell));
+		SpellContainer.bindSourceCard(player, nonSpell, false);
+		player.graze.setActiveNonSpellCard(GrazeHelper.spellCardKey(nonSpell));
+		check("active spell card has a synced identity", DanmakuClientState.isActiveCard(player, source));
+		check("enabled non-spell has a synced identity", DanmakuClientState.isActiveCard(player, nonSpell));
+		ItemStack different = card(SpellCardType.NORMAL, true);
+		different.getOrCreateTag().putString(CertifiedSpellValidator.TAG_CERTIFICATE_ID, "different-card");
+		check("unrelated card is not active", !DanmakuClientState.isActiveCard(player, different));
+		SpellContainer.clearCombatOnHit(player);
+		check("hit cleanup still ends ordinary spell cards", spell.reason == DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
+		check("hit cleanup clears the ordinary card activation", !DanmakuClientState.isActiveCard(player, source));
+		check("hit cleanup preserves non-spell generation", attack.isGenerating());
+		check("hit cleanup erases emitted non-spell output", attack.erases == 1);
+		check("hit cleanup preserves non-spell activation", DanmakuClientState.isActiveCard(player, nonSpell));
+		player.conditional.tick();
+		check("non-spell remains enabled on the next scheduled tick", attack.isGenerating());
+		player.inventory.items.set(1, ItemStack.EMPTY);
+		player.conditional.tick();
+		check("source loss still stops the non-spell", !attack.isGenerating());
+		check("source loss removes activation", !DanmakuClientState.isActiveCard(player, nonSpell));
+	}
+
+	/** Real hit/Life logic; networking and registered attributes/sounds use headless fixtures. */
+	private static void testPvpLifeAndSound() throws Exception {
+		setStatic(YoukaisHomecoming.class, "HANDLER", allocate(TestPackets.class));
+		setStatic(YHSounds.class, "MISS", allocate(TestSoundEntry.class));
+		setStatic(YHAttributes.class, "INITIAL_RESOURCE", allocate(TestAttributeEntry.class));
+		TestPlayer attacker = player();
+		TestPlayer target = player();
+		// PvP confirmation requires both players to have explicitly entered the
+		// ready state; use one headless level so the service sees a valid pair.
+		target.testLevel = attacker.testLevel;
+		set(attacker.graze, "forcedDanmakuCombat", true);
+		target.inventory.items.set(0, new ItemStack(bombItem));
+		set(target.graze, "statusInitialized", true);
+		set(target.graze, "forcedDanmakuCombat", true);
+		target.graze.setLife(10);
+		target.graze.setBomb(10);
+		check("default combat mode is auto", target.graze.getStgCombatMode() == StgCombatMode.AUTO);
+		check("fixture has a usable automatic Bomb", GrazeHelper.tryCastBombSpell(target));
+		bombItem.casts = 0;
+		TestNonSpellProxy attack = allocate(TestNonSpellProxy.class);
+		SpellContainer.trackProxy(attacker, attack, "spell:attack");
+		check("PvP hit consumes Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.LIFE
+				&& target.graze.getLife() == 5);
+		check("auto PvP does not trigger automatic Bomb", bombItem.casts == 0);
+		check("Life loss confirms to attacker with a higher pitch", attacker.sounds == 1 && attacker.lastPitch > 1);
+		check("Life loss preserves attacker non-spell", attack.isGenerating() && attack.erases == 1);
+		check("i-frames do not consume another Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.INVUL
+				&& target.graze.getLife() == 5);
+		check("i-frames do not repeat attacker confirmation", attacker.sounds == 1 && attack.erases == 1);
+		set(target.graze, "invul", 0);
+		set(target.graze, "weak", 0);
+		check("another hit can consume the next Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.LIFE
+				&& target.graze.getLife() == 0 && attacker.sounds == 2 && attack.isGenerating());
+		set(target.graze, "invul", 0);
+		set(target.graze, "weak", 0);
+		target.graze.setLife(5);
+		check("spell-bar break uses the same attacker confirmation", target.graze.breakSpellCardForCombat("spell:shield", attacker)
+				== GrazeCapability.HitType.LIFE && target.graze.getLife() == 0 && attacker.sounds == 3);
+		check("PvP hit leaves auto selection unchanged", target.graze.getStgCombatMode() == StgCombatMode.AUTO);
+		check("auto command resolves to the context-sensitive mode", StgCombatMode.fromName("auto") == StgCombatMode.AUTO);
+		check("auto is included in command completion", StgCombatMode.commandNames().contains("auto"));
+		for (StgCombatMode mode : StgCombatMode.values()) {
+			check("mode persists: " + mode, StgCombatMode.fromSerialized(mode.name()) == mode);
+			for (boolean pvp : new boolean[]{false, true}) {
+				TestPlayer defender = player();
+				defender.testLevel = attacker.testLevel;
+				defender.inventory.items.set(0, new ItemStack(bombItem));
+				set(defender.graze, "statusInitialized", true);
+				set(defender.graze, "forcedDanmakuCombat", true);
+				defender.graze.setLife(10);
+				defender.graze.setBomb(10);
+				defender.graze.setStgCombatMode(mode);
+				bombItem.casts = 0;
+				boolean autoBomb = mode == StgCombatMode.NOVICE_AUTO_BOMB || mode == StgCombatMode.AUTO && !pvp;
+				int soundsBefore = attacker.sounds;
+				check("hit obeys mode: " + mode + ", pvp=" + pvp,
+						defender.graze.performDanmakuHit(pvp ? attacker : null, 1)
+								== (autoBomb ? GrazeCapability.HitType.BOMB : GrazeCapability.HitType.LIFE));
+				check("resources and cast follow mode: " + mode + ", pvp=" + pvp,
+						bombItem.casts == (autoBomb ? 1 : 0) && defender.graze.getLife() == (autoBomb ? 10 : 5));
+				check("only actual PvP Life loss confirms: " + mode + ", pvp=" + pvp,
+						attacker.sounds == soundsBefore + (pvp && !autoBomb ? 1 : 0));
+			}
+		}
+	}
+
+	private static void testPvpConfirmationAndSelectedTargets() throws Exception {
+		TestPlayer a = player();
+		TestPlayer b = player();
+		a.operator = b.operator = true;
+		b.testLevel = a.testLevel;
+		TestSessionLevel level = (TestSessionLevel) a.testLevel;
+		level.entities = Map.of(a.getUUID(), a, b.getUUID(), b);
+		a.inventory.items.set(0, card(SpellCardType.NON_SPELL, true));
+		b.inventory.items.set(0, card(SpellCardType.NORMAL, true));
+		set(a.graze, "resourcesPrimed", true);
+		set(b.graze, "resourcesPrimed", true);
+		a.graze.setLife(10);
+		a.graze.setBomb(10);
+		check("idle players cannot deal player danmaku damage", !a.graze.shouldHurt(b));
+		check("a stray hit cannot enter an unconfirmed player", !b.graze.prepareDanmakuHitContext(a)
+				&& !a.graze.hasPlayerOpponent(b.getUUID()) && !b.graze.isInDanmakuCombat());
+		int xp = a.experienceLevel;
+		a.getCooldowns().addCooldown(item, 20);
+		var coolingClick = new net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract(
+				a, InteractionHand.MAIN_HAND, b);
+		PvpDuelService.interact(coolingClick);
+		check("nearby clicks respect vanilla item cooldown", coolingClick.isCanceled()
+				&& !PvpDuelService.handleCombatToggle(b) && !a.graze.isInDanmakuCombat());
+		a.getCooldowns().removeCooldown(item);
+		var inviteClick = new net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract(
+				a, InteractionHand.MAIN_HAND, b);
+		PvpDuelService.interact(inviteClick);
+		check("unready entity click consumes the explicit target without a look ray", inviteClick.isCanceled()
+				&& inviteClick.getCancellationResult().consumesAction());
+		check("invitation neither casts nor charges", !SpellContainer.hasActiveSpellCard(a)
+				&& a.experienceLevel == xp && a.graze.getLife() == 10 && a.graze.getBomb() == 10
+				&& !a.getCooldowns().isOnCooldown(item));
+		check("invitation alone does not enable either player", !a.graze.isInDanmakuCombat()
+				&& !b.graze.isInDanmakuCombat() && !PvpDuelService.canFight(a, b));
+		check("recipient hears an invitation", b.sounds == 1);
+		check("non-spell-only player may invite", !GrazeHelper.hasSpellCard(a));
+		check("reciprocal card entry confirms its explicit clicked target", item.useOnEntity(b, InteractionHand.MAIN_HAND, a)
+				.getResult().consumesAction()
+				&& PvpDuelService.canFight(a, b) && a.graze.hasPlayerOpponent(b.getUUID())
+				&& b.graze.hasPlayerOpponent(a.getUUID()));
+		check("confirmation does not also cast", !SpellContainer.hasActiveSpellCard(a)
+				&& !SpellContainer.hasActiveSpellCard(b));
+		check("confirmed players pass collision and final damage gates",
+				GrazeHelper.isUntargetedPlayerSpellTarget(a, b) && a.graze.shouldHurt(b));
+		a.graze.clearCombatState(false);
+		b.graze.clearCombatState(false);
+		check("leaving combat removes consent", !PvpDuelService.canFight(a, b));
+		b.inventory.items.set(0, card(SpellCardType.NON_SPELL, true));
+		PvpDuelService.handleCardUse(a, b);
+		check("combat shortcut accepts the pending invitation", GrazeHelper.tryToggleManualCombat(b)
+				&& PvpDuelService.canFight(a, b));
+		a.graze.clearCombatState(false);
+		b.graze.clearCombatState(false);
+		a.inventory.items.set(0, card(SpellCardType.NORMAL, true));
+		b.inventory.items.set(0, card(SpellCardType.NORMAL, true));
+		check("both explicit combat toggles preserve fast PvP", GrazeHelper.tryToggleManualCombat(a)
+				&& GrazeHelper.tryToggleManualCombat(b) && !PvpDuelService.handleCardUse(a, b));
+		a.graze.clearCombatState(false);
+		b.graze.clearCombatState(false);
+		PvpDuelService.handleCardUse(a, b);
+		b.testPosition = new Vec3(YHModConfig.COMMON.pvpDuelInviteRange.get() + 1, 0, 0);
+		PvpDuelService.tick(new net.minecraftforge.event.TickEvent.ServerTickEvent(
+				net.minecraftforge.event.TickEvent.Phase.END, () -> true, null));
+		check("distance cancels pending consent", !PvpDuelService.handleCombatToggle(b)
+				&& !PvpDuelService.canFight(a, b));
+		b.testPosition = Vec3.ZERO;
+		PvpDuelService.handleCardUse(a, b);
+		level.time += YHModConfig.COMMON.pvpDuelInviteTicks.get();
+		PvpDuelService.tick(new net.minecraftforge.event.TickEvent.ServerTickEvent(
+				net.minecraftforge.event.TickEvent.Phase.END, () -> true, null));
+		check("timeout cancels pending consent", !PvpDuelService.handleCombatToggle(b));
+		PvpDuelService.handleCardUse(a, b);
+		PvpDuelService.clear(a);
+		check("disconnect cleanup removes both pending sides", !PvpDuelService.handleCombatToggle(b));
+		PvpDuelService.handleCardUse(a, b);
+		b.testLevel = allocate(TestSessionLevel.class);
+		PvpDuelService.tick(new net.minecraftforge.event.TickEvent.ServerTickEvent(
+				net.minecraftforge.event.TickEvent.Phase.END, () -> true, null));
+		check("dimension change invalidates pending consent", !PvpDuelService.handleCombatToggle(a));
+		b.testLevel = level;
+		TestPassive passive = allocate(TestPassive.class);
+		passive.testLevel = level;
+		passive.alive = true;
+		passive.setUUID(UUID.randomUUID());
+		passive.setBoundingBox(new AABB(0, 0, 0, 1, 1, 1));
+		check("passive mob is not a default spell target", !GrazeHelper.isValidPlayerSpellTarget(a, passive)
+				&& !GrazeHelper.isUntargetedPlayerSpellTarget(a, passive));
+		a.graze.selectDanmakuTarget(passive);
+		check("selection enables aimed and untargeted spells", GrazeHelper.isValidPlayerSpellTarget(a, passive)
+				&& GrazeHelper.isUntargetedPlayerSpellTarget(a, passive));
+		var candidate = new dev.xkmc.fastprojectileapi.collision.EntityInfo(a, passive);
+		check("selection reaches actual player spell collision", dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku
+				.canPlayerSpellHit(null, candidate, true, null) && a.graze.shouldHurt(passive));
+		check("selection is private and does not create a Life session", !b.graze.isSelectedDanmakuTarget(passive)
+				&& !a.graze.isInDanmakuCombat());
+		passive.alive = false;
+		check("dead selected targets immediately stop qualifying", !a.graze.isSelectedDanmakuTarget(passive));
+		passive.alive = true;
+		a.graze.clearCombatState(false);
+		check("combat exit clears selected targets", !GrazeHelper.isUntargetedPlayerSpellTarget(a, passive));
+	}
+
+	private static final class TestPassive extends net.minecraft.world.entity.animal.Cow {
+		ServerLevel testLevel;
+		boolean alive;
+		private TestPassive() { super(null, null); }
+		@Override public Level level() { return testLevel; }
+		@Override public boolean isAlive() { return alive; }
+		@Override public boolean isAlliedTo(Entity entity) { return false; }
+		@Override public boolean canBeHitByProjectile() { return true; }
+		@Override public Vec3 getDeltaMovement() { return Vec3.ZERO; }
+	}
+
+	private static final class TestPackets extends PacketHandlerWithConfig {
+		private TestPackets() { super(null, 0); }
+		@Override public void toClientPlayer(SimplePacketBase packet, ServerPlayer player) {}
+	}
+
+	private static final class TestSoundEntry extends RegistryEntry<SoundEvent> {
+		private TestSoundEntry() { super(null, null); }
+		@Override public SoundEvent get() { return SoundEvent.createVariableRangeEvent(new ResourceLocation("youkaishomecoming", "miss")); }
+	}
+
+	private static final class TestAttributeEntry extends RegistryEntry<Attribute> {
+		private TestAttributeEntry() { super(null, null); }
+		@Override public Attribute get() { return Attributes.MAX_HEALTH; }
+	}
+
+	private static final class TestBombItem extends Item implements ISpellItem {
+		int casts;
+		TestBombItem() { super(new Item.Properties()); }
+		@Override public boolean castSpell(ItemStack stack, net.minecraft.world.entity.player.Player player, boolean consume, boolean cooldown) {
+			casts++;
+			return true;
+		}
+	}
+
+	private static void setStatic(Class<?> owner, String name, Object value) throws Exception {
+		Class.forName(owner.getName(), true, owner.getClassLoader());
+		Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+		unsafeField.setAccessible(true);
+		Unsafe unsafe = (Unsafe) unsafeField.get(null);
+		Field field = owner.getDeclaredField(name);
+		unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
 	}
 
 	/** Exercise real session admission/removal around two hits, without starting entity AI. */
@@ -171,8 +438,13 @@ public final class SpellCombatEntryTest {
 
 	private static final class TestSessionLevel extends ServerLevel {
 		Map<UUID, Entity> entities;
+		long time;
 		private TestSessionLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
 		@Override public Entity getEntity(UUID id) { return entities.get(id); }
+		@Override public long getGameTime() { return time; }
+		@Override public <T extends Entity> List<T> getEntitiesOfClass(Class<T> type, AABB box, Predicate<? super T> predicate) {
+			return List.of();
+		}
 	}
 
 	private static final class TestSessionFairy extends SmallFairy {
@@ -419,8 +691,10 @@ public final class SpellCombatEntryTest {
 	}
 
 	private static final class TestNonSpellProxy extends DanmakuProxyEntity {
+		int erases;
 		private TestNonSpellProxy() { super(null, null); }
 		@Override public SpellCardType cardType() { return SpellCardType.NON_SPELL; }
+		@Override public void eraseAllDanmaku(net.minecraft.world.entity.player.Player player) { erases++; }
 	}
 
 	private static final class TestCardProxy extends DanmakuProxyEntity {
@@ -438,12 +712,15 @@ public final class SpellCombatEntryTest {
 		TestPlayer player = allocate(TestPlayer.class);
 		player.inventory = new Inventory(player);
 		player.abilities = new Abilities();
-		player.testLevel = allocate(ServerLevel.class);
+		player.testLevel = allocate(TestSessionLevel.class);
 		player.graze = new TestGraze();
 		player.graze.player = player;
 		player.conditional = new ConditionalData();
 		player.conditional.player = player;
 		player.experienceLevel = 1000;
+		player.setUUID(UUID.randomUUID());
+		player.cooldowns = new ItemCooldowns();
+		player.testPosition = Vec3.ZERO;
 		return player;
 	}
 
@@ -455,10 +732,16 @@ public final class SpellCombatEntryTest {
 		ConditionalData conditional;
 		boolean operator;
 		Component lastMessage;
+		ItemCooldowns cooldowns;
+		int sounds;
+		float lastPitch;
+		Vec3 testPosition;
 		private TestPlayer() { super(null, null, null); }
 		@Override public Inventory getInventory() { return inventory; }
 		@Override public Abilities getAbilities() { return abilities; }
 		@Override public Level level() { return testLevel; }
+		@Override public ServerLevel serverLevel() { return testLevel; }
+		@Override public Component getDisplayName() { return Component.literal("test-player"); }
 		@Override public ItemStack getItemInHand(InteractionHand hand) {
 			return hand == InteractionHand.MAIN_HAND ? inventory.items.get(0) : inventory.offhand.get(0);
 		}
@@ -466,7 +749,19 @@ public final class SpellCombatEntryTest {
 		@Override public boolean hasPermissions(int level) { return operator; }
 		@Override public boolean isAlive() { return true; }
 		@Override public boolean isSpectator() { return false; }
+		@Override public boolean isShiftKeyDown() { return false; }
 		@Override public boolean hasEffect(MobEffect effect) { return false; }
+		@Override public ItemCooldowns getCooldowns() { return cooldowns; }
+		@Override public double getAttributeValue(Attribute attribute) { return 0; }
+		@Override public Vec3 position() { return testPosition; }
+		@Override public net.minecraft.core.BlockPos blockPosition() { return net.minecraft.core.BlockPos.containing(testPosition); }
+		@Override public double distanceToSqr(Entity entity) { return position().distanceToSqr(entity.position()); }
+		@Override public boolean isAlliedTo(Entity entity) { return false; }
+		@Override public boolean canHarmPlayer(net.minecraft.world.entity.player.Player other) { return true; }
+		@Override public void playNotifySound(SoundEvent sound, SoundSource category, float volume, float pitch) {
+			sounds++;
+			lastPitch = pitch;
+		}
 		@Override public <T> LazyOptional<T> getCapability(Capability<T> capability, Direction side) {
 			if (capability == GrazeCapability.CAPABILITY) return LazyOptional.of(() -> graze).cast();
 			if (capability == ConditionalData.CAPABILITY) return LazyOptional.of(() -> conditional).cast();
@@ -548,6 +843,8 @@ public final class SpellCombatEntryTest {
 						boolean entrypoint = name.equals("dev.xkmc.youkaishomecoming.init.YoukaisHomecoming")
 								|| name.equals("dev.xkmc.l2library.init.L2Library")
 								|| name.equals("dev.xkmc.youkaishomecoming.init.registrate.YHEffects")
+								|| name.equals("dev.xkmc.youkaishomecoming.init.registrate.YHSounds")
+								|| name.equals("dev.xkmc.youkaishomecoming.init.registrate.YHAttributes")
 								|| name.equals("com.tterrag.registrate.util.entry.RegistryEntry");
 					ClassWriter writer = new ClassWriter(0);
 					reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {

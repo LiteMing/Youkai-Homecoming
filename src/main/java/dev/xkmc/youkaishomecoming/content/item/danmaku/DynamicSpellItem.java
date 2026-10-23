@@ -87,6 +87,13 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 		super(properties);
 	}
 
+	@Override
+	@net.minecraftforge.api.distmarker.OnlyIn(net.minecraftforge.api.distmarker.Dist.CLIENT)
+	public boolean isFoil(ItemStack stack) {
+		return super.isFoil(stack)
+				|| dev.xkmc.youkaishomecoming.content.client.DanmakuClientState.isActiveCard(stack);
+	}
+
 	/** Spell color stored like dynamic-color danmaku (DanmakuColor.argb in NBT). */
 	public static ItemStack withColor(ItemStack stack, dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuColor color) {
 		stack.getOrCreateTag().putInt(TAG_COLOR, color.argb());
@@ -375,6 +382,16 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 
 	@Override
 	public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+		return use(level, player, hand, null);
+	}
+
+	@Override
+	public InteractionResultHolder<ItemStack> useOnEntity(Player player, InteractionHand hand, LivingEntity target) {
+		return use(player.level(), player, hand, target);
+	}
+
+	private InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand,
+			@Nullable LivingEntity clickedTarget) {
 		ItemStack stack = player.getItemInHand(hand);
 		// Shift+right-click is the universal close action while a spell runtime is
 		// active.  Keep this ahead of the draft editor branch so a non-spell can
@@ -472,6 +489,9 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 				OpenSpellPreviewToClient.sendPreview(sp, def);
 			}
 			return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+		}
+		if (GrazeHelper.handleSpellTargetUse(player, stack, clickedTarget)) {
+			return InteractionResultHolder.consume(stack);
 		}
 		if (!castSpell(stack, player, !player.getAbilities().instabuild, true)) {
 			return InteractionResultHolder.fail(stack);

@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.capability;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.tterrag.registrate.util.entry.RegistryEntry;
 import dev.xkmc.l2library.capability.conditionals.ConditionalData;
 import dev.xkmc.l2library.init.L2LibraryConfig;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
@@ -19,10 +20,14 @@ import dev.xkmc.youkaishomecoming.content.spell.item.PlayerHolder;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
 import dev.xkmc.youkaishomecoming.content.spell.item.ItemSpell;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
+import dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.fairy.SmallFairy;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiTargetContainer;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
+import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Direction;
 import net.minecraft.core.MappedRegistry;
@@ -33,6 +38,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.inventory.ChestMenu;
@@ -69,6 +78,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Headless selection/payment regressions; does not start a Forge server or test packet delivery. */
 public final class SpellCombatEntryTest {
@@ -104,7 +114,82 @@ public final class SpellCombatEntryTest {
 		testPermissionCastBoundary();
 		testSourcePossessionAndCancellation();
 		testProxySourceCancellation();
+		testCreativeCombatDamage();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
+	}
+
+	/** Exercise real session admission/removal around two hits, without starting entity AI. */
+	private static void testCreativeCombatDamage() throws Exception {
+		Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+		unsafeField.setAccessible(true);
+		Unsafe unsafe = (Unsafe) unsafeField.get(null);
+		Field beaten = YHEffects.class.getDeclaredField("BEATEN");
+		unsafe.putObject(unsafe.staticFieldBase(beaten), unsafe.staticFieldOffset(beaten), allocate(TestEffectEntry.class));
+		YHModConfig.COMMON.manualDanmakuCombat.set(true);
+		for (boolean creative : new boolean[]{true, false}) {
+			for (boolean combat : new boolean[]{true, false}) {
+				TestPlayer player = player();
+				player.setUUID(UUID.randomUUID());
+				player.abilities.invulnerable = creative;
+				player.abilities.instabuild = creative;
+				player.onAddedToWorld();
+				set(player.graze, "forcedDanmakuCombat", combat);
+				set(player.graze, "statusInitialized", true);
+				TestSessionLevel level = allocate(TestSessionLevel.class);
+				TestSessionFairy fairy = allocate(TestSessionFairy.class);
+				fairy.setUUID(UUID.randomUUID());
+				fairy.health = 10;
+				fairy.testLevel = level;
+				player.testLevel = level;
+				level.entities = Map.of(player.getUUID(), player, fairy.getUUID(), fairy);
+				Field targets = YoukaiEntity.class.getDeclaredField("targets");
+				targets.setAccessible(true);
+				targets.set(fairy, new YoukaiTargetContainer(fairy, 4));
+				String scenario = "creative=" + creative + ", combat=" + combat;
+				check("vanilla creative targeting fixture: " + scenario, player.canBeSeenAsEnemy() != creative);
+				for (int hit = 0; hit < 2; hit++) {
+					check("player danmaku remains permitted: " + scenario, player.graze.shouldHurt(fairy));
+					fairy.hurt(null, 8);
+					Field sessions = GrazeCapability.class.getDeclaredField("sessions");
+					sessions.setAccessible(true);
+					@SuppressWarnings("unchecked")
+					Map<UUID, GrazeCapability.CombatSession> active =
+							(Map<UUID, GrazeCapability.CombatSession>) sessions.get(player.graze);
+					active.values().removeIf(session -> session.shouldRemove(level, player));
+				}
+				check("consecutive damage accumulates instead of resetting to two HP: " + scenario, fairy.health == 0);
+				check("only a valid new session resets health once: " + scenario,
+						fairy.resets == (!creative && combat ? 1 : 0));
+			}
+		}
+	}
+
+	private static final class TestEffectEntry extends RegistryEntry<MobEffect> {
+		private TestEffectEntry() { super(null, null); }
+		@Override public MobEffect get() { return MobEffects.MOVEMENT_SLOWDOWN; }
+	}
+
+	private static final class TestSessionLevel extends ServerLevel {
+		Map<UUID, Entity> entities;
+		private TestSessionLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
+		@Override public Entity getEntity(UUID id) { return entities.get(id); }
+	}
+
+	private static final class TestSessionFairy extends SmallFairy {
+		TestSessionLevel testLevel;
+		float health;
+		int resets;
+		private TestSessionFairy() { super(null, null); }
+		@Override public Level level() { return testLevel; }
+		@Override public boolean isAlive() { return health > 0; }
+		@Override public LivingEntity getTarget() { return null; }
+		@Override public boolean shouldIgnore(LivingEntity entity) { return false; }
+		@Override public boolean canAttack(LivingEntity entity) { return entity.canBeSeenAsEnemy(); }
+		@Override public void resetCombatProgressForDanmakuSession() { health = 10; resets++; }
+		@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float damage) {
+			health = Math.max(0, health - damage);
+			return true;
+		}
 	}
 
 	private static void testInventoryEligibility() throws Exception {
@@ -379,6 +464,9 @@ public final class SpellCombatEntryTest {
 		}
 		@Override public void displayClientMessage(Component text, boolean actionBar) { lastMessage = text; }
 		@Override public boolean hasPermissions(int level) { return operator; }
+		@Override public boolean isAlive() { return true; }
+		@Override public boolean isSpectator() { return false; }
+		@Override public boolean hasEffect(MobEffect effect) { return false; }
 		@Override public <T> LazyOptional<T> getCapability(Capability<T> capability, Direction side) {
 			if (capability == GrazeCapability.CAPABILITY) return LazyOptional.of(() -> graze).cast();
 			if (capability == ConditionalData.CAPABILITY) return LazyOptional.of(() -> conditional).cast();
@@ -442,7 +530,9 @@ public final class SpellCombatEntryTest {
 		ClassLoader previous = Thread.currentThread().getContextClassLoader();
 		try (var loader = new URLClassLoader(urls, previous) {
 			@Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-				if (!name.startsWith("dev.xkmc.")) return super.loadClass(name, resolve);
+				if (!name.startsWith("dev.xkmc.")
+						&& !name.equals("com.tterrag.registrate.util.entry.RegistryEntry"))
+					return super.loadClass(name, resolve);
 				synchronized (getClassLoadingLock(name)) {
 					Class<?> loaded = findLoadedClass(name);
 					if (loaded == null) loaded = findClass(name);
@@ -455,8 +545,10 @@ public final class SpellCombatEntryTest {
 					if (input == null) throw new ClassNotFoundException(name);
 					byte[] original = input.readAllBytes();
 					ClassReader reader = new ClassReader(original);
-					boolean entrypoint = name.equals("dev.xkmc.youkaishomecoming.init.YoukaisHomecoming")
-							|| name.equals("dev.xkmc.l2library.init.L2Library");
+						boolean entrypoint = name.equals("dev.xkmc.youkaishomecoming.init.YoukaisHomecoming")
+								|| name.equals("dev.xkmc.l2library.init.L2Library")
+								|| name.equals("dev.xkmc.youkaishomecoming.init.registrate.YHEffects")
+								|| name.equals("com.tterrag.registrate.util.entry.RegistryEntry");
 					ClassWriter writer = new ClassWriter(0);
 					reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
 						@Override public MethodVisitor visitMethod(int access, String method, String descriptor, String signature, String[] exceptions) {

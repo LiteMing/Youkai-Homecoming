@@ -645,13 +645,16 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	public void initSession(YoukaiEntity youkai) {
 		if (!GrazeHelper.canReceiveDanmaku(player)) return;
 		if (youkai instanceof SpellCertificationEntity) return;
-		if (!statusInitialized) initStatus();
 		if (sessions.containsKey(youkai.getUUID())) return;
+		// Creative/invulnerable players can deal damage without becoming AI targets.
+		// Reject their session before resetting HP, or every hit refills the enemy.
+		youkai.targets.add(player);
+		if (!youkai.targets.contains(player)) return;
+		if (!statusInitialized) initStatus();
 		if (!hasActiveSession(youkai)) {
 			youkai.resetCombatProgressForDanmakuSession();
 		}
 		sessions.put(youkai.getUUID(), new CombatSession().init(youkai));
-		youkai.targets.add(player);
 		dirty = true;
 		if (player instanceof ServerPlayer sp) {
 			OpponentSnapshot snap = snapshotOpponents(sp);

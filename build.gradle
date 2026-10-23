@@ -191,7 +191,7 @@ tasks.register('runCertificationSyncTest', JavaExec) {
 
 def compileSpellCombatEntryTest = tasks.register('compileSpellCombatEntryTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/capability/SpellCombatEntryTest.java')
-    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
     destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-combat-entry'))
     options.encoding = 'UTF-8'
 }
@@ -201,7 +201,7 @@ tasks.register('runSpellCombatEntryTest', JavaExec) {
     description = 'Verify item cast eligibility, source possession, and cancellation without starting Minecraft.'
     dependsOn compileSpellCombatEntryTest
     classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
-            sourceSets.main.output + configurations.testRuntimeClasspath
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
     mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
 }
 

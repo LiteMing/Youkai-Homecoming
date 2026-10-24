@@ -57,7 +57,6 @@ public class SpellPreviewScreen extends Screen {
 	private static final int TOP_BAR_GROUP_GAP = 10;
 	private static final int TOP_BAR_NAME_MIN_WIDTH = 48;
 	private static final int TOP_BAR_MORE_WIDTH = 48;
-	private static final int TOP_BAR_MENU_ITEM_HEIGHT = 18;
 	private static final double EDITOR_REFERENCE_WIDTH = 960.0D;
 	private static final double EDITOR_REFERENCE_HEIGHT = 540.0D;
 
@@ -95,7 +94,7 @@ public class SpellPreviewScreen extends Screen {
 	private int topBarMarketX = Integer.MAX_VALUE;
 	private int topBarNameRight = Integer.MAX_VALUE;
 	private final java.util.List<TopBarMenuEntry> topBarOverflow = new java.util.ArrayList<>();
-	private boolean topBarMoreOpen;
+	private EditorCatalogPicker topBarPopup;
 	private int topBarMoreX;
 	private int topBarMoreY;
 	private int topBarMoreWidth;
@@ -205,7 +204,7 @@ public class SpellPreviewScreen extends Screen {
 		boolean fullEdit = !isDraftMode();
 		boolean circleMode = editorMode == EditorMode.MAGIC_CIRCLE;
 		topBarOverflow.clear();
-		topBarMoreOpen = false;
+		closeTopBarPopup();
 		topBarMoreButton = null;
 		int bx = TOP_BAR_MARGIN;
 		int by = 2;
@@ -265,7 +264,7 @@ public class SpellPreviewScreen extends Screen {
 			topBarMoreY = by;
 			topBarMoreWidth = TOP_BAR_MORE_WIDTH;
 			topBarMoreButton = Button.builder(Component.literal(SpellEditorLocalization.t("More")), btn -> {
-				topBarMoreOpen = !topBarMoreOpen;
+				toggleTopBarPopup();
 			}).bounds(topBarMoreX, topBarMoreY, topBarMoreWidth, BUTTON_HEIGHT).build();
 			addRenderableWidget(topBarMoreButton);
 		}
@@ -1733,13 +1732,15 @@ public class SpellPreviewScreen extends Screen {
 	@Override
 	public void tick() {
 		super.tick();
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) popup.tick();
 		scene.tick();
 		DockGroup titleGroup = dockLayout == null ? null : dockLayout.findGroupContaining(titlePreviewPanel);
 		titlePreviewPanel.tick(titleGroup != null && titleGroup.getActivePanel() == titlePreviewPanel);
 
 		// Perspective camera movement (delegated to ViewportDockPanel)
 		if (viewportPanel != null) {
-			viewportPanel.tick(isAnyEditBoxFocused());
+			viewportPanel.tick(popup != null || isAnyEditBoxFocused());
 		}
 
 		syncSceneState();
@@ -1770,64 +1771,41 @@ public class SpellPreviewScreen extends Screen {
 	}
 
 	private void renderTopBarOverflow(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (!topBarMoreOpen || topBarOverflow.isEmpty() || topBarMoreButton == null) return;
-		var font = Minecraft.getInstance().font;
-		int menuW = TOP_BAR_MORE_WIDTH;
-		for (TopBarMenuEntry entry : topBarOverflow) {
-			menuW = Math.max(menuW, Math.min(180, font.width(SpellEditorLocalization.t(entry.label())) + 16));
-		}
-		int menuH = topBarOverflow.size() * TOP_BAR_MENU_ITEM_HEIGHT + 4;
-		int menuX = Math.max(2, Math.min(width - menuW - 2, topBarMoreX));
-		int menuY = topBarMoreY + BUTTON_HEIGHT + 2;
-		if (menuY + menuH > height) menuY = Math.max(2, topBarMoreY - menuH - 2);
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 1000);
-		graphics.fill(menuX, menuY, menuX + menuW, menuY + menuH, 0xF022222A);
-		graphics.renderOutline(menuX, menuY, menuW, menuH, 0xFF6699DD);
-		for (int i = 0; i < topBarOverflow.size(); i++) {
-			TopBarMenuEntry entry = topBarOverflow.get(i);
-			int iy = menuY + 2 + i * TOP_BAR_MENU_ITEM_HEIGHT;
-			boolean hovered = mouseX >= menuX && mouseX < menuX + menuW
-					&& mouseY >= iy && mouseY < iy + TOP_BAR_MENU_ITEM_HEIGHT;
-			int fill = hovered && entry.enabled() ? 0xFF3B5F88 : 0x00000000;
-			if (fill != 0) graphics.fill(menuX + 1, iy, menuX + menuW - 1, iy + TOP_BAR_MENU_ITEM_HEIGHT, fill);
-			int color = entry.enabled() ? 0xFFFFFFFF : 0xFF777777;
-			graphics.drawString(font, SpellEditorLocalization.t(entry.label()), menuX + 6,
-					iy + 5, color, false);
-		}
-		graphics.pose().popPose();
+		if (topBarPopup == null || !topBarPopup.isOpen() || topBarMoreButton == null) return;
+		topBarPopup.anchor(topBarMoreButton.getX(), topBarMoreButton.getY(),
+				topBarMoreButton.getWidth(), topBarMoreButton.getHeight());
+		topBarPopup.render(graphics, mouseX, mouseY);
 	}
 
-	private boolean handleTopBarOverflowClick(double mouseX, double mouseY) {
-		if (!topBarMoreOpen || topBarOverflow.isEmpty()) return false;
-		if (topBarMoreButton != null && mouseX >= topBarMoreButton.getX()
-				&& mouseX < topBarMoreButton.getX() + topBarMoreButton.getWidth()
-				&& mouseY >= topBarMoreButton.getY()
-				&& mouseY < topBarMoreButton.getY() + topBarMoreButton.getHeight()) {
-			// Let the actual button toggle the menu closed. Closing it here first
-			// would make the subsequent button press immediately reopen it.
-			return false;
+	private void toggleTopBarPopup() {
+		if (topBarPopup != null && topBarPopup.isOpen()) {
+			closeTopBarPopup();
+			return;
 		}
-		var font = Minecraft.getInstance().font;
-		int menuW = TOP_BAR_MORE_WIDTH;
-		for (TopBarMenuEntry entry : topBarOverflow) {
-			menuW = Math.max(menuW, Math.min(180, font.width(SpellEditorLocalization.t(entry.label())) + 16));
-		}
-		int menuH = topBarOverflow.size() * TOP_BAR_MENU_ITEM_HEIGHT + 4;
-		int menuX = Math.max(2, Math.min(width - menuW - 2, topBarMoreX));
-		int menuY = topBarMoreY + BUTTON_HEIGHT + 2;
-		if (menuY + menuH > height) menuY = Math.max(2, topBarMoreY - menuH - 2);
-		if (mouseX < menuX || mouseX >= menuX + menuW || mouseY < menuY || mouseY >= menuY + menuH) {
-			topBarMoreOpen = false;
-			return false;
-		}
-		int index = ((int) mouseY - menuY - 2) / TOP_BAR_MENU_ITEM_HEIGHT;
-		if (index >= 0 && index < topBarOverflow.size()) {
-			TopBarMenuEntry entry = topBarOverflow.get(index);
-			topBarMoreOpen = false;
-			if (entry.enabled()) entry.action().onPress(topBarMoreButton);
-		}
-		return true;
+		var choices = topBarOverflow.stream().map(entry -> new EditorCatalogTree.Entry(
+				entry.label(), SpellEditorLocalization.t(entry.label()), "", "", entry.enabled())).toList();
+		topBarPopup = EditorCatalogPicker.choices(choices, "", id -> {
+			closeTopBarPopup();
+			topBarOverflow.stream().filter(entry -> entry.label().equals(id)).findFirst()
+					.ifPresent(entry -> entry.action().onPress(topBarMoreButton));
+		});
+		topBarPopup.anchor(topBarMoreButton.getX(), topBarMoreButton.getY(),
+				topBarMoreButton.getWidth(), topBarMoreButton.getHeight());
+	}
+
+	private void closeTopBarPopup() {
+		if (topBarPopup != null) topBarPopup.close();
+		topBarPopup = null;
+	}
+
+	/** All editor selection popups are modal, even outside their owner's dock bounds. */
+	private EditorCatalogPicker activeSelectionPopup() {
+		if (topBarPopup != null && topBarPopup.isOpen()) return topBarPopup;
+		if (isEditorDockActive() && actionEditorPanel != null && actionEditorPanel.selectionPopup() != null)
+			return actionEditorPanel.selectionPopup();
+		if (controlsDockPanel != null && controlsDockPanel.selectionPopup() != null)
+			return controlsDockPanel.selectionPopup();
+		return magicCircleDockPanel == null ? null : magicCircleDockPanel.selectionPopup();
 	}
 
 	private void renderTopBarSpellName(GuiGraphics guiGraphics) {
@@ -1857,9 +1835,10 @@ public class SpellPreviewScreen extends Screen {
 		return font.plainSubstrByWidth(text, maxWidth - suffixWidth) + "...";
 	}
 
-
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.mouseClicked(mouseX, mouseY, button);
 		if (actionEditorPanel != null) actionEditorPanel.flushPendingView();
 		if (viewportPanel != null && viewportPanel.isOriginEditMode()
 				&& (mouseX < viewportPanel.getX() || mouseX >= viewportPanel.getX() + viewportPanel.getWidth()
@@ -1868,9 +1847,6 @@ public class SpellPreviewScreen extends Screen {
 		}
 		// The adaptive More menu is a screen-level overlay, so route its entries
 		// before dock/widget dispatch can consume the click underneath it.
-		if (handleTopBarOverflowClick(mouseX, mouseY)) {
-			return true;
-		}
 		// Editor dropdown/completion may extend beyond panel bounds — check first
 		if (isEditorDockActive() && actionEditorPanel != null && actionEditorPanel.mouseClicked(mouseX, mouseY, button)) {
 			// 同步 activeGroup 到编辑器所在的 Group
@@ -1919,6 +1895,8 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.mouseReleased(mouseX, mouseY, button);
 		if (dockLayout != null && dockLayout.mouseReleased(mouseX, mouseY, button)) {
 			syncEditorDockWidgetVisibility();
 			return true;
@@ -1928,6 +1906,8 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 		if (dockLayout != null && dockLayout.mouseDragged(mouseX, mouseY, button, dragX, dragY)) {
 			return true;
 		}
@@ -1936,6 +1916,7 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public void mouseMoved(double mouseX, double mouseY) {
+		if (activeSelectionPopup() != null) return;
 		if (viewportPanel != null && viewportPanel.mouseMoved(mouseX, mouseY)) {
 			return;
 		}
@@ -1944,6 +1925,8 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.mouseScrolled(delta);
 		if (viewport.isPerspectiveCaptured()) {
 			viewport.perspectiveAdjustSpeed((float) delta);
 			return true;
@@ -1965,6 +1948,8 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.keyPressed(keyCode, scanCode, modifiers);
 		if (actionEditorPanel != null) actionEditorPanel.flushPendingView();
 		// Saving belongs to the document, before any panel, text field, dropdown
 		// or captured viewport can consume the key.
@@ -1972,10 +1957,6 @@ public class SpellPreviewScreen extends Screen {
 			if (editorMode == EditorMode.MAGIC_CIRCLE) {
 				if (magicCircleDockPanel != null) magicCircleDockPanel.saveCircleFromTopBar();
 			} else applyToEntities();
-			return true;
-		}
-		if (topBarMoreOpen && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-			topBarMoreOpen = false;
 			return true;
 		}
 		// Perspective viewport focus owns the keyboard before editor widgets and
@@ -2010,10 +1991,6 @@ public class SpellPreviewScreen extends Screen {
 
 		// Handle editor dropdown/completion overlays (Escape to close, arrow keys, etc.)
 		if (isEditorDockActive() && actionEditorPanel != null && actionEditorPanel.keyPressed(keyCode, scanCode, modifiers)) {
-			return true;
-		}
-		if (controlsDockPanel != null && controlsDockPanel.isDropdownOpen()
-				&& dockLayout != null && dockLayout.keyPressed(keyCode, scanCode, modifiers)) {
 			return true;
 		}
 
@@ -2141,8 +2118,6 @@ public class SpellPreviewScreen extends Screen {
 			}
 		}
 
-
-
 		// Space = play/pause (orthographic mode only now)
 		if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE) {
 			scene.togglePlayPause();
@@ -2172,6 +2147,8 @@ public class SpellPreviewScreen extends Screen {
 
 	@Override
 	public boolean charTyped(char codePoint, int modifiers) {
+		EditorCatalogPicker popup = activeSelectionPopup();
+		if (popup != null) return popup.charTyped(codePoint, modifiers);
 		if (actionEditorPanel != null) actionEditorPanel.flushPendingView();
 		if (viewport.isPerspectiveCaptured()) {
 			return true;

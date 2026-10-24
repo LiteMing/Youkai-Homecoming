@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.content.spell.certification;
 
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireLaserAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireTextDanmakuAction;
@@ -124,6 +125,8 @@ public final class SpellColorExtractor {
 			collect(seq.actions(), out);
 		} else if (action instanceof SpellActions.RepeatAction rep) {
 			collect(rep.body(), out);
+		} else if (action instanceof PerformanceExemptAction exempt) {
+			collect(exempt.body(), out);
 		} else if (action instanceof DelayAction delay) {
 			collect(delay.body(), out);
 		} else if (action instanceof BurstAction burst) {

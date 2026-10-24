@@ -49,6 +49,16 @@ import java.util.Objects;
 @SerialClass
 public class ShooterEntity extends ProjectileHealthEntity implements LivingCardHolder, SpellCircleHolder, MoverOwner, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
 
+	private static final EntityDataAccessor<net.minecraft.core.Rotations> FACING_ROTATION = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.ROTATIONS);
+	private static final EntityDataAccessor<CompoundTag> CIRCLE_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
+	private static final EntityDataAccessor<Integer> FACING_MODE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
+	private ShooterFacing facing = ShooterFacing.DEFAULT;
+	@Nullable
+	@SerialClass.SerialField
+	private java.util.UUID facingCasterId;
+	@Nullable
+	private Entity facingCaster;
+
 	private static final EntityDataAccessor<String> YSM_MODEL_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDataAccessor<String> YSM_TEXTURE_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDataAccessor<String> YSM_ANIMATION_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.STRING);
@@ -129,6 +139,9 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	@Override
 	protected void defineSynchedData() {
 		super.defineSynchedData();
+		entityData.define(FACING_ROTATION, new net.minecraft.core.Rotations(0, 0, 0));
+		entityData.define(FACING_MODE, ShooterFacing.Mode.MOVEMENT.ordinal());
+		entityData.define(CIRCLE_OVERRIDE, new CompoundTag());
 		entityData.define(YSM_MODEL_OVERRIDE, "");
 		entityData.define(YSM_TEXTURE_OVERRIDE, "");
 		entityData.define(YSM_ANIMATION_OVERRIDE, "");
@@ -181,6 +194,9 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 			return;
 		}
 		super.tick();
+		yBodyRotO = yBodyRot;
+		yHeadRotO = yHeadRot;
+		yBodyRot = yHeadRot = getYRot();
 		if (!level().isClientSide()) {
 			emittedDanmaku.removeIf(projectile -> projectile.isRemoved() || !projectile.isValid());
 			if (!isAlive()) finishEmittedDanmaku();
@@ -221,27 +237,112 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		return new MoverInfo.OwnerInfo(null, null);
 	}
 
+	public void configureFacing(ShooterFacing facing, Entity caster) {
+		this.facing = Objects.requireNonNull(facing);
+		entityData.set(FACING_MODE, facing.mode().ordinal());
+		this.facingCaster = caster;
+		this.facingCasterId = caster.getUUID();
+		if (facing.mode() != ShooterFacing.Mode.FIXED) updateRotation(ProjectileMovement.of(getDeltaMovement()).rot());
+		xRotO = getXRot();
+		yRotO = yBodyRot = yBodyRotO = yHeadRot = yHeadRotO = getYRot();
+	}
+
+	/** The editor explicitly simulates authority for its local shooter pool. */
+	protected boolean isFacingAuthority() {
+		return !level().isClientSide();
+	}
+
+	public boolean needsFacingEvaluation() {
+		return isFacingAuthority() && mover == null && facing.mode() == ShooterFacing.Mode.FIXED;
+	}
+
+	/** D-mode angles use the shooter's own live runtime, including its tick and variables. */
+	public void evaluateFacing(dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext ctx) {
+		if (!needsFacingEvaluation()) return;
+		double yaw = facing.yaw().get(ctx);
+		double pitch = facing.pitch().get(ctx);
+		if (Double.isFinite(yaw) && Double.isFinite(pitch)) {
+			entityData.set(FACING_ROTATION, new net.minecraft.core.Rotations(
+					(float) (pitch % 360), (float) (yaw % 360), 0));
+			// The body can emit along caster_facing in this same tick.
+			var rotation = entityData.get(FACING_ROTATION);
+			setXRot(rotation.getX());
+			setYRot(rotation.getY());
+		}
+	}
+
+	@Override
+	protected void updateRotation(Vec3 movementRotation) {
+		ShooterFacing.Mode mode = ShooterFacing.Mode.values()[entityData.get(FACING_MODE)];
+		// A mover owns its output rotation; presentation never changes mover mechanics.
+		if (mover != null || mode == ShooterFacing.Mode.MOVEMENT) {
+			super.updateRotation(movementRotation);
+			return;
+		}
+		if (isFacingAuthority() && mode != ShooterFacing.Mode.FIXED) {
+			Entity subject = target;
+			if (mode == ShooterFacing.Mode.CASTER) {
+				if ((facingCaster == null || facingCaster.isRemoved())
+						&& facingCasterId != null && level() instanceof net.minecraft.server.level.ServerLevel server) {
+					facingCaster = server.getEntity(facingCasterId);
+				}
+				subject = facingCaster;
+			}
+			if (subject != null && subject.isAlive()) {
+				Vec3 direction = subject.position().add(0, subject.getBbHeight() / 2, 0).subtract(center());
+				if (direction.lengthSqr() > 1.0e-8) {
+					Vec3 rotation = ProjectileMovement.of(direction).rot();
+					entityData.set(FACING_ROTATION, new net.minecraft.core.Rotations(
+							(float) (rotation.x * Mth.RAD_TO_DEG), (float) (rotation.y * Mth.RAD_TO_DEG), 0));
+				}
+			}
+		}
+		var rotation = entityData.get(FACING_ROTATION);
+		if (tickCount == 0 || mode == ShooterFacing.Mode.FIXED) {
+			setXRot(rotation.getX());
+			setYRot(rotation.getY());
+		} else {
+			super.updateRotation(new Vec3(rotation.getX() * Mth.DEG_TO_RAD, rotation.getY() * Mth.DEG_TO_RAD, 0));
+		}
+	}
+
+	public void setSpellCircleOverride(@Nullable ResourceLocation circle, float size) {
+		CompoundTag state = new CompoundTag();
+		state.putBoolean("enabled", circle != null);
+		if (circle != null) state.putString("circle", circle.toString());
+		state.putFloat("size", size);
+		entityData.set(CIRCLE_OVERRIDE, state);
+	}
+
+	public void clearSpellCircleOverride() {
+		entityData.set(CIRCLE_OVERRIDE, new CompoundTag());
+	}
+
 	// spell
 
 	@Override
 	public boolean shouldShowSpellCircle() {
-		return true;
+		CompoundTag state = entityData.get(CIRCLE_OVERRIDE);
+		return state.isEmpty() ? data.circle() != null : state.getBoolean("enabled");
 	}
 
 	@Override
 	public @Nullable ResourceLocation getSpellCircle() {
-		return data.circle();
+		CompoundTag state = entityData.get(CIRCLE_OVERRIDE);
+		return state.isEmpty() ? data.circle() : ResourceLocation.tryParse(state.getString("circle"));
 	}
 
 	@Override
 	public float getCircleSize(float pTick) {
+		CompoundTag state = entityData.get(CIRCLE_OVERRIDE);
+		float scale = state.isEmpty() ? 1 : state.getFloat("size");
 		if (tickCount < 20) {
-			return Mth.clamp((tickCount + pTick) / 20f, 0, 1);
+			return scale * Mth.clamp((tickCount + pTick) / 20f, 0, 1);
 		}
 		if (deathTime > 0) {
-			return Mth.clamp((20 - deathTime + pTick) / 20f, 0, 1);
+			return scale * Mth.clamp((20 - deathTime + pTick) / 20f, 0, 1);
 		}
-		return 1;
+		return scale;
 	}
 
 
@@ -500,11 +601,18 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	public void addAdditionalSaveData(CompoundTag nbt) {
 		super.addAdditionalSaveData(nbt);
+		ShooterFacing.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, facing).result().ifPresent(value -> nbt.put("Facing", value));
 		nbt.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
 	}
 
 	public void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
+		if (nbt.contains("Facing")) {
+			ShooterFacing.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, nbt.get("Facing")).result().ifPresent(value -> {
+				facing = value;
+				entityData.set(FACING_MODE, value.mode().ordinal());
+			});
+		}
 		if (nbt.contains("auto-serial")) {
 			Wrappers.run(() -> TagCodec.fromTag(nbt.getCompound("auto-serial"), getClass(), this, (f) -> true));
 		}
@@ -513,13 +621,16 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	@Override
 	public void writeSpawnData(FriendlyByteBuf buffer) {
 		super.writeSpawnData(buffer);
-		PacketCodec.to(buffer, this);
+		// Clients need appearance and motion, not the server-only spell controller.
+		PacketCodec.to(buffer, data);
+		PacketCodec.to(buffer, mover, DanmakuMover.class);
 	}
 
 	@Override
 	public void readSpawnData(FriendlyByteBuf additionalData) {
 		super.readSpawnData(additionalData);
-		PacketCodec.from(additionalData, getClass(), Wrappers.cast(this));
+		data = PacketCodec.from(additionalData, ShooterData.class, null);
+		mover = PacketCodec.from(additionalData, DanmakuMover.class, null);
 	}
 
 }

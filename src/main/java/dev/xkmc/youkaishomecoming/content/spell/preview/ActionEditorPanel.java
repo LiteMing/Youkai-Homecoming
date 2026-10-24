@@ -146,11 +146,6 @@ public class ActionEditorPanel {
 	private Consumer<SpellAction> typeSelectorCallback;
 
 	// Dropdown overlay state
-	private DropdownOverlay dropdown = null;
-	private int dropdownHoverIndex = -1;
-	private int dropdownScrollOffset = 0;
-	private boolean dropdownKeyboardNavigation;
-	private int dropdownMouseX, dropdownMouseY;
 
 	public ActionEditorPanel(Consumer<AbstractWidget> addWidget,
 							 Consumer<AbstractWidget> removeWidget,
@@ -177,7 +172,7 @@ public class ActionEditorPanel {
 		ActionListPanel.ActionPath path = actionPathSupplier.get();
 		if (action == currentAction && index == actionIndex
 				&& java.util.Objects.equals(path, currentActionPath)) return;
-		ysmHintCatalogModel = "";
+		if (index != actionIndex || !java.util.Objects.equals(path, currentActionPath)) ysmHintCatalogModel = "";
 		spellTitleImageNamespace = SpellInitializationLinks.unwrap(action) instanceof ShowSpellTitleAction title
 				? title.presentation().background().map(ResourceLocation::getNamespace).orElse("") : "";
 		// Save current scroll state before switching
@@ -287,7 +282,7 @@ public class ActionEditorPanel {
 		commandEditBox = null;
 		soundEditBox = null;
 		spellTitleImageEditBox = null;
-		closeDropdown();
+		closeCatalogPicker();
 		closeExprCompletion();
 		closeStringCompletion();
 		for (var row : rows) {
@@ -298,6 +293,8 @@ public class ActionEditorPanel {
 		stringCompletionSuppliers.clear();
 		listCompletionTargets.clear();
 		folderCompletionTargets.clear();
+		catalogTargets.clear();
+		modelCatalogTargets.clear();
 		completionFolderFunctions.clear();
 		completionLabelFunctions.clear();
 		expandedCompletionFolders.clear();
@@ -323,6 +320,7 @@ public class ActionEditorPanel {
 	 */
 	public void setAllWidgetsVisible(boolean visible) {
 		widgetsVisible = visible;
+		if (!visible) closeCatalogPicker();
 		for (var row : rows) {
 			row.widget().visible = visible && !row.sectionHeader();
 		}
@@ -376,6 +374,10 @@ public class ActionEditorPanel {
 			buildFireSpellRows(fs);
 		} else if (action instanceof SpellActions.RepeatAction ra) {
 			buildRepeatRows(ra);
+		} else if (action instanceof PerformanceExemptAction exempt) {
+			addIntRow("Actions", exempt.body().size(), value -> {});
+			rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.translatable(
+					"youkaishomecoming.spell_editor.performance_exempt.help")));
 		} else if (action instanceof DelayAction da) {
 			buildDelayRows(da);
 		} else if (action instanceof TeleportAction ta) {
@@ -388,8 +390,8 @@ public class ActionEditorPanel {
 			buildSequenceRows(sa);
 		} else if (action instanceof ConfineTargetAction cta) {
 			buildConfineTargetRows(cta);
-		} else if (action instanceof SetEntityFlagAction sefa) {
-			buildSetEntityFlagRows(sefa);
+		} else if (action instanceof SetEntityNbtAction sefa) {
+			buildSetEntityNbtRows(sefa);
 		} else if (action instanceof SetInvulnerableAction invulnerable) {
 			addNumberRow(spellInvulnerabilityLabel("duration"), invulnerable.duration(), value ->
 					notifySimple(old -> new SetInvulnerableAction(value)));
@@ -437,7 +439,7 @@ public class ActionEditorPanel {
 			group("Spell Flow", "force_phase", "force_spell", "fire_spell", "spellcard_init", "set_invulnerable", "freeze_on_tick"),
 			group("Movement", "teleport", "teleport_random", "caster_moves", "confine_target"),
 			group("Hit Control", "bounce_source", "continue_source", "expire_source", "discard_source", "hold_source"),
-			group("Privileged", "run_command", "set_entity_flag"));
+			group("Privileged", "run_command", "set_entity_nbt", "performance_exempt"));
 
 	/** 只有前两组默认展开。 */
 	private static boolean typeGroupDefaultsApplied = false;
@@ -581,6 +583,7 @@ public class ActionEditorPanel {
 			case "fire_spell" -> new SpellActions.FireSpell(
 					new ResourceLocation("youkaishomecoming", "main"), Optional.empty(), NumberProvider.constant(1));
 			case "delay" -> new DelayAction(20, new ArrayList<>());
+			case "performance_exempt" -> new PerformanceExemptAction(new ArrayList<>());
 			case "teleport" -> new TeleportAction(OriginConfig.caster(), true);
 			case "spawn_shooter" -> new SpawnShooterAction(40, 4f, 100,
 					OriginConfig.caster(),
@@ -592,7 +595,7 @@ public class ActionEditorPanel {
 		case "burst" -> new BurstAction(3, 5, new ArrayList<>());
 		case "sequence" -> new SpellActions.SequenceAction(new ArrayList<>());
 		case "confine_target" -> new ConfineTargetAction(32, 1.0);
-		case "set_entity_flag" -> new SetEntityFlagAction(4, true);
+		case "set_entity_nbt" -> new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{}");
 		case "set_invulnerable" -> new SetInvulnerableAction(NumberProvider.constant(
 				YHModConfig.COMMON.spellDeclarationInvulnerabilityTicks.get()));
 		case "freeze_on_tick" -> new FreezeOnTickAction(NumberProvider.constant(
@@ -735,8 +738,14 @@ public class ActionEditorPanel {
 	/** 只读文本行：值本身就是内容，超宽时按面板宽度截断。 */
 	private void addTextDisplayRow(String label, String value) {
 		String shown = value == null ? "" : value.replace('\n', ' ');
-		var placeholder = createInvisiblePlaceholder(1, ROW_HEIGHT - 2);
-		rows.add(new EditorRow(SpellEditorLocalization.t(label) + ": " + shown, placeholder, true));
+		var text = newEditorEditBox(label, w - LABEL_WIDTH - PADDING * 3);
+		text.setMaxLength(Math.max(256, shown.length()));
+		text.setValue(shown);
+		text.setCursorPosition(0);
+		text.setEditable(false);
+		text.setBordered(false);
+		text.setTextColorUneditable(0xFFBBBBBB);
+		rows.add(new EditorRow(label, text, false));
 	}
 
 	private void buildFireDanmakuRows(FireDanmakuAction a) {
@@ -907,10 +916,10 @@ public class ActionEditorPanel {
 		// Any YH bullet may opt into the YSM projectile renderer. The selected
 		// bullet's normal renderer remains the automatic fallback.
 		if (action.ysmProjectile().isEmpty()) {
-			addSectionHeader("YSM Projectile");
-			if (isSectionCollapsed("YSM Projectile")) return;
+			addSectionHeader(ysmLabel("action.ysm_projectile"));
+			if (isSectionCollapsed(ysmLabel("action.ysm_projectile"))) return;
 			currentDepth++;
-			addButtonRow("+ Enable YSM Projectile", () -> {
+			addButtonRow(ysmLabel("action.ysm_projectile.enable"), () -> {
 				String model = ysmPreviewModel.get();
 				if (model.isBlank()) model = YsmModelCatalogBridge.modelIds().stream().findFirst().orElse("");
 				String selectedModel = model;
@@ -921,8 +930,8 @@ public class ActionEditorPanel {
 			currentDepth--;
 			return;
 		}
-		addSectionHeader("YSM Projectile");
-		if (isSectionCollapsed("YSM Projectile")) return;
+		addSectionHeader(ysmLabel("action.ysm_projectile"));
+		if (isSectionCollapsed(ysmLabel("action.ysm_projectile"))) return;
 		currentDepth++;
 		YsmProjectileConfig config = action.ysmProjectile().get();
 		// The supplier is evaluated when the arrow is opened, so a resource-pack
@@ -930,36 +939,36 @@ public class ActionEditorPanel {
 		addYsmProjectileModelRow(YsmModelCatalogBridge.modelReference(config.model()), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withReference(value))), false));
-		addFloatRow("Model Scale", config.modelScale(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.model_scale"), config.modelScale(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withModelScale(value))), false));
-		addFloatRow("Offset Forward", config.offsetForward(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_forward"), config.offsetForward(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withOffsets(value, current.offsetRight(), current.offsetUp()))), false));
-		addFloatRow("Offset Right", config.offsetRight(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_right"), config.offsetRight(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withOffsets(current.offsetForward(), value, current.offsetUp()))), false));
-		addFloatRow("Offset Up", config.offsetUp(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_up"), config.offsetUp(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withOffsets(current.offsetForward(), current.offsetRight(), value))), false));
-		addFloatRow("Pitch Offset", config.pitchOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.pitch_offset"), config.pitchOffset(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withPitchOffset(value))), false));
-		addFloatRow("Yaw Offset", config.yawOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.yaw_offset"), config.yawOffset(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withYawOffset(value))), false));
-		addFloatRow("Tilt Offset", config.tiltOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.tilt_offset"), config.tiltOffset(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withTiltOffset(value))), false));
-		addIntRow("Max Instances", config.maxInstances(), value ->
+		addIntRow(ysmLabel("action.ysm_projectile.max_instances"), config.maxInstances(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withMaxInstances(value))), false));
-		addBoolRow("Acknowledge Cost", config.acknowledgeCost(), value ->
+		addBoolRow(ysmLabel("action.ysm_projectile.acknowledge_cost"), config.acknowledgeCost(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withAcknowledgeCost(value)))));
-		addTextDisplayRow("Fallback", config.fallback().getSerializedName());
-		addTextDisplayRow("Model Source", config.modelSource().getSerializedName());
-		addButtonRow("- Remove YSM Projectile", () ->
+		addTextDisplayRow(ysmLabel("action.ysm_projectile.fallback"), ysmLabel("action.ysm_projectile.fallback_yh"));
+		addTextDisplayRow(ysmLabel("action.ysm_projectile.model_source"), ysmLabel("action.ysm_projectile.source_fixed"));
+		addButtonRow(ysmLabel("action.ysm_projectile.remove"), () ->
 				notifyDanmaku(old -> old.withYsmProjectile(Optional.empty())));
 		currentDepth--;
 	}
@@ -967,11 +976,11 @@ public class ActionEditorPanel {
 	/** Action-scoped YSM projectile controls for lasers. A laser keeps its YH
 	 * continuous beam and renders this optional model at the beam origin. */
 	private void buildYsmProjectileRows(FireLaserAction action) {
-		addSectionHeader("YSM Projectile");
-		if (isSectionCollapsed("YSM Projectile")) return;
+		addSectionHeader(ysmLabel("action.ysm_projectile"));
+		if (isSectionCollapsed(ysmLabel("action.ysm_projectile"))) return;
 		currentDepth++;
 		if (action.ysmProjectile().isEmpty()) {
-			addButtonRow("+ Enable YSM Projectile", () -> {
+			addButtonRow(ysmLabel("action.ysm_projectile.enable"), () -> {
 				String model = ysmPreviewModel.get();
 				if (model.isBlank()) model = YsmModelCatalogBridge.modelIds().stream().findFirst().orElse("");
 				String selectedModel = model;
@@ -986,36 +995,36 @@ public class ActionEditorPanel {
 		addYsmProjectileModelRow(YsmModelCatalogBridge.modelReference(config.model()), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withReference(value))), false));
-		addFloatRow("Model Scale", config.modelScale(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.model_scale"), config.modelScale(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withModelScale(value))), false));
-		addFloatRow("Offset Forward", config.offsetForward(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_forward"), config.offsetForward(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withOffsets(value, current.offsetRight(), current.offsetUp()))), false));
-		addFloatRow("Offset Right", config.offsetRight(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_right"), config.offsetRight(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withOffsets(current.offsetForward(), value, current.offsetUp()))), false));
-		addFloatRow("Offset Up", config.offsetUp(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.offset_up"), config.offsetUp(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withOffsets(current.offsetForward(), current.offsetRight(), value))), false));
-		addFloatRow("Pitch Offset", config.pitchOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.pitch_offset"), config.pitchOffset(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withPitchOffset(value))), false));
-		addFloatRow("Yaw Offset", config.yawOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.yaw_offset"), config.yawOffset(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withYawOffset(value))), false));
-		addFloatRow("Tilt Offset", config.tiltOffset(), value ->
+		addFloatRow(ysmLabel("action.ysm_projectile.tilt_offset"), config.tiltOffset(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withTiltOffset(value))), false));
-		addIntRow("Max Instances", config.maxInstances(), value ->
+		addIntRow(ysmLabel("action.ysm_projectile.max_instances"), config.maxInstances(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withMaxInstances(value))), false));
-		addBoolRow("Acknowledge Cost", config.acknowledgeCost(), value ->
+		addBoolRow(ysmLabel("action.ysm_projectile.acknowledge_cost"), config.acknowledgeCost(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withAcknowledgeCost(value)))));
-		addTextDisplayRow("Fallback", config.fallback().getSerializedName());
-		addTextDisplayRow("Model Source", config.modelSource().getSerializedName());
-		addButtonRow("- Remove YSM Projectile", () -> notifyLaser(old -> old.withYsmProjectile(Optional.empty())));
+		addTextDisplayRow(ysmLabel("action.ysm_projectile.fallback"), ysmLabel("action.ysm_projectile.fallback_yh"));
+		addTextDisplayRow(ysmLabel("action.ysm_projectile.model_source"), ysmLabel("action.ysm_projectile.source_fixed"));
+		addButtonRow(ysmLabel("action.ysm_projectile.remove"), () -> notifyLaser(old -> old.withYsmProjectile(Optional.empty())));
 		currentDepth--;
 	}
 
@@ -1262,6 +1271,21 @@ public class ActionEditorPanel {
 			ans.add(color.name().toLowerCase(java.util.Locale.ROOT));
 		}
 		return ans;
+	}
+
+	private static String shooterLabel(String key) {
+		return SpellEditorLocalization.text("youkaishomecoming.spell_editor.shooter." + key);
+	}
+
+	private void addSpellCircleRow(ResourceLocation current, Consumer<String> onChange) {
+		EditBox editBox = addSuggestStringRow("Circle", current.toString(), ActionEditorPanel::spellCircleOptions, onChange);
+		catalogTargets.add(editBox);
+		completionFolderFunctions.put(editBox, id -> {
+			String path = id.replace(':', '/');
+			int slash = path.lastIndexOf('/');
+			return slash < 0 ? "" : path.substring(0, slash);
+		});
+		completionLabelFunctions.put(editBox, id -> id.substring(Math.max(id.lastIndexOf('/'), id.indexOf(':')) + 1));
 	}
 
 	private static List<String> spellCircleOptions() {
@@ -1995,7 +2019,7 @@ public class ActionEditorPanel {
 				notifySimple(old -> new SetSpellCircleAction(v, ((SetSpellCircleAction) old).circle(),
 						((SetSpellCircleAction) old).size()), true));
 		if (sca.mode() == SetSpellCircleAction.Mode.SET) {
-			addSuggestStringRow("Circle", sca.circle().toString(), ActionEditorPanel::spellCircleOptions, v -> {
+			addSpellCircleRow(sca.circle(), v -> {
 				ResourceLocation id = ResourceLocation.tryParse(v);
 				if (id != null) {
 					notifySimple(old -> new SetSpellCircleAction(((SetSpellCircleAction) old).mode(), id,
@@ -2209,28 +2233,16 @@ public class ActionEditorPanel {
 	}
 
 	private <T> void addChoiceRow(String label, List<T> values, T current,
-								  java.util.function.Function<T, String> display,
-								  Consumer<T> onChange) {
-		if (values == null || values.isEmpty()) {
-			return;
-		}
-		int widgetW = w - LABEL_WIDTH - PADDING * 3;
-		String[] displayNames = new String[values.size()];
-		int selectedIndex = -1;
-		for (int i = 0; i < values.size(); i++) {
-			T value = values.get(i);
-			displayNames[i] = display.apply(value);
-			if (selectedIndex < 0 && java.util.Objects.equals(value, current)) {
-				selectedIndex = i;
-			}
-		}
-		String currentLabel = selectedIndex >= 0 ? displayNames[selectedIndex] : display.apply(current) + " (missing)";
-		final int initialSelectedIndex = selectedIndex;
-		int rowIndex = rows.size();
-		var btn = Button.builder(Component.literal(currentLabel + " \u25BC"), b -> {
-			openDropdown(displayNames, initialSelectedIndex, idx -> onChange.accept(values.get(idx)), rowIndex);
-		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
-		rows.add(new EditorRow(label, btn, false));
+			Function<T, String> display, Consumer<T> onChange) {
+		if (values == null || values.isEmpty()) return;
+		List<EditorCatalogTree.Entry> entries = values.stream().map(value ->
+				new EditorCatalogTree.Entry(value.toString(), display.apply(value), resourceFolder(value.toString()))).toList();
+		String currentLabel = display.apply(current) + (values.contains(current) ? "" : " (missing)");
+		var button = Button.builder(Component.literal(currentLabel + " \u25BC"), anchor ->
+				openSelection(entries, current.toString(), true, anchor, id ->
+						values.stream().filter(value -> value.toString().equals(id)).findFirst().ifPresent(onChange)))
+				.bounds(0, 0, w - LABEL_WIDTH - PADDING * 3, ROW_HEIGHT - 2).build();
+		rows.add(new EditorRow(label, button, false));
 	}
 
 	private void buildForceSpellRows(SpellActions.ForceSpell fs) {
@@ -2375,13 +2387,21 @@ public class ActionEditorPanel {
 				notifySimple(old -> new ConfineTargetAction(((ConfineTargetAction) old).maxDistance(), v)));
 	}
 
-	// --- Set Entity Flag rows ---
+	// --- Entity NBT merge rows ---
 
-	private void buildSetEntityFlagRows(SetEntityFlagAction sefa) {
-		addIntRow("Flag", sefa.flag(), v ->
-				notifySimple(old -> new SetEntityFlagAction(v, ((SetEntityFlagAction) old).enable())));
-		addStringCycleRow("Enable", new String[]{"true", "false"}, sefa.enable() ? "true" : "false", v ->
-				notifySimple(old -> new SetEntityFlagAction(((SetEntityFlagAction) old).flag(), v.equals("true"))));
+	private void buildSetEntityNbtRows(SetEntityNbtAction action) {
+		addStringOptionRow(SpellEditorLocalization.text("youkaishomecoming.spell_editor.entity_nbt.target"),
+				new String[]{"CASTER", "HIT_ENTITY", "TARGET"},
+				java.util.Arrays.stream(SetEntityNbtAction.Target.values()).map(value -> SpellEditorLocalization.text(
+						"youkaishomecoming.spell_editor.entity_nbt.target." + value.name().toLowerCase(java.util.Locale.ROOT)))
+						.toArray(String[]::new), action.target().name(), value ->
+						notifySimple(old -> new SetEntityNbtAction(SetEntityNbtAction.Target.valueOf(value), ((SetEntityNbtAction) old).nbt())));
+		addStringRow("NBT", action.nbt(), value ->
+				notifySimple(old -> new SetEntityNbtAction(((SetEntityNbtAction) old).target(), value)));
+		var box = (EditBox) rows.get(rows.size() - 1).widget();
+		box.setMaxLength(32767);
+		box.setValue(action.nbt());
+		box.setTooltip(Tooltip.create(Component.translatable("youkaishomecoming.spell_editor.entity_nbt.help")));
 	}
 
 	// --- YSM Hint rows ---
@@ -2389,11 +2409,13 @@ public class ActionEditorPanel {
 	private void buildYsmRenderRows(YsmRenderAction yra) {
 		String model = ysmHintCatalogModel;
 		if (model.isBlank()) {
-			model = ysmPreviewModel.get();
-			if (model.isBlank()) model = YsmModelCatalogBridge.modelIds().stream().findFirst().orElse("");
+			model = YsmModelCatalogBridge.modelForHint(yra.hint(), ysmPreviewModel.get());
 			ysmHintCatalogModel = model;
 		}
-		addYsmModelRow(model, value -> ysmHintCatalogModel = value);
+		addYsmCatalogRow(ysmLabel("action.model"), model, YsmModelCatalogBridge::modelIds,
+				value -> ysmHintCatalogModel = value);
+		rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.literal(
+				SpellEditorLocalization.text("youkaishomecoming.spell_editor.catalog.hint_model_help"))));
 		addYsmHintRow(() -> ysmHintCatalogModel, yra.hint(),
 				v -> notifySimple(old -> ((YsmRenderAction) old).withHint(v), false));
 		addIntRow(ysmLabel("action.duration"), yra.duration(), v ->
@@ -2403,26 +2425,26 @@ public class ActionEditorPanel {
 	}
 
 	private void addYsmModelRow(String current, Consumer<String> onChange) {
-		EditBox editBox = addSuggestStringRow(ysmLabel("action.model"), YsmModelCatalogBridge.modelReference(current),
-				YsmModelCatalogBridge::modelIds, onChange);
-		folderCompletionTargets.add(editBox);
-		completionFolderFunctions.put(editBox, YsmModelCatalogBridge::parent);
-		completionLabelFunctions.put(editBox, Function.identity());
+		addYsmCatalogRow(ysmLabel("action.model"), current, YsmModelCatalogBridge::modelIds, onChange);
 	}
 
 	/** Model selector shared by projectile presentation rows. */
 	private void addYsmProjectileModelRow(String current, Consumer<String> onChange) {
-		EditBox editBox = addSuggestStringRow(ysmLabel("action.model"), YsmModelCatalogBridge.modelReference(current),
-				YsmModelCatalogBridge::modelIds, onChange);
-		folderCompletionTargets.add(editBox);
+		addYsmModelRow(current, onChange);
+	}
+
+	private void addYsmCatalogRow(String label, String current, Supplier<List<String>> options, Consumer<String> onChange) {
+		EditBox editBox = addSuggestStringRow(label, YsmModelCatalogBridge.modelReference(current), options, onChange);
+		catalogTargets.add(editBox);
+		modelCatalogTargets.add(editBox);
 		completionFolderFunctions.put(editBox, YsmModelCatalogBridge::parent);
-		completionLabelFunctions.put(editBox, Function.identity());
+		completionLabelFunctions.put(editBox, YsmModelCatalogBridge::leaf);
 	}
 
 	private void addYsmHintRow(Supplier<String> modelSupplier, String current, Consumer<String> onChange) {
 		EditBox editBox = addSuggestStringRow(ysmLabel("action.hint"), current,
 				() -> ysmHintOptions(modelSupplier.get()), onChange);
-		folderCompletionTargets.add(editBox);
+		catalogTargets.add(editBox);
 		completionFolderFunctions.put(editBox, YsmModelCatalogBridge::animationGroup);
 		completionLabelFunctions.put(editBox, Function.identity());
 	}
@@ -2472,7 +2494,9 @@ public class ActionEditorPanel {
 				notifySimple(old -> ((ShowSpellCardAction) old).withRadius(v)));
 	}
 
-	private static String ysmLabel(String key) { return key; }
+	private static String ysmLabel(String key) {
+		return SpellEditorLocalization.text("youkaishomecoming.spell_editor." + key);
+	}
 
 	private static String currentYsmModel(SpawnShooterAction action) {
 		return action.ysmModel().isBlank() ? "" : action.ysmModel();
@@ -2549,12 +2573,31 @@ public class ActionEditorPanel {
 				notifySimple(old -> ((SpawnShooterAction) old).withDamage(v)));
 		addBoolRow("Targetable", ssa.targetable(), v ->
 				notifySimple(old -> ((SpawnShooterAction) old).withTargetable(v), true));
-		addSuggestStringRow("Circle", ssa.circle().toString(), ActionEditorPanel::spellCircleOptions, v -> {
+		addBoolRow(shooterLabel("show_circle"), ssa.showCircle(), v ->
+				notifySimple(old -> ((SpawnShooterAction) old).withShowCircle(v), true));
+		if (ssa.showCircle()) addSpellCircleRow(ssa.circle(), v -> {
 			ResourceLocation id = ResourceLocation.tryParse(v);
 			if (id != null) {
 				notifySimple(old -> ((SpawnShooterAction) old).withCircle(id), true);
 			}
 		});
+
+		var facingModes = dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing.Mode.values();
+		String[] facingValues = java.util.Arrays.stream(facingModes).map(Enum::name).toArray(String[]::new);
+		String[] facingNames = java.util.Arrays.stream(facingModes)
+				.map(mode -> shooterLabel("facing." + mode.name().toLowerCase(java.util.Locale.ROOT))).toArray(String[]::new);
+		addStringOptionRow(shooterLabel("facing"), facingValues, facingNames, ssa.facing().mode().name(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withFacing(((SpawnShooterAction) old).facing().withMode(
+						dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing.Mode.valueOf(value))), true));
+		rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.literal(shooterLabel("facing.help"))));
+		if (ssa.facing().mode() == dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing.Mode.FIXED) {
+			addNumberRow(shooterLabel("yaw"), ssa.facing().yaw(), value ->
+					notifySimple(old -> ((SpawnShooterAction) old).withFacing(((SpawnShooterAction) old).facing().withYaw(value))),
+					ssa.mover().isPresent(), EvaluationTiming.PROJECTILE_TICK);
+			addNumberRow(shooterLabel("pitch"), ssa.facing().pitch(), value ->
+					notifySimple(old -> ((SpawnShooterAction) old).withFacing(((SpawnShooterAction) old).facing().withPitch(value))),
+					ssa.mover().isPresent(), EvaluationTiming.PROJECTILE_TICK);
+		}
 
 		addSectionHeader("Pattern");
 		if (!isSectionCollapsed("Pattern")) {
@@ -4051,7 +4094,7 @@ public class ActionEditorPanel {
 		int selectedIndex = current.ordinal();
 		int rowIndex = rows.size();
 		var btn = Button.builder(Component.literal(displayNames[selectedIndex] + " \u25BC"), b -> {
-			openDropdown(displayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
+			openDropdown(java.util.Arrays.stream(values).map(Enum::name).toArray(String[]::new), displayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
 		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
 		rows.add(new EditorRow(label, btn, false));
 	}
@@ -4064,12 +4107,12 @@ public class ActionEditorPanel {
 			displayNames[i] = SpellEditorLocalization.t(formatEnum(values[i]));
 			if (values[i] == current) selectedIndex = i;
 		}
-		int dropdownSelectedIndex = Math.max(0, selectedIndex);
+		int dropdownSelectedIndex = selectedIndex;
 		String currentName = selectedIndex >= 0
 				? displayNames[selectedIndex] : SpellEditorLocalization.t(formatEnum(current));
 		int rowIndex = rows.size();
 		var btn = Button.builder(Component.literal(currentName + " \u25BC"), b -> {
-			openDropdown(displayNames, dropdownSelectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
+			openDropdown(java.util.Arrays.stream(values).map(Enum::name).toArray(String[]::new), displayNames, dropdownSelectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
 		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
 		rows.add(new EditorRow(label, btn, false));
 	}
@@ -4085,7 +4128,7 @@ public class ActionEditorPanel {
 		int selectedIndex = current.ordinal();
 		int rowIndex = rows.size();
 		var btn = Button.builder(Component.literal(displayNames[selectedIndex] + " \u25BC"), b -> {
-			openDropdown(displayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
+			openDropdown(java.util.Arrays.stream(values).map(Enum::name).toArray(String[]::new), displayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
 		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
 		rows.add(new EditorRow("Bullet", btn, false));
 	}
@@ -4111,7 +4154,7 @@ public class ActionEditorPanel {
 		String display = selectedIndex >= 0 && selectedIndex < localizedDisplayNames.length ? localizedDisplayNames[selectedIndex] : SpellEditorLocalization.t(current);
 		int rowIndex = rows.size();
 		var btn = Button.builder(Component.literal(display + " \u25BC"), b -> {
-			openDropdown(localizedDisplayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
+			openDropdown(values, localizedDisplayNames, selectedIndex, idx -> onChange.accept(values[idx]), rowIndex);
 		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
 		rows.add(new EditorRow(label, btn, false));
 	}
@@ -4134,7 +4177,7 @@ public class ActionEditorPanel {
 			if (choices.isEmpty()) return;
 			String[] options = choices.toArray(String[]::new);
 			int selected = choices.indexOf(shown);
-			openDropdown(options, selected, idx -> onChange.accept(choices.get(idx)), rowIndex);
+			openDropdown(options, options, selected, idx -> onChange.accept(choices.get(idx)), rowIndex);
 		}).bounds(0, 0, widgetW, ROW_HEIGHT - 2).build();
 		rows.add(new EditorRow(label, btn, false));
 	}
@@ -4313,6 +4356,10 @@ public class ActionEditorPanel {
 	private final Map<EditBox, java.util.function.Supplier<List<String>>> stringCompletionSuppliers = new HashMap<>();
 	private final Set<EditBox> listCompletionTargets = new HashSet<>();
 	private final Set<EditBox> folderCompletionTargets = new HashSet<>();
+	private final Set<EditBox> catalogTargets = new HashSet<>();
+	private final Set<EditBox> modelCatalogTargets = new HashSet<>();
+	private EditorCatalogPicker catalogPicker;
+	private AbstractWidget catalogTarget;
 	private final Map<EditBox, Function<String, String>> completionFolderFunctions = new HashMap<>();
 	private final Map<EditBox, Function<String, String>> completionLabelFunctions = new HashMap<>();
 	private EditBox commandEditBox;
@@ -4684,13 +4731,6 @@ public class ActionEditorPanel {
 
 	// --- Dropdown overlay ---
 
-	private record DropdownOverlay(
-			String[] options,
-			int selectedIndex,
-			Consumer<Integer> onSelect,
-			int triggerRowIndex
-	) {}
-
 	private void flushActiveEditBoxes() {
 		for (EditBox editBox : exprEditBoxes) {
 			if (editBox.isFocused()) {
@@ -4703,166 +4743,35 @@ public class ActionEditorPanel {
 		}
 	}
 
-	private void openDropdown(String[] options, int selected, Consumer<Integer> onSelect, int triggerRowIndex) {
+	private void openDropdown(String[] ids, String[] options, int selected, Consumer<Integer> onSelect, int triggerRowIndex) {
 		if (options.length == 0) return;
+		List<EditorCatalogTree.Entry> entries = new ArrayList<>();
+		for (int i = 0; i < options.length; i++) entries.add(new EditorCatalogTree.Entry(ids[i], options[i], ""));
+		openSelection(entries, selected < 0 ? "" : ids[selected], false, rows.get(triggerRowIndex).widget(),
+				id -> onSelect.accept(java.util.Arrays.asList(ids).indexOf(id)));
+	}
+
+	private void openSelection(List<EditorCatalogTree.Entry> entries, String current, boolean directory,
+			AbstractWidget anchor, Consumer<String> onSelect) {
 		flushActiveEditBoxes();
-		dropdown = new DropdownOverlay(options, selected, onSelect, triggerRowIndex);
-		dropdownHoverIndex = -1;
-		dropdownKeyboardNavigation = false;
-		// Auto-scroll to make selected item visible
-		int visibleItems = computeDropdownBounds()[4];
-		int maxScroll = Math.max(0, options.length - visibleItems);
-		if (selected >= visibleItems) {
-			dropdownScrollOffset = selected - visibleItems + 1;
-		} else if (selected < 0) {
-			dropdownScrollOffset = 0;
-		} else {
-			dropdownScrollOffset = 0;
-		}
-		dropdownScrollOffset = Math.max(0, Math.min(maxScroll, dropdownScrollOffset));
-		for (var row : rows) row.widget().active = false;
+		closeStringCompletion();
+		closeExprCompletion();
+		catalogTarget = anchor;
+		Consumer<String> selected = id -> {
+			closeCatalogPicker();
+			viewRefresh.interact(() -> onSelect.accept(id));
+		};
+		catalogPicker = directory ? new EditorCatalogPicker(entries, current, selected)
+				: EditorCatalogPicker.choices(entries, current, selected);
+		anchorCatalogPicker();
 	}
 
-	private void closeDropdown() {
-		dropdown = null;
-		dropdownHoverIndex = -1;
-		for (var row : rows) row.widget().active = true;
-	}
-
-	private void selectDropdownOption(int index) {
-		DropdownOverlay selected = dropdown;
-		if (selected == null || index < 0 || index >= selected.options().length) return;
-		// Callbacks may rebuild the widgets and close the overlay themselves.
-		// Release it first, then rebuild from the latest action even for callbacks
-		// that normally avoid rebuilding while a text field is being edited.
-		closeDropdown();
-		viewRefresh.interact(() -> selected.onSelect().accept(index));
-	}
-
-	private int[] computeDropdownBounds() {
-		if (dropdown == null) return new int[]{0, 0, 0, 0, 0};
-		String[] options = dropdown.options();
-		if (options == null || options.length == 0) return new int[]{0, 0, 0, 0, 0};
-		int rowIndex = Math.max(0, Math.min(rows.size() - 1, dropdown.triggerRowIndex()));
-		AbstractWidget trigger = rows.get(rowIndex).widget();
-		int dropdownX = Math.max(x, Math.min(x + w - 20, trigger.getX()));
-		int dropdownW = Math.max(20, Math.min(trigger.getWidth(), x + w - dropdownX));
-		int desiredItems = Math.min(options.length, DROPDOWN_MAX_VISIBLE);
-		int below = Math.max(0, y + h - (trigger.getY() + trigger.getHeight()));
-		int above = Math.max(0, trigger.getY() - y);
-		boolean openBelow = below >= desiredItems * DROPDOWN_ITEM_H || below >= above;
-		int available = openBelow ? below : above;
-		int visibleItems = Math.max(1, Math.min(desiredItems, available / DROPDOWN_ITEM_H));
-		int totalH = visibleItems * DROPDOWN_ITEM_H;
-		int dropdownY = openBelow ? trigger.getY() + trigger.getHeight() : trigger.getY() - totalH;
-		dropdownY = Math.max(y, Math.min(y + h - totalH, dropdownY));
-		return new int[]{dropdownX, dropdownY, dropdownW, totalH, visibleItems};
-	}
-
-	private void doRenderDropdown(GuiGraphics guiGraphics, int mouseX, int mouseY) {
-		if (dropdown == null) return;
-		Font font = Minecraft.getInstance().font;
-		int[] bounds = computeDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		String[] options = dropdown.options();
-		if (options == null || options.length == 0) return;
-
-		boolean needsScroll = options.length > visibleItems;
-		dropdownScrollOffset = Math.max(0, Math.min(options.length - visibleItems, dropdownScrollOffset));
-		int scrollbarW = needsScroll ? 6 : 0;
-
-		// Render without scissor - background is fully opaque and will cover any text beneath
-		guiGraphics.pose().pushPose();
-		guiGraphics.pose().translate(0, 0, 200); // raise z to render on top of all widgets
-
-		// Shadow
-		guiGraphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		// Background (fully opaque to cover any text beneath)
-		guiGraphics.fill(dx, dy, dx + dw, dy + dh, 0xFF1a1a30);
-		// Border
-		guiGraphics.fill(dx, dy, dx + dw, dy + 1, 0xFF666688);
-		guiGraphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFF666688);
-		guiGraphics.fill(dx, dy, dx + 1, dy + dh, 0xFF666688);
-		guiGraphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFF666688);
-
-		// Keep keyboard selection until the mouse actually moves.
-		int contentW = dw - scrollbarW;
-		if (!dropdownKeyboardNavigation || mouseX != dropdownMouseX || mouseY != dropdownMouseY) {
-			dropdownKeyboardNavigation = false;
-			dropdownHoverIndex = -1;
-			if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-				int rawIdx = (mouseY - dy) / DROPDOWN_ITEM_H + dropdownScrollOffset;
-				if (rawIdx >= 0 && rawIdx < options.length) dropdownHoverIndex = rawIdx;
-			}
-		}
-		dropdownMouseX = mouseX;
-		dropdownMouseY = mouseY;
-
-		// Render visible items (manually clip to dropdown bounds)
-		int visCount = Math.min(options.length, dh / DROPDOWN_ITEM_H);
-		for (int i = 0; i < visCount; i++) {
-			int optIdx = i + dropdownScrollOffset;
-			if (optIdx >= options.length) break;
-			int itemY = dy + i * DROPDOWN_ITEM_H;
-			if (itemY + DROPDOWN_ITEM_H > dy + dh) break; // clip bottom
-			boolean isHovered = optIdx == dropdownHoverIndex;
-			boolean isSelected = optIdx == dropdown.selectedIndex();
-
-			if (isHovered) {
-				guiGraphics.fill(dx + 1, itemY, dx + contentW - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-
-			// Selection marker
-			int textX = dx + 4;
-			if (isSelected) {
-				guiGraphics.drawString(font, "\u25B6", dx + 3, itemY + 4, 0xFFFFCC44, false);
-				textX = dx + 14;
-			}
-
-			int textColor = isHovered ? 0xFFFFDD66 : (isSelected ? 0xFFFFCC88 : 0xFFDDDDDD);
-			guiGraphics.drawString(font, options[optIdx], textX, itemY + 4, textColor, false);
-		}
-
-		// Scrollbar track + thumb
-		if (needsScroll) {
-			int sbX = dx + dw - scrollbarW;
-			// Track background
-			guiGraphics.fill(sbX, dy, sbX + scrollbarW, dy + dh, 0x33FFFFFF);
-			int trackH = dh - 2;
-			// Actual visible items based on rendered dropdown height
-			int actualVisible = Math.max(1, dh / DROPDOWN_ITEM_H);
-			int thumbH = Math.max(10, trackH * actualVisible / options.length);
-			int maxScroll = Math.max(1, options.length - actualVisible);
-			int thumbTravel = trackH - thumbH;
-			if (thumbTravel > 0) {
-				int thumbY = dy + 1 + thumbTravel * dropdownScrollOffset / maxScroll;
-				guiGraphics.fill(sbX + 1, thumbY, sbX + scrollbarW - 1, thumbY + thumbH, 0xAAAAAACC);
-			}
-		}
-
-		guiGraphics.pose().popPose();
-	}
-
-	private boolean handleDropdownClick(double mouseX, double mouseY) {
-		if (dropdown == null) return false;
-		int[] bounds = computeDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		String[] options = dropdown.options();
-		int visibleItems = bounds[4];
-		boolean needsScroll = options.length > visibleItems;
-		int scrollbarW = needsScroll ? 6 : 0;
-		int contentW = dw - scrollbarW;
-
-		if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-			int visIdx = (int)((mouseY - dy) / DROPDOWN_ITEM_H);
-			int optIdx = visIdx + dropdownScrollOffset;
-			if (optIdx >= 0 && optIdx < options.length) {
-				selectDropdownOption(optIdx);
-				return true;
-			}
-		}
-		return false;
+	private static String resourceFolder(String value) {
+		if (!value.contains(":")) return "";
+		ResourceLocation id = ResourceLocation.tryParse(value);
+		if (id == null) return "";
+		int slash = id.getPath().lastIndexOf('/');
+		return id.getNamespace() + (slash < 0 ? "" : "/" + id.getPath().substring(0, slash));
 	}
 
 	// --- Layout ---
@@ -4932,7 +4841,7 @@ public class ActionEditorPanel {
 				}
 			}
 			renderScrollbar(guiGraphics);
-			if (renderDropdown && dropdown != null) {
+			if (renderDropdown && isCatalogPickerOpen()) {
 				this.renderDropdown(guiGraphics, mouseX, mouseY);
 			}
 			return;
@@ -5054,8 +4963,8 @@ public class ActionEditorPanel {
 		}
 
 		// Dropdown overlay (rendered last, on top of everything)
-		if (renderDropdown && dropdown != null) {
-			doRenderDropdown(guiGraphics, mouseX, mouseY);
+		if (renderDropdown && isCatalogPickerOpen()) {
+			this.renderDropdown(guiGraphics, mouseX, mouseY);
 		}
 	}
 
@@ -5117,6 +5026,11 @@ public class ActionEditorPanel {
 	}
 
 	public void renderDropdown(GuiGraphics guiGraphics, int mouseX, int mouseY) {
+		if (isCatalogPickerOpen()) {
+			anchorCatalogPicker();
+			catalogPicker.render(guiGraphics, mouseX, mouseY);
+			return;
+		}
 		Font font = Minecraft.getInstance().font;
 		if (commandSuggestions != null) {
 			int offsetY = commandSuggestionOffsetY();
@@ -5146,9 +5060,6 @@ public class ActionEditorPanel {
 		}
 
 		renderStringDropdownArrows(guiGraphics, mouseX, mouseY);
-		if (dropdown != null) {
-			doRenderDropdown(guiGraphics, mouseX, mouseY);
-		}
 		doRenderStringCompletion(guiGraphics, mouseX, mouseY);
 		doRenderExprCompletion(guiGraphics, mouseX, mouseY);
 	}
@@ -5207,6 +5118,10 @@ public class ActionEditorPanel {
 	// --- Mouse handling ---
 
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (isCatalogPickerOpen()) {
+			anchorCatalogPicker();
+			return catalogPicker.mouseClicked(mouseX, mouseY, button);
+		}
 		if (commandSuggestions != null && commandSuggestions.mouseClicked(
 				mouseX, mouseY - commandSuggestionOffsetY(), button)) {
 			return true;
@@ -5309,19 +5224,10 @@ public class ActionEditorPanel {
 		}
 
 		// Handle dropdown overlay first
-		if (dropdown != null) {
-			if (button == 0) {
-				if (!handleDropdownClick(mouseX, mouseY)) closeDropdown();
-				return true;
-			}
-			return true; // block all clicks while dropdown is open
-		}
-
 		if (button == 0) {
 			EditBox listTarget = getListCompletionTarget(mouseX, mouseY);
 			if (listTarget != null) {
-				openStringDropdown(listTarget);
-				return false;
+				return openStringDropdown(listTarget);
 			}
 			EditBox stringDropdownTarget = getStringDropdownTarget(mouseX, mouseY);
 			if (stringDropdownTarget != null) {
@@ -5408,6 +5314,7 @@ public class ActionEditorPanel {
 	}
 
 	public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+		if (isCatalogPickerOpen()) return catalogPicker.mouseScrolled(delta);
 		if (commandSuggestions != null && commandSuggestions.mouseScrolled(delta)) {
 			return true;
 		}
@@ -5425,17 +5332,6 @@ public class ActionEditorPanel {
 					exprCompletionScrollOffset - (int) (delta * 3)));
 			return true;
 		}
-		if (dropdown != null) {
-			dropdownKeyboardNavigation = false;
-			String[] options = dropdown.options();
-			if (options == null) return true;
-			int[] bounds = computeDropdownBounds();
-			int actualVisible = Math.max(1, bounds[3] / DROPDOWN_ITEM_H);
-			int maxScroll = Math.max(0, options.length - actualVisible);
-			dropdownScrollOffset = Math.max(0, Math.min(maxScroll,
-					dropdownScrollOffset - (int) (delta * 3)));
-			return true;
-		}
 		if (isMouseOver(mouseX, mouseY)) {
 			int maxScroll = getContentMaxScroll();
 			// Smooth scroll: 8px per notch (matching ActionListPanel feel)
@@ -5448,6 +5344,7 @@ public class ActionEditorPanel {
 	}
 
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		if (isCatalogPickerOpen()) return catalogPicker.mouseDragged(mouseX, mouseY, button, dragX, dragY);
 		if (scrollbarDragging && button == 0) {
 			updateScrollbarDrag(mouseY);
 			return true;
@@ -5456,6 +5353,7 @@ public class ActionEditorPanel {
 	}
 
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		if (isCatalogPickerOpen()) return catalogPicker.mouseReleased(mouseX, mouseY, button);
 		if (scrollbarDragging && button == 0) {
 			scrollbarDragging = false;
 			return true;
@@ -5482,30 +5380,10 @@ public class ActionEditorPanel {
 	 * Handle key presses. Returns true if the key was consumed (e.g., Escape closes dropdown).
 	 */
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (isCatalogPickerOpen()) return catalogPicker.keyPressed(keyCode, scanCode, modifiers);
 		if (commandSuggestions != null && commandSuggestions.keyPressed(keyCode, scanCode, modifiers)) {
 			return true;
 		}
-		if (dropdown != null) {
-			if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-				closeDropdown();
-				return true;
-			}
-			int index = dropdownHoverIndex >= 0 ? dropdownHoverIndex : dropdown.selectedIndex();
-			if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-				selectDropdownOption(index);
-			} else if (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN) {
-				dropdownKeyboardNavigation = true;
-				int step = keyCode == GLFW.GLFW_KEY_UP ? -1 : 1;
-				dropdownHoverIndex = Math.max(0, Math.min(dropdown.options().length - 1, index + step));
-				int visible = computeDropdownBounds()[4];
-				if (dropdownHoverIndex < dropdownScrollOffset) dropdownScrollOffset = dropdownHoverIndex;
-				if (dropdownHoverIndex >= dropdownScrollOffset + visible) {
-					dropdownScrollOffset = dropdownHoverIndex - visible + 1;
-				}
-			}
-			return true;
-		}
-
 		if (stringCompletionItems != null) {
 			if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
 				closeStringCompletion();
@@ -5741,10 +5619,14 @@ public class ActionEditorPanel {
 	 * Section header text is rendered directly by the panel's render method.
 	 */
 	private static AbstractWidget createInvisiblePlaceholder(int width, int height) {
-		var btn = Button.builder(Component.empty(), b -> {})
-				.bounds(0, 0, width, height).build();
-		btn.active = false;
-		return btn;
+		var placeholder = new AbstractWidget(0, 0, width, height, Component.empty()) {
+			@Override
+			protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) { }
+			@Override
+			protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) { }
+		};
+		placeholder.active = false;
+		return placeholder;
 	}
 
 	public enum EvaluationTiming {
@@ -5806,6 +5688,59 @@ public class ActionEditorPanel {
 
 	// --- String completion ---
 
+	public EditorCatalogPicker selectionPopup() { return isCatalogPickerOpen() ? catalogPicker : null; }
+
+	public boolean isCatalogPickerOpen() { return catalogPicker != null && catalogPicker.isOpen(); }
+
+	public boolean charTyped(char character, int modifiers) {
+		return isCatalogPickerOpen() && catalogPicker.charTyped(character, modifiers);
+	}
+
+	private boolean openCatalogPicker(EditBox target) {
+		Supplier<List<String>> supplier = stringCompletionSuppliers.get(target);
+		if (supplier == null) return false;
+		List<String> options = supplier.get();
+		if (options == null) options = List.of();
+		boolean list = listCompletionTargets.contains(target);
+		Function<String, String> folder = completionFolderFunctions.getOrDefault(target, ActionEditorPanel::resourceFolder);
+		Function<String, String> label = completionLabelFunctions.getOrDefault(target,
+				list ? this::listCompletionDisplayName : Function.identity());
+		List<EditorCatalogTree.Entry> entries = options.stream().filter(value -> value != null && !value.isBlank())
+				.map(value -> new EditorCatalogTree.Entry(value, label.apply(value), folder.apply(value))).toList();
+		closeCatalogPicker();
+		closeExprCompletion();
+		closeStringCompletion();
+		catalogTarget = target;
+		Map<String, String> folderDefaults = modelCatalogTargets.contains(target)
+				? YsmModelCatalogBridge.modelFolderDefaults(options) : Map.of();
+		catalogPicker = new EditorCatalogPicker(entries, list ? "" : target.getValue(), folderDefaults, value -> {
+			if (!list) closeCatalogPicker();
+			String updated = list ? appendListCompletion(target.getValue(), value) : value;
+			target.setValue(updated);
+			target.setCursorPosition(list ? updated.length() : 0);
+		});
+		if (list) {
+			catalogPicker.keepOpenOnSelection();
+			catalogPicker.labelSuffix(id -> {
+				int count = listTokenCounts(target.getValue()).getOrDefault(id, 0);
+				return count == 0 ? "" : " x" + count;
+			});
+		}
+		anchorCatalogPicker();
+		return true;
+	}
+
+	private void anchorCatalogPicker() {
+		if (catalogPicker != null && catalogTarget != null) catalogPicker.anchor(
+				catalogTarget.getX(), catalogTarget.getY(), catalogTarget.getWidth(), catalogTarget.getHeight());
+	}
+
+	private void closeCatalogPicker() {
+		if (catalogPicker != null) catalogPicker.close();
+		catalogPicker = null;
+		catalogTarget = null;
+	}
+
 	private boolean openStringCompletion(EditBox editBox) {
 		if (editBox == commandEditBox) return requestVanillaCommandSuggestions(editBox);
 		return openStringOptions(editBox, true);
@@ -5813,10 +5748,11 @@ public class ActionEditorPanel {
 
 	private boolean openStringDropdown(EditBox editBox) {
 		if (editBox == commandEditBox) return requestVanillaCommandSuggestions(editBox);
-		return openStringOptions(editBox, false);
+		return openCatalogPicker(editBox);
 	}
 
 	private boolean openStringOptions(EditBox editBox, boolean filterByPrefix) {
+		if (catalogTargets.contains(editBox)) return openCatalogPicker(editBox);
 		var supplier = stringCompletionSuppliers.get(editBox);
 		if (supplier == null) {
 			return false;
@@ -5979,6 +5915,7 @@ public class ActionEditorPanel {
 	}
 
 	private void closeStringCompletion() {
+		closeCatalogPicker();
 		stringCompletionItems = null;
 		stringCompletionHoverIndex = -1;
 		stringCompletionTarget = null;

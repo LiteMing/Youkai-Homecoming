@@ -1,5 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.spell.market;
 
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogPicker;
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogTree;
+
 import com.mojang.serialization.JsonOps;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
@@ -16,7 +19,6 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 @OnlyIn(Dist.CLIENT)
@@ -28,8 +30,6 @@ public class SpellUploadDialog extends Screen {
 	private static final int SPELL_ITEM_HEIGHT = 16;
 	private static final int SPELL_LIST_TOP = 60;
 	private static final int FORM_TOP = 45;
-	private static final int DROPDOWN_ROW_HEIGHT = 16;
-	private static final int DROPDOWN_MAX_VISIBLE = 8;
 
 	private final Screen parent;
 	private SpellDefinition definition;
@@ -47,7 +47,8 @@ public class SpellUploadDialog extends Screen {
 	private String selectedSourceTag = null;
 	private String selectedCharacterTag = null;
 	private final List<String> tags = new ArrayList<>();
-	private DropdownState dropdown = null;
+	private EditorCatalogPicker dropdown;
+	private Button dropdownAnchor;
 	private String errorMessage = null;
 	private boolean uploading = false;
 
@@ -202,8 +203,7 @@ public class SpellUploadDialog extends Screen {
 		for (SpellMarketBuiltinTags.SourceTag source : SpellMarketBuiltinTags.SOURCES) {
 			options.add(new DropdownOption(source.tag(), source.display(), source.id()));
 		}
-		dropdown = new DropdownState(sourceButton.getX(), sourceButton.getY() + 20,
-				sourceButton.getWidth(), options, selectedSourceTag, option -> {
+		openDropdown(sourceButton, options, selectedSourceTag, option -> {
 			selectedSourceTag = option.tag();
 			if (!characterAllowedForSource(selectedCharacterTag)) {
 				selectedCharacterTag = null;
@@ -220,8 +220,7 @@ public class SpellUploadDialog extends Screen {
 		for (SpellMarketBuiltinTags.CharacterTag character : SpellMarketBuiltinTags.charactersForSource(selectedSourceTag)) {
 			options.add(new DropdownOption(character.tag(), character.display(), character.id() + " " + character.englishName()));
 		}
-		dropdown = new DropdownState(characterButton.getX(), characterButton.getY() + 20,
-				characterButton.getWidth(), options, selectedCharacterTag, option -> {
+		openDropdown(characterButton, options, selectedCharacterTag, option -> {
 			selectedCharacterTag = option.tag();
 			characterButton.setMessage(characterButtonText());
 			errorMessage = null;
@@ -533,41 +532,29 @@ public class SpellUploadDialog extends Screen {
 	}
 
 	private void renderDropdown(GuiGraphics g, int mx, int my) {
-		if (dropdown == null) return;
-		int visible = dropdown.visibleRows();
-		int searchH = DROPDOWN_ROW_HEIGHT + 2;
-		int h = searchH + visible * DROPDOWN_ROW_HEIGHT;
-		g.pose().pushPose();
-		g.pose().translate(0, 0, 300);
-		try {
-			g.fill(dropdown.x - 2, dropdown.y - 2, dropdown.x + dropdown.w + 2, dropdown.y + h + 2, 0xFF000000);
-			g.fill(dropdown.x - 1, dropdown.y - 1, dropdown.x + dropdown.w + 1, dropdown.y + h + 1, 0xFF101010);
-			g.fill(dropdown.x, dropdown.y, dropdown.x + dropdown.w, dropdown.y + searchH, 0xFF181828);
-			g.fill(dropdown.x + 2, dropdown.y + 2, dropdown.x + dropdown.w - 2, dropdown.y + searchH - 2, 0xFF050509);
-			renderDropdownSearch(g, dropdown.x + 5, dropdown.y + 4, dropdown.w - 10);
-			g.enableScissor(dropdown.x, dropdown.y + searchH, dropdown.x + dropdown.w, dropdown.y + h);
-			for (int row = 0; row < visible; row++) {
-				int idx = dropdown.scroll + row;
-				int y = dropdown.y + searchH + row * DROPDOWN_ROW_HEIGHT;
-				boolean hover = mx >= dropdown.x && mx <= dropdown.x + dropdown.w &&
-						my >= y && my <= y + DROPDOWN_ROW_HEIGHT;
-				DropdownOption option = dropdown.filtered.get(idx);
-				int bg = option.matches(dropdown.selectedTag) ? 0xFF3F7F3F : (hover ? 0xFF505050 : 0xFF202020);
-				g.fill(dropdown.x, y, dropdown.x + dropdown.w, y + DROPDOWN_ROW_HEIGHT, bg);
-				String label = font.plainSubstrByWidth(option.label().getString(), dropdown.w - 8);
-				g.drawString(font, label, dropdown.x + 4, y + 4, 0xFFFFFF);
-			}
-			g.disableScissor();
-			if (dropdown.filtered.size() > visible) {
-				int listH = visible * DROPDOWN_ROW_HEIGHT;
-				int barH = Math.max(8, listH * visible / dropdown.filtered.size());
-				int maxScroll = dropdown.maxScroll();
-				int barY = dropdown.y + searchH + (maxScroll == 0 ? 0 : (listH - barH) * dropdown.scroll / maxScroll);
-				g.fill(dropdown.x + dropdown.w - 3, barY, dropdown.x + dropdown.w - 1, barY + barH, 0xFFAAAAAA);
-			}
-		} finally {
-			g.pose().popPose();
-		}
+		if (!isDropdownOpen()) return;
+		anchorDropdown();
+		dropdown.render(g, mx, my);
+	}
+
+	private boolean isDropdownOpen() { return dropdown != null && dropdown.isOpen(); }
+
+	private void anchorDropdown() {
+		if (dropdown != null && dropdownAnchor != null) dropdown.anchor(dropdownAnchor.getX(), dropdownAnchor.getY(),
+				dropdownAnchor.getWidth(), dropdownAnchor.getHeight());
+	}
+
+	private void openDropdown(Button anchor, List<DropdownOption> options, String current, Consumer<DropdownOption> onSelect) {
+		if (dropdown != null) dropdown.close();
+		dropdownAnchor = anchor;
+		var entries = options.stream().map(option -> new EditorCatalogTree.Entry(
+				option.tag() == null ? "" : option.tag(), option.label().getString(), "", option.searchText(), true)).toList();
+		dropdown = EditorCatalogPicker.choices(entries, current, id -> {
+			dropdown = null;
+			options.stream().filter(option -> (option.tag() == null ? "" : option.tag()).equals(id))
+					.findFirst().ifPresent(onSelect);
+		});
+		anchorDropdown();
 	}
 
 	private void drawFieldLabel(GuiGraphics g, Component label, EditBox field) {
@@ -582,8 +569,8 @@ public class SpellUploadDialog extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mx, double my, int btn) {
+		if (isDropdownOpen()) return dropdown.mouseClicked(mx, my, btn);
 		if (btn != 0) return super.mouseClicked(mx, my, btn);
-		if (handleDropdownClick(mx, my)) return true;
 
 		if (definition == null && api != null) {
 			return handleClickSpellList(mx, my) || super.mouseClicked(mx, my, btn);
@@ -606,24 +593,14 @@ public class SpellUploadDialog extends Screen {
 		return super.mouseClicked(mx, my, btn);
 	}
 
-	private boolean handleDropdownClick(double mx, double my) {
-		if (dropdown == null) return false;
-		if (mx < dropdown.x || mx > dropdown.x + dropdown.w ||
-				my < dropdown.y || my > dropdown.y + dropdown.height()) {
-			dropdown = null;
-			return false;
-		}
-		int searchH = DROPDOWN_ROW_HEIGHT + 2;
-		if (my < dropdown.y + searchH) {
-			dropdown.searchFocused = true;
-			return true;
-		}
-		int idx = dropdown.scroll + (int)((my - dropdown.y - searchH) / DROPDOWN_ROW_HEIGHT);
-		if (idx >= 0 && idx < dropdown.filtered.size()) {
-			dropdown.onSelect.accept(dropdown.filtered.get(idx));
-		}
-		dropdown = null;
-		return true;
+	@Override
+	public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+		return isDropdownOpen() ? dropdown.mouseDragged(mx, my, button, dx, dy) : super.mouseDragged(mx, my, button, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(double mx, double my, int button) {
+		return isDropdownOpen() ? dropdown.mouseReleased(mx, my, button) : super.mouseReleased(mx, my, button);
 	}
 
 	private boolean handleClickSpellList(double mx, double my) {
@@ -653,11 +630,8 @@ public class SpellUploadDialog extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double delta) {
-		if (dropdown != null && mx >= dropdown.x && mx <= dropdown.x + dropdown.w &&
-				my >= dropdown.y && my <= dropdown.y + dropdown.height()) {
-			dropdown.scroll = Math.max(0, Math.min(dropdown.scroll - (int) delta, dropdown.maxScroll()));
-			return true;
-		}
+		if (isDropdownOpen()) return dropdown.mouseScrolled(delta);
+
 		if (definition == null && api != null) {
 			int listTop = SPELL_LIST_TOP;
 			int listBottom = height - 40;
@@ -671,32 +645,12 @@ public class SpellUploadDialog extends Screen {
 
 	@Override
 	public boolean keyPressed(int key, int scan, int mods) {
-		if (dropdown != null && key == 256) {
-			dropdown = null;
-			return true;
-		}
-		if (dropdown != null && key == 259) {
-			dropdown.backspace();
-			return true;
-		}
-		if (dropdown != null && (key == 257 || key == 335)) {
-			DropdownOption option = dropdown.selectedOrFirst();
-			if (option != null) {
-				dropdown.onSelect.accept(option);
-			}
-			dropdown = null;
-			return true;
-		}
-		return super.keyPressed(key, scan, mods);
+		return isDropdownOpen() ? dropdown.keyPressed(key, scan, mods) : super.keyPressed(key, scan, mods);
 	}
 
 	@Override
 	public boolean charTyped(char codePoint, int modifiers) {
-		if (dropdown != null && !Character.isISOControl(codePoint)) {
-			dropdown.type(codePoint);
-			return true;
-		}
-		return super.charTyped(codePoint, modifiers);
+		return isDropdownOpen() ? dropdown.charTyped(codePoint, modifiers) : super.charTyped(codePoint, modifiers);
 	}
 
 	private int manualTagChipY() {
@@ -708,119 +662,20 @@ public class SpellUploadDialog extends Screen {
 		return SpellMarketLocalization.tag(tag).getString();
 	}
 
-	private void renderDropdownSearch(GuiGraphics g, int x, int y, int maxWidth) {
-		boolean editing = dropdown.searchFocused || !dropdown.search.isEmpty();
-		String text = editing ? dropdown.search : SpellMarketLocalization.search().getString();
-		int color = editing ? 0xFFFFFF : 0x777777;
-		String clipped = font.plainSubstrByWidth(text, Math.max(0, maxWidth - 2));
-		g.drawString(font, clipped, x, y, color);
-		if (editing && cursorVisible()) {
-			int cursorX = x + font.width(clipped);
-			g.fill(cursorX, y - 1, cursorX + 1, y + 10, 0xFFFFFFFF);
-		}
-	}
-
-	private static boolean cursorVisible() {
-		return (System.currentTimeMillis() / 500L) % 2L == 0L;
+	@Override
+	public void tick() {
+		super.tick();
+		if (isDropdownOpen()) dropdown.tick();
 	}
 
 	@Override
 	public void onClose() {
+		if (dropdown != null) dropdown.close();
 		if (minecraft != null) minecraft.setScreen(parent);
 	}
 
 	@OnlyIn(Dist.CLIENT)
-	private record DropdownOption(String tag, Component label, String searchText) {
-		private boolean matches(String selectedTag) {
-			return tag == null ? selectedTag == null : tag.equals(selectedTag);
-		}
-
-		private boolean matchesSearch(String query) {
-			if (query.isBlank()) return true;
-			String lower = query.toLowerCase(Locale.ROOT);
-			return label.getString().toLowerCase(Locale.ROOT).contains(lower) ||
-					searchText.toLowerCase(Locale.ROOT).contains(lower) ||
-					(tag != null && tag.toLowerCase(Locale.ROOT).contains(lower));
-		}
-	}
-
-	@OnlyIn(Dist.CLIENT)
-	private static class DropdownState {
-		private final int x, y, w;
-		private final List<DropdownOption> options;
-		private final List<DropdownOption> filtered = new ArrayList<>();
-		private final String selectedTag;
-		private final Consumer<DropdownOption> onSelect;
-		private String search = "";
-		private boolean searchFocused = false;
-		private int scroll;
-
-		private DropdownState(int x, int y, int w, List<DropdownOption> options, String selectedTag, Consumer<DropdownOption> onSelect) {
-			this.x = x;
-			this.y = y;
-			this.w = w;
-			this.options = options;
-			this.selectedTag = selectedTag;
-			this.onSelect = onSelect;
-			updateFilter();
-			int selected = selectedIndex();
-			this.scroll = Math.max(0, Math.min(selected - DROPDOWN_MAX_VISIBLE / 2, maxScroll()));
-		}
-
-		private int visibleRows() {
-			return Math.min(DROPDOWN_MAX_VISIBLE, filtered.size());
-		}
-
-		private int height() {
-			return DROPDOWN_ROW_HEIGHT + 2 + visibleRows() * DROPDOWN_ROW_HEIGHT;
-		}
-
-		private int maxScroll() {
-			return Math.max(0, filtered.size() - visibleRows());
-		}
-
-		private void type(char codePoint) {
-			searchFocused = true;
-			search += codePoint;
-			updateFilter();
-		}
-
-		private void backspace() {
-			searchFocused = true;
-			if (!search.isEmpty()) {
-				search = search.substring(0, search.length() - 1);
-				updateFilter();
-			}
-		}
-
-		private void updateFilter() {
-			filtered.clear();
-			for (DropdownOption option : options) {
-				if (option.matchesSearch(search)) {
-					filtered.add(option);
-				}
-			}
-			scroll = Math.max(0, Math.min(scroll, maxScroll()));
-		}
-
-		private int selectedIndex() {
-			for (int i = 0; i < filtered.size(); i++) {
-				if (filtered.get(i).matches(selectedTag)) {
-					return i;
-				}
-			}
-			return 0;
-		}
-
-		private DropdownOption selectedOrFirst() {
-			for (DropdownOption option : filtered) {
-				if (option.matches(selectedTag)) {
-					return option;
-				}
-			}
-			return filtered.isEmpty() ? null : filtered.get(0);
-		}
-	}
+	private record DropdownOption(String tag, Component label, String searchText) {}
 
 	@OnlyIn(Dist.CLIENT)
 	private static class SuccessScreen extends Screen {

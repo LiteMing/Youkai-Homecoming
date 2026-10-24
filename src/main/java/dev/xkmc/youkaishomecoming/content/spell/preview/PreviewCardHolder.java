@@ -200,6 +200,11 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		// and override aiStep() to force serverAiStep() on client (needed for preview).
 		ShooterEntity shooter = new ShooterEntity(YHEntities.SHOOTER.get(), level) {
 			@Override
+			protected boolean isFacingAuthority() {
+				return true;
+			}
+
+			@Override
 			public void shoot(Entity danmaku) {
 				PreviewCardHolder.this.shoot(danmaku);
 			}

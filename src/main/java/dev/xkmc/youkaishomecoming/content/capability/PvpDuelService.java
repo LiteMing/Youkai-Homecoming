@@ -58,7 +58,7 @@ public final class PvpDuelService {
 		var trial = CertificationManager.INSTANCE.getActiveTrial(player);
 		return player.isAlive() && !player.isSpectator() && GrazeHelper.canReceiveDanmaku(player)
 				&& SpellPermissionService.canCast(player)
-				&& (GrazeHelper.hasSpellCard(player) || !GrazeHelper.findNonSpell(player).isEmpty())
+				&& GrazeHelper.hasCombatCard(player)
 				&& !GrazeHelper.forbidDanmaku(player) && (trial == null || !trial.isActive());
 	}
 

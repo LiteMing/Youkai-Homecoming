@@ -56,7 +56,13 @@ public class ClientCapHandler {
 		var player = Minecraft.getInstance().player;
 		if (player == null) return;
 		player.playSound(YHSounds.MISS.get(), 0.7f, 1);
-		BeatenVisualManager.startPlayerHit(player);
+	}
+
+	public static void playLifeLost(int entityId) {
+		var level = Minecraft.getInstance().level;
+		if (level != null && level.getEntity(entityId) instanceof Player victim) {
+			BeatenVisualManager.startPlayerHit(victim);
+		}
 	}
 
 }

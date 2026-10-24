@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.definition;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
@@ -123,6 +124,7 @@ public class SpellDefinition {
 		if (action instanceof SpellActions.DisabledAction disabled) {
 			return actionHasLegacyTicker(disabled.inner());
 		}
+		if (action instanceof PerformanceExemptAction exempt) return actionsHaveLegacyTicker(exempt.body());
 		if (action instanceof DelayAction delay) {
 			return actionsHaveLegacyTicker(delay.body());
 		}

@@ -1,6 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.spell.preview.dock;
 
 import dev.xkmc.youkaishomecoming.content.spell.preview.EditorTextBoxes;
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogPicker;
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogTree;
 import dev.xkmc.youkaishomecoming.content.spell.preview.OrthographicViewport;
 import dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.preview.SpellEditorLocalization;
@@ -19,11 +21,9 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -37,8 +37,6 @@ public class ControlsDockPanel implements DockPanel {
 
 	private static final int BUTTON_HEIGHT = 16;
 	private static final int BUTTON_SPACING = 2;
-	private static final int DROPDOWN_ITEM_H = 18;
-	private static final int DROPDOWN_MAX_VISIBLE = 10;
 
 	private final VirtualSpellScene scene;
 	private final OrthographicViewport viewport;
@@ -72,39 +70,13 @@ public class ControlsDockPanel implements DockPanel {
 	private EditBox newSpellIdBox;
 	@Nullable private Component newSpellCreationError;
 	private int newSpellCreationMessageY;
-	private DropdownOverlay spellDropdown;
-	private int spellDropdownHoverIndex = -1;
-	private int spellDropdownScrollOffset = 0;
-	private ConfirmOverlay spellDeleteConfirm;
-	private int spellDeleteConfirmHoverIndex = -1;
-	private Button actionMenuButton;
-	private ActionMenuOverlay actionMenu;
-	private int actionMenuHoverIndex = -1;
+	private EditorCatalogPicker popup;
+	private Button popupAnchor;
 	private Consumer<AbstractWidget> addWidgetCallback;
 	private Consumer<GuiEventListener> removeWidgetCallback;
 	private boolean active;
 
-	private static final Set<String> COLLAPSED_SPELL_FOLDERS = new HashSet<>();
-
-	private record DropdownItem(
-			@Nullable ResourceLocation value,
-			String label,
-			boolean isFolder,
-			String folderKey,
-			int depth,
-			boolean isSelected
-	) {}
-
-	private record DropdownOverlay(
-			List<DropdownItem> items,
-			int selectedIndex
-	) {}
-
-	private record ConfirmOverlay(String[] options) {}
-
 	private record MenuEntry(String label, Runnable action, boolean active) {}
-
-	private record ActionMenuOverlay(String title, List<MenuEntry> entries) {}
 
 	private record ControlLabel(int x, int y, String text) {}
 
@@ -329,7 +301,7 @@ public class ControlsDockPanel implements DockPanel {
 			final int idx = i;
 			entries.add(new MenuEntry(label, () -> scene.setSpeedIndex(idx), true));
 		}
-		openActionMenu(anchor, "Speed", entries);
+		openActionMenu(anchor, entries);
 	}
 
 	/** AI tier menu — same amp semantics as player AUTO_DODGE buff (0/1/2). */
@@ -354,7 +326,7 @@ public class ControlsDockPanel implements DockPanel {
 				rebuildCallback.run();
 			}, true));
 		}
-		openActionMenu(anchor, "AI Pilot Tier", entries);
+		openActionMenu(anchor, entries);
 	}
 
 	private void openRangeMenu(Button anchor) {
@@ -366,7 +338,7 @@ public class ControlsDockPanel implements DockPanel {
 				viewport.setClipDepth(r * 4);
 			}, true));
 		}
-		openActionMenu(anchor, "Viewport Range", entries);
+		openActionMenu(anchor, entries);
 	}
 
 	private void openMarkerMenu(Button anchor) {
@@ -379,11 +351,11 @@ public class ControlsDockPanel implements DockPanel {
 			viewport.setShowTargetMarker(!viewport.isShowTargetMarker());
 			rebuildCallback.run();
 		}, true));
-		openActionMenu(anchor, "Markers", entries);
+		openActionMenu(anchor, entries);
 	}
 
 	private void openTargetStateMenu(Button anchor) {
-		openActionMenu(anchor, "Target State", List.of(
+		openActionMenu(anchor, List.of(
 				new MenuEntry(scene.isTargetOnGround() ? "Ground: Y" : "Ground: N", () -> {
 					scene.setTargetOnGround(!scene.isTargetOnGround());
 					rebuildCallback.run();
@@ -400,7 +372,7 @@ public class ControlsDockPanel implements DockPanel {
 	}
 
 	private void openFocusMenu(Button anchor) {
-		openActionMenu(anchor, "Focus", List.of(
+		openActionMenu(anchor, List.of(
 				new MenuEntry("Target", () -> viewport.focusOnWorldPos(scene.getTargetPos()), true),
 				new MenuEntry("Block Target", () -> viewport.focusOnWorldPos(scene.getBlockTargetPos()), true),
 				new MenuEntry("Caster", () -> viewport.focusOnWorldPos(scene.getCasterPos()), true)
@@ -408,7 +380,7 @@ public class ControlsDockPanel implements DockPanel {
 	}
 
 	private void openResetPositionMenu(Button anchor) {
-		openActionMenu(anchor, "Reset Position", List.of(
+		openActionMenu(anchor, List.of(
 				new MenuEntry("Target Position", () -> {
 					scene.resetTargetPos();
 					rebuildCallback.run();
@@ -424,12 +396,16 @@ public class ControlsDockPanel implements DockPanel {
 		));
 	}
 
-	private void openActionMenu(Button anchor, String title, List<MenuEntry> entries) {
-		closeSpellDropdown();
-		closeSpellDeleteConfirm();
-		actionMenuButton = anchor;
-		actionMenu = new ActionMenuOverlay(title, List.copyOf(entries));
-		actionMenuHoverIndex = -1;
+	private void openActionMenu(Button anchor, List<MenuEntry> entries) {
+		closeSelectionPopup();
+		popupAnchor = anchor;
+		var choices = entries.stream().map(entry -> new EditorCatalogTree.Entry(
+				entry.label(), SpellEditorLocalization.t(entry.label()), "", "", entry.active())).toList();
+		popup = EditorCatalogPicker.choices(choices, "", id -> {
+			closeSelectionPopup();
+			entries.stream().filter(entry -> entry.label().equals(id)).findFirst().ifPresent(entry -> entry.action().run());
+		});
+		anchorSelectionPopup();
 	}
 
 	private void addSpellControls(int bx, int by, boolean draftMode) {
@@ -568,9 +544,7 @@ public class ControlsDockPanel implements DockPanel {
 	private final java.util.Map<EditBox, java.util.function.Consumer<String>> editBoxSubmits = new java.util.HashMap<>();
 
 	public void clearButtons() {
-		closeSpellDropdown();
-		closeSpellDeleteConfirm();
-		closeActionMenu();
+		closeSelectionPopup();
 		if (removeWidgetCallback != null) {
 			for (Button btn : buttons) {
 				removeWidgetCallback.accept(btn);
@@ -647,51 +621,12 @@ public class ControlsDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (spellDeleteConfirm != null) {
-			if (handleSpellDeleteConfirmClick(mouseX, mouseY)) {
-				return true;
-			}
-			closeSpellDeleteConfirm();
-			return true;
-		}
-		if (spellDropdown != null) {
-			if (handleSpellDropdownClick(mouseX, mouseY)) {
-				return true;
-			}
-			closeSpellDropdown();
-			return true;
-		}
-		if (actionMenu != null) {
-			if (handleActionMenuClick(mouseX, mouseY)) {
-				return true;
-			}
-			closeActionMenu();
-			return true;
-		}
-		// 按钮和 EditBox 的点击由 Screen widget 系统处理
-		return false;
+		return isDropdownOpen() && popup.mouseClicked(mouseX, mouseY, button);
 	}
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if (spellDeleteConfirm != null) {
-			if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-				closeSpellDeleteConfirm();
-			}
-			return true;
-		}
-		if (spellDropdown != null) {
-			if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-				closeSpellDropdown();
-			}
-			return true;
-		}
-		if (actionMenu != null) {
-			if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-				closeActionMenu();
-			}
-			return true;
-		}
+		if (isDropdownOpen()) return popup.keyPressed(keyCode, scanCode, modifiers);
 		// Enter key submits focused EditBox value
 		if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
 			for (EditBox box : editBoxes) {
@@ -710,32 +645,29 @@ public class ControlsDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-		if (spellDeleteConfirm != null) {
-			return true;
-		}
-		if (actionMenu != null) {
-			return true;
-		}
-		if (spellDropdown == null) {
-			return false;
-		}
-		List<DropdownItem> items = spellDropdown.items();
-		if (items == null || items.isEmpty()) {
-			return true;
-		}
-		int[] bounds = computeSpellDropdownBounds();
-		int visibleItems = Math.max(1, bounds[4]);
-		int maxScroll = Math.max(0, items.size() - visibleItems);
-		spellDropdownScrollOffset = Math.max(0, Math.min(maxScroll,
-				spellDropdownScrollOffset - (int) (delta * 3)));
-		return true;
+		return isDropdownOpen() && popup.mouseScrolled(delta);
+	}
+
+	@Override
+	public boolean charTyped(char character, int modifiers) {
+		return isDropdownOpen() && popup.charTyped(character, modifiers);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return isDropdownOpen() && popup.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		return isDropdownOpen() && popup.mouseReleased(mouseX, mouseY, button);
 	}
 
 	@Override
 	public void renderOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
-		doRenderSpellDropdown(graphics, mouseX, mouseY);
-		doRenderSpellDeleteConfirm(graphics, mouseX, mouseY);
-		doRenderActionMenu(graphics, mouseX, mouseY);
+		if (!isDropdownOpen()) return;
+		anchorSelectionPopup();
+		popup.render(graphics, mouseX, mouseY);
 	}
 
 	@Override
@@ -747,9 +679,7 @@ public class ControlsDockPanel implements DockPanel {
 	@Override
 	public void onDeactivated() {
 		active = false;
-		closeSpellDropdown();
-		closeSpellDeleteConfirm();
-		closeActionMenu();
+		closeSelectionPopup();
 		applyWidgetVisibility();
 	}
 
@@ -762,9 +692,9 @@ public class ControlsDockPanel implements DockPanel {
 		}
 	}
 
-	public boolean isDropdownOpen() {
-		return spellDropdown != null || spellDeleteConfirm != null || actionMenu != null;
-	}
+	public boolean isDropdownOpen() { return popup != null && popup.isOpen(); }
+
+	public EditorCatalogPicker selectionPopup() { return isDropdownOpen() ? popup : null; }
 
 	private boolean isDraftMode() {
 		return spellDraftModeSupplier.get();
@@ -772,101 +702,47 @@ public class ControlsDockPanel implements DockPanel {
 
 	private void openSpellDropdown() {
 		List<ResourceLocation> values = spellOptionsSupplier.get();
-		if (values == null || values.isEmpty() || spellDropdownButton == null) {
-			return;
-		}
-		closeSpellDeleteConfirm();
-		closeActionMenu();
-
+		if (values == null || spellDropdownButton == null) return;
+		closeSelectionPopup();
 		ResourceLocation current = currentSpellIdSupplier.get();
-		List<DropdownItem> items = buildFolderTree(values, current);
-
-		int selectedIndex = -1;
-		for (int i = 0; i < items.size(); i++) {
-			if (items.get(i).isSelected()) {
-				selectedIndex = i;
-				break;
-			}
-		}
-
-		spellDropdown = new DropdownOverlay(items, selectedIndex);
-		spellDropdownHoverIndex = -1;
-		int visibleItems = Math.min(items.size(), DROPDOWN_MAX_VISIBLE);
-		int maxScroll = Math.max(0, items.size() - visibleItems);
-		if (selectedIndex >= visibleItems) {
-			spellDropdownScrollOffset = selectedIndex - visibleItems + 1;
-		} else {
-			spellDropdownScrollOffset = 0;
-		}
-		spellDropdownScrollOffset = Math.max(0, Math.min(maxScroll, spellDropdownScrollOffset));
+		var entries = values.stream().map(id -> {
+			String path = id.getPath();
+			int slash = path.lastIndexOf('/');
+			String folder = id.getNamespace() + (slash < 0 ? "" : "/" + path.substring(0, slash));
+			return new EditorCatalogTree.Entry(id.toString(), formatSpellOption(id), folder);
+		}).toList();
+		popupAnchor = spellDropdownButton;
+		popup = new EditorCatalogPicker(entries, current == null ? "" : current.toString(), id -> {
+			closeSelectionPopup();
+			switchSpellCallback.accept(new ResourceLocation(id));
+		});
+		anchorSelectionPopup();
 	}
 
-	private List<DropdownItem> buildFolderTree(List<ResourceLocation> values, @Nullable ResourceLocation current) {
-		// 按 namespace/prefix 分组
-		Map<String, List<ResourceLocation>> grouped = new java.util.TreeMap<>();
-		for (ResourceLocation rl : values) {
-			String prefix;
-			String path = rl.getPath();
-			if (path.contains("/")) {
-				prefix = rl.getNamespace() + ":" + path.substring(0, path.lastIndexOf('/'));
-			} else {
-				prefix = rl.getNamespace();
-			}
-			grouped.computeIfAbsent(prefix, k -> new ArrayList<>()).add(rl);
-		}
-
-		List<DropdownItem> items = new ArrayList<>();
-		for (Map.Entry<String, List<ResourceLocation>> entry : grouped.entrySet()) {
-			String folder = entry.getKey();
-			List<ResourceLocation> list = entry.getValue();
-			boolean isCollapsed = COLLAPSED_SPELL_FOLDERS.contains(folder);
-			String icon = isCollapsed ? "\u25B6 " : "\u25BC ";
-			items.add(new DropdownItem(null, icon + folder + " (" + list.size() + ")", true, folder, 0, false));
-
-			if (!isCollapsed) {
-				for (ResourceLocation rl : list) {
-					boolean selected = java.util.Objects.equals(rl, current);
-					String leafName = rl.getPath();
-					if (leafName.contains("/")) {
-						leafName = leafName.substring(leafName.lastIndexOf('/') + 1);
-					}
-					items.add(new DropdownItem(rl, "  " + formatSpellOption(rl), false, folder, 1, selected));
-				}
-			}
-		}
-		return items;
+	private void anchorSelectionPopup() {
+		if (popup != null && popupAnchor != null) popup.anchor(popupAnchor.getX(), popupAnchor.getY(),
+				popupAnchor.getWidth(), popupAnchor.getHeight());
 	}
 
-	private void closeSpellDropdown() {
-		spellDropdown = null;
-		spellDropdownHoverIndex = -1;
-		spellDropdownScrollOffset = 0;
+	private void closeSelectionPopup() {
+		if (popup != null) popup.close();
+		popup = null;
+		popupAnchor = null;
 	}
 
 	private void openSpellDeleteConfirm() {
-		if (spellDeleteButton == null || !canDeleteSpellSupplier.get()) {
-			return;
-		}
-		closeSpellDropdown();
-		closeActionMenu();
-		ResourceLocation currentSpellId = currentSpellIdSupplier.get();
-		String label = currentSpellId == null ? "current spell" : fitToWidth(formatSpellOption(currentSpellId), 150);
-		spellDeleteConfirm = new ConfirmOverlay(new String[]{
-				"Cancel",
-				"Delete " + label
+		if (spellDeleteButton == null || !canDeleteSpellSupplier.get()) return;
+		closeSelectionPopup();
+		ResourceLocation current = currentSpellIdSupplier.get();
+		String label = current == null ? "current spell" : formatSpellOption(current);
+		popupAnchor = spellDeleteButton;
+		popup = EditorCatalogPicker.choices(List.of(
+				new EditorCatalogTree.Entry("cancel", SpellEditorLocalization.t("Cancel"), ""),
+				new EditorCatalogTree.Entry("delete", SpellEditorLocalization.t("Delete " + label), "")), "cancel", id -> {
+			closeSelectionPopup();
+			if (id.equals("delete")) deleteSpellCallback.run();
 		});
-		spellDeleteConfirmHoverIndex = -1;
-	}
-
-	private void closeSpellDeleteConfirm() {
-		spellDeleteConfirm = null;
-		spellDeleteConfirmHoverIndex = -1;
-	}
-
-	private void closeActionMenu() {
-		actionMenu = null;
-		actionMenuButton = null;
-		actionMenuHoverIndex = -1;
+		anchorSelectionPopup();
 	}
 
 	private String formatSpellOption(ResourceLocation spellId) {
@@ -887,338 +763,4 @@ public class ControlsDockPanel implements DockPanel {
 		return clipped + ellipsis;
 	}
 
-	private int[] computeSpellDropdownBounds() {
-		if (spellDropdown == null || spellDropdownButton == null) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		List<DropdownItem> items = spellDropdown.items();
-		if (items == null || items.isEmpty()) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		int visibleItems = Math.min(items.size(), DROPDOWN_MAX_VISIBLE);
-		int totalH = visibleItems * DROPDOWN_ITEM_H;
-		int dropdownX = spellDropdownButton.getX();
-		int dropdownY = spellDropdownButton.getY() + spellDropdownButton.getHeight();
-		int dropdownW = spellDropdownButton.getWidth();
-		if (dropdownY + totalH > y + h) {
-			dropdownY = spellDropdownButton.getY() - totalH;
-		}
-		if (dropdownY < y) {
-			dropdownY = y;
-		}
-		if (dropdownY + totalH > y + h) {
-			totalH = y + h - dropdownY;
-		}
-		if (totalH < DROPDOWN_ITEM_H) {
-			totalH = DROPDOWN_ITEM_H;
-		}
-		return new int[]{dropdownX, dropdownY, dropdownW, totalH, Math.max(1, totalH / DROPDOWN_ITEM_H)};
-	}
-
-	private int[] computeSpellDeleteConfirmBounds() {
-		if (spellDeleteConfirm == null || spellDeleteButton == null) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		String[] options = spellDeleteConfirm.options();
-		if (options == null || options.length == 0) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		Font font = Minecraft.getInstance().font;
-		int dropdownW = 120;
-		for (String option : options) {
-			dropdownW = Math.max(dropdownW, font.width(SpellEditorLocalization.t(option)) + 18);
-		}
-		dropdownW = Math.min(dropdownW, Math.max(120, w / 3));
-		int totalH = options.length * DROPDOWN_ITEM_H;
-		int dropdownX = spellDeleteButton.getX() + spellDeleteButton.getWidth() - dropdownW;
-		if (dropdownX < x) {
-			dropdownX = x;
-		}
-		int dropdownY = spellDeleteButton.getY() + spellDeleteButton.getHeight();
-		if (dropdownY + totalH > y + h) {
-			dropdownY = spellDeleteButton.getY() - totalH;
-		}
-		if (dropdownY < y) {
-			dropdownY = y;
-		}
-		if (dropdownY + totalH > y + h) {
-			totalH = y + h - dropdownY;
-		}
-		if (totalH < DROPDOWN_ITEM_H) {
-			totalH = DROPDOWN_ITEM_H;
-		}
-		return new int[]{dropdownX, dropdownY, dropdownW, totalH, options.length};
-	}
-
-	private int[] computeActionMenuBounds() {
-		if (actionMenu == null || actionMenuButton == null) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		List<MenuEntry> entries = actionMenu.entries();
-		if (entries == null || entries.isEmpty()) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		Font font = Minecraft.getInstance().font;
-		int dropdownW = Math.max(96, font.width(SpellEditorLocalization.t(actionMenu.title())) + 18);
-		for (MenuEntry entry : entries) {
-			dropdownW = Math.max(dropdownW, font.width(SpellEditorLocalization.t(entry.label())) + 18);
-		}
-		dropdownW = Math.min(dropdownW, Math.max(120, w / 2));
-		int titleH = 14;
-		int totalH = titleH + entries.size() * DROPDOWN_ITEM_H;
-		int dropdownX = actionMenuButton.getX();
-		if (dropdownX + dropdownW > x + w) {
-			dropdownX = x + w - dropdownW;
-		}
-		if (dropdownX < x) {
-			dropdownX = x;
-		}
-		int dropdownY = actionMenuButton.getY() + actionMenuButton.getHeight();
-		if (dropdownY + totalH > y + h) {
-			dropdownY = actionMenuButton.getY() - totalH;
-		}
-		if (dropdownY < y) {
-			dropdownY = y;
-		}
-		if (dropdownY + totalH > y + h) {
-			totalH = y + h - dropdownY;
-		}
-		if (totalH < titleH + DROPDOWN_ITEM_H) {
-			totalH = titleH + DROPDOWN_ITEM_H;
-		}
-		return new int[]{dropdownX, dropdownY, dropdownW, totalH, Math.max(1, (totalH - titleH) / DROPDOWN_ITEM_H)};
-	}
-
-	private void doRenderSpellDropdown(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (spellDropdown == null) {
-			return;
-		}
-		Font font = Minecraft.getInstance().font;
-		int[] bounds = computeSpellDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		List<DropdownItem> items = spellDropdown.items();
-		if (items == null || items.isEmpty()) {
-			return;
-		}
-
-		boolean needsScroll = items.size() > visibleItems;
-		int scrollbarW = needsScroll ? 6 : 0;
-
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 200);
-		graphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		graphics.fill(dx, dy, dx + dw, dy + dh, 0xFF1a1a30);
-		graphics.fill(dx, dy, dx + dw, dy + 1, 0xFF666688);
-		graphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFF666688);
-		graphics.fill(dx, dy, dx + 1, dy + dh, 0xFF666688);
-		graphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFF666688);
-
-		spellDropdownHoverIndex = -1;
-		int contentW = dw - scrollbarW;
-		if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-			int rawIdx = (mouseY - dy) / DROPDOWN_ITEM_H + spellDropdownScrollOffset;
-			if (rawIdx >= 0 && rawIdx < items.size()) {
-				spellDropdownHoverIndex = rawIdx;
-			}
-		}
-
-		int visCount = Math.min(items.size(), dh / DROPDOWN_ITEM_H);
-		for (int i = 0; i < visCount; i++) {
-			int optIdx = i + spellDropdownScrollOffset;
-			if (optIdx >= items.size()) {
-				break;
-			}
-			DropdownItem item = items.get(optIdx);
-			int itemY = dy + i * DROPDOWN_ITEM_H;
-			boolean isHovered = optIdx == spellDropdownHoverIndex;
-			boolean isSelected = item.isSelected();
-			if (isHovered) {
-				graphics.fill(dx + 1, itemY, dx + contentW - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-			int textX = dx + 4 + item.depth() * 8;
-			if (isSelected) {
-				graphics.drawString(font, "\u25B6", dx + 3, itemY + 4, 0xFFFFCC44, false);
-				textX = dx + 14 + item.depth() * 8;
-			}
-			int textColor = item.isFolder()
-					? (isHovered ? 0xFFFFFFFF : 0xFFB0C4DE)
-					: (isHovered ? 0xFFFFDD66 : (isSelected ? 0xFFFFCC88 : 0xFFDDDDDD));
-			graphics.drawString(font, item.label(), textX, itemY + 4, textColor, false);
-		}
-
-		if (needsScroll) {
-			int sbX = dx + dw - scrollbarW;
-			graphics.fill(sbX, dy, sbX + scrollbarW, dy + dh, 0x33FFFFFF);
-			int trackH = dh - 2;
-			int thumbH = Math.max(10, trackH * visibleItems / items.size());
-			int maxScroll = Math.max(1, items.size() - visibleItems);
-			int thumbTravel = trackH - thumbH;
-			if (thumbTravel > 0) {
-				int thumbY = dy + 1 + thumbTravel * spellDropdownScrollOffset / maxScroll;
-				graphics.fill(sbX + 1, thumbY, sbX + scrollbarW - 1, thumbY + thumbH, 0xAAAAAACC);
-			}
-		}
-		graphics.pose().popPose();
-	}
-
-	private void doRenderSpellDeleteConfirm(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (spellDeleteConfirm == null) {
-			return;
-		}
-		Font font = Minecraft.getInstance().font;
-		String[] options = spellDeleteConfirm.options();
-		int[] bounds = computeSpellDeleteConfirmBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 200);
-		graphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		graphics.fill(dx, dy, dx + dw, dy + dh, 0xFF301818);
-		graphics.fill(dx, dy, dx + dw, dy + 1, 0xFFAA6666);
-		graphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFFAA6666);
-		graphics.fill(dx, dy, dx + 1, dy + dh, 0xFFAA6666);
-		graphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFFAA6666);
-
-		spellDeleteConfirmHoverIndex = -1;
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= dy && mouseY < dy + dh) {
-			int rawIdx = (mouseY - dy) / DROPDOWN_ITEM_H;
-			if (rawIdx >= 0 && rawIdx < options.length) {
-				spellDeleteConfirmHoverIndex = rawIdx;
-			}
-		}
-
-		for (int i = 0; i < options.length; i++) {
-			int itemY = dy + i * DROPDOWN_ITEM_H;
-			boolean isHovered = i == spellDeleteConfirmHoverIndex;
-			if (isHovered) {
-				graphics.fill(dx + 1, itemY, dx + dw - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-			int color = i == 0 ? 0xFFDDDDDD : (isHovered ? 0xFFFF8888 : 0xFFFF6666);
-			graphics.drawString(font, SpellEditorLocalization.t(options[i]), dx + 6, itemY + 4, color, false);
-		}
-		graphics.pose().popPose();
-	}
-
-	private void doRenderActionMenu(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (actionMenu == null) {
-			return;
-		}
-		Font font = Minecraft.getInstance().font;
-		List<MenuEntry> entries = actionMenu.entries();
-		int[] bounds = computeActionMenuBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		int titleH = 14;
-
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 200);
-		graphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		graphics.fill(dx, dy, dx + dw, dy + dh, 0xFF181828);
-		graphics.fill(dx, dy, dx + dw, dy + 1, 0xFF666688);
-		graphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFF666688);
-		graphics.fill(dx, dy, dx + 1, dy + dh, 0xFF666688);
-		graphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFF666688);
-		graphics.drawString(font, fitToWidth(SpellEditorLocalization.t(actionMenu.title()), dw - 8), dx + 4, dy + 3, 0xFFFFDD88, false);
-
-		actionMenuHoverIndex = -1;
-		int itemTop = dy + titleH;
-		int itemH = Math.max(0, dh - titleH);
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= itemTop && mouseY < itemTop + itemH) {
-			int rawIdx = (mouseY - itemTop) / DROPDOWN_ITEM_H;
-			if (rawIdx >= 0 && rawIdx < entries.size() && rawIdx < visibleItems) {
-				actionMenuHoverIndex = rawIdx;
-			}
-		}
-
-		int count = Math.min(entries.size(), visibleItems);
-		for (int i = 0; i < count; i++) {
-			MenuEntry entry = entries.get(i);
-			int itemY = itemTop + i * DROPDOWN_ITEM_H;
-			boolean hovered = i == actionMenuHoverIndex && entry.active();
-			if (hovered) {
-				graphics.fill(dx + 1, itemY, dx + dw - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-			int color = !entry.active() ? 0xFF777777 : hovered ? 0xFFFFDD66 : 0xFFDDDDDD;
-			graphics.drawString(font, fitToWidth(SpellEditorLocalization.t(entry.label()), dw - 10), dx + 6, itemY + 4, color, false);
-		}
-		graphics.pose().popPose();
-	}
-
-	private boolean handleSpellDropdownClick(double mouseX, double mouseY) {
-		if (spellDropdown == null) {
-			return false;
-		}
-		int[] bounds = computeSpellDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		List<DropdownItem> items = spellDropdown.items();
-		boolean needsScroll = items.size() > visibleItems;
-		int scrollbarW = needsScroll ? 6 : 0;
-		int contentW = dw - scrollbarW;
-		if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-			int visIdx = (int) ((mouseY - dy) / DROPDOWN_ITEM_H);
-			int optIdx = visIdx + spellDropdownScrollOffset;
-			if (optIdx >= 0 && optIdx < items.size()) {
-				DropdownItem clicked = items.get(optIdx);
-				if (clicked.isFolder()) {
-					String key = clicked.folderKey();
-					if (COLLAPSED_SPELL_FOLDERS.contains(key)) {
-						COLLAPSED_SPELL_FOLDERS.remove(key);
-					} else {
-						COLLAPSED_SPELL_FOLDERS.add(key);
-					}
-					openSpellDropdown(); // 重新按折叠状态刷新菜单树
-				} else if (clicked.value() != null) {
-					ResourceLocation selected = clicked.value();
-					closeSpellDropdown();
-					switchSpellCallback.accept(selected);
-				}
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private boolean handleSpellDeleteConfirmClick(double mouseX, double mouseY) {
-		if (spellDeleteConfirm == null) {
-			return false;
-		}
-		int[] bounds = computeSpellDeleteConfirmBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= dy && mouseY < dy + dh) {
-			int idx = (int) ((mouseY - dy) / DROPDOWN_ITEM_H);
-			closeSpellDeleteConfirm();
-			if (idx == 1) {
-				deleteSpellCallback.run();
-			}
-			return true;
-		}
-		return false;
-	}
-
-	private boolean handleActionMenuClick(double mouseX, double mouseY) {
-		if (actionMenu == null) {
-			return false;
-		}
-		int[] bounds = computeActionMenuBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		int titleH = 14;
-		int itemTop = dy + titleH;
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= itemTop && mouseY < dy + dh) {
-			int idx = (int) ((mouseY - itemTop) / DROPDOWN_ITEM_H);
-			if (idx >= 0 && idx < actionMenu.entries().size() && idx < visibleItems) {
-				MenuEntry entry = actionMenu.entries().get(idx);
-				Runnable action = entry.action();
-				boolean active = entry.active();
-				closeActionMenu();
-				if (active && action != null) {
-					action.run();
-				}
-				return true;
-			}
-		}
-		return false;
-	}
 }

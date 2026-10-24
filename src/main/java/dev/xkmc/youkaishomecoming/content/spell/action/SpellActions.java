@@ -50,6 +50,7 @@ public class SpellActions {
 		register("fire_laser", FireLaserAction.CODEC, FireLaserAction.class);
 		register("fire_text_danmaku", FireTextDanmakuAction.CODEC, FireTextDanmakuAction.class);
 		register("repeat", RepeatAction.CODEC, RepeatAction.class);
+		register("performance_exempt", PerformanceExemptAction.CODEC, PerformanceExemptAction.class);
 		register("delay", DelayAction.CODEC, DelayAction.class);
 		register("teleport", TeleportAction.CODEC, TeleportAction.class);
 		register("spawn_shooter", SpawnShooterAction.CODEC, SpawnShooterAction.class);
@@ -57,7 +58,7 @@ public class SpellActions {
 		register("disabled", DisabledAction.CODEC, DisabledAction.class);
 		register("broken", BrokenAction.CODEC, BrokenAction.class);
 		register("confine_target", ConfineTargetAction.CODEC, ConfineTargetAction.class);
-		register("set_entity_flag", SetEntityFlagAction.CODEC, SetEntityFlagAction.class);
+		register("set_entity_nbt", SetEntityNbtAction.CODEC, SetEntityNbtAction.class);
 		register("set_invulnerable", SetInvulnerableAction.CODEC, SetInvulnerableAction.class);
 		register("freeze_on_tick", FreezeOnTickAction.CODEC, FreezeOnTickAction.class);
 		register("teleport_random", TeleportRandomAction.CODEC, TeleportRandomAction.class);

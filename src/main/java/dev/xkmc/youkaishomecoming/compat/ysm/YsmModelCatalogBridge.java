@@ -4,6 +4,8 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.TreeSet;
 
 /** Narrow YH view of OYSM's loaded model-entry catalog. */
@@ -16,6 +18,39 @@ public final class YsmModelCatalogBridge {
 		ids.addAll(YSMClientCompat.loadedModelIds());
 		ids.addAll(YSMCompatConfig.configuredModelIds());
 		return List.copyOf(ids);
+	}
+
+	/** Only package rows with a real main entry can be selected without expanding. */
+	public static Map<String, String> modelFolderDefaults(List<String> models) {
+		Map<String, String> defaults = new LinkedHashMap<>();
+		for (String model : models) {
+			String pack = parent(model);
+			if (YSMClientCompat.isLoaded()) {
+				var reference = rip.ysm.api.client.ExternalModelRenderAPI.resolve(model);
+				if (reference.isPresent()) pack = reference.get().packId();
+			}
+			if (pack.isEmpty()) continue;
+			defaults.putIfAbsent(pack, "");
+			if (model.equals(pack + "/main")) defaults.put(pack, model);
+		}
+		return defaults;
+	}
+
+	/** A hint stores no model ID. Infer a browsing context from actual loaded animations. */
+	public static String modelForHint(String hint, String preferred) {
+		List<String> models = modelIds().stream()
+				.sorted(java.util.Comparator.comparing(model -> !model.endsWith("/main"))).toList();
+		String current = modelReference(preferred);
+		if (models.contains(current) && (hint.isBlank() || supportsHint(current, hint))) return current;
+		if (!hint.isBlank()) for (String model : models) if (supportsHint(model, hint)) return model;
+		return models.contains(current) ? current : "";
+	}
+
+	private static boolean supportsHint(String model, String hint) {
+		List<String> animations = YSMClientCompat.loadedAnimationNames(model);
+		if (animations.contains(hint)) return true;
+		String normalized = YsmAnimationHints.normalize(hint, key -> YSMCompatConfig.expressionToken(model, key));
+		return YsmAnimationHints.resolve(normalized, animations::contains) != null;
 	}
 
 	public static String modelReference(String model) {

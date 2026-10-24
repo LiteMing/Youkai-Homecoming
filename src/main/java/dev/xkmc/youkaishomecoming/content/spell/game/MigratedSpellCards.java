@@ -2406,16 +2406,22 @@ public class MigratedSpellCards {
 						new SpellConditions.TickElapsed(2400),
 						new SpellConditions.NotCondition(new SpellConditions.EntityFlagCondition(4))
 				)),
-				List.of(new SetEntityFlagAction(4, true)),
+				List.of(new SpellActions.ConditionalAction(
+						new SpellConditions.EntityFlagCondition(16),
+						List.of(new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{youkai_flags:20}")),
+						List.of(new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{youkai_flags:4}")))),
 				List.of());
 
 		// === on_hurt: activate border + abyss check + sequence ===
 		// Set $border = 1 (activation flag)
 		var hurtSetBorder = new SpellActions.SetVariable("border", 1);
-		// If HP < 50%: set abyssal flag
+		// If HP < 50%: set abyssal flag, retaining Reimu's feeding flag (16).
 		var hurtAbyss = new SpellActions.ConditionalAction(
 				new SpellConditions.HealthBelow(0.5f),
-				List.of(new SetEntityFlagAction(4, true)),
+				List.of(new SpellActions.ConditionalAction(
+						new SpellConditions.EntityFlagCondition(16),
+						List.of(new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{youkai_flags:20}")),
+						List.of(new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{youkai_flags:4}")))),
 				List.of());
 		// Abyss mode: 3 rotating BUBBLE BLUE sequences (each 6-step burst, delayed)
 		// Non-abyss: 1 BUBBLE sequence

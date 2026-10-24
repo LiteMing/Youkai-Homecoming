@@ -412,7 +412,6 @@ public class OrthographicViewport {
 		ViewAngle.applyRotation(poseStack, xRot, yRot);
 		poseStack.scale(magicCirclePreviewSize / 16f, magicCirclePreviewSize / 16f, magicCirclePreviewSize / 16f);
 		poseStack.mulPose(ViewAngle.computeOrientation(xRot, yRot));
-		poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
 		return new Matrix4f(poseStack.last().pose());
 	}
 
@@ -682,13 +681,8 @@ public class OrthographicViewport {
 					tick, LightTexture.FULL_BRIGHT);
 			poseStack.pushPose();
 			poseStack.scale(magicCirclePreviewSize / 16f, magicCirclePreviewSize / 16f, magicCirclePreviewSize / 16f);
-			// Face the circle at the viewer by undoing the view rotation exactly.
-			// computeOrientation() is not that inverse: applyRotation is Rx(x)·Ry(y) but
-			// the quaternion is Ry(-y)·Rx(+x), so the Y terms cancel while the X terms
-			// add — leaving Rx(2x)·Ry(180). That double-pitched the circle and left its
-			// back face toward the camera, which culled the text outright.
-			poseStack.mulPose(Axis.YP.rotationDegrees(-yRot));
-			poseStack.mulPose(Axis.XP.rotationDegrees(-xRot));
+			// Use the same inverse view rotation as picking and drag-coordinate conversion.
+			poseStack.mulPose(previewOrientation);
 			magicCirclePreviewComponent.render(handle);
 			if (magicCirclePreviewComponent.player_stg_resources) {
 				PlayerStgSpellCircle.renderResources(handle, circlePreviewBomb, circlePreviewPower, circlePreviewPoints);
@@ -884,11 +878,7 @@ public class OrthographicViewport {
 		poseStack.translate(-camX, -camY, -camZ);
 
 		// 9. Camera orientation for billboard rendering
-		Quaternionf previewOrientation = new Quaternionf()
-				.rotationYXZ(
-						(float) Math.toRadians(-camYaw - 180),
-						(float) Math.toRadians(camPitch),
-						0);
+		Quaternionf previewOrientation = ViewAngle.computeOrientation(camPitch, camYaw + 180);
 		ProjectileRenderHelper.cameraOrientationOverride = previewOrientation;
 
 		// 10. Enable depth testing

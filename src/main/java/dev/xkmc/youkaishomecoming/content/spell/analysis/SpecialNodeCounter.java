@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.analysis;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.ConfineTargetAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
@@ -11,7 +12,7 @@ import dev.xkmc.youkaishomecoming.content.spell.action.FreezeOnTickAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.RunCommandAction;
-import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityFlagAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityNbtAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetInvulnerableAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellCircleAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.ShowSpellTitleAction;
@@ -126,6 +127,8 @@ public final class SpecialNodeCounter {
 				collectCapabilities(result, sequence.actions());
 			} else if (inner instanceof SpellActions.RepeatAction repeat) {
 				collectCapabilities(result, repeat.body());
+			} else if (inner instanceof PerformanceExemptAction exempt) {
+				collectCapabilities(result, exempt.body());
 			} else if (inner instanceof DelayAction delay) {
 				collectCapabilities(result, delay.body());
 			} else if (inner instanceof BurstAction burst) {
@@ -214,6 +217,9 @@ public final class SpecialNodeCounter {
 		if (inner instanceof SpellActions.RepeatAction rep) {
 			accumulate(summary, rep.body());
 		}
+		if (inner instanceof PerformanceExemptAction exempt) {
+			accumulate(summary, exempt.body());
+		}
 		if (inner instanceof DelayAction delay) {
 			accumulate(summary, delay.body());
 		}
@@ -298,6 +304,11 @@ public final class SpecialNodeCounter {
 			NumberProvider lifetime = NumberProvider.constant(shooter.lifetime());
 			addEmitterCapabilities(result, shooter.origin(), shooter.mover(), lifetime, null,
 					1.0, shooter.count(), shooter.speed(), shooter.angleOffset(), shooter.spread(), shooter.elevation());
+			if (shooter.mover().isEmpty()
+					&& shooter.facing().mode() == dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing.Mode.FIXED
+					&& (containsTargetCoordinate(shooter.facing().yaw()) || containsTargetCoordinate(shooter.facing().pitch()))) {
+				result.add(SpellCapability.TARGET_COORDINATE);
+			}
 		}
 		return Set.copyOf(result);
 	}
@@ -434,7 +445,8 @@ public final class SpecialNodeCounter {
 		if (action instanceof ConfineTargetAction) return SpellCapability.CONFINED_TARGET;
 		if (action instanceof EraseEnemyDanmakuAction) return SpellCapability.ERASE_ENEMY_DANMAKU;
 		if (action instanceof SpellActions.ClearScreen) return SpellCapability.CLEAR_SCREEN;
-		if (action instanceof SetEntityFlagAction) return SpellCapability.SET_ENTITY_FLAG;
+		if (action instanceof SetEntityNbtAction) return SpellCapability.SET_ENTITY_NBT;
+		if (action instanceof PerformanceExemptAction) return SpellCapability.PERFORMANCE_EXEMPT;
 		if (action instanceof SetInvulnerableAction) return SpellCapability.SET_INVULNERABLE;
 		if (action instanceof FreezeOnTickAction) return SpellCapability.FREEZE_ON_TICK;
 		if (action instanceof SpellActions.ForcePhase) return SpellCapability.FORCE_PHASE;

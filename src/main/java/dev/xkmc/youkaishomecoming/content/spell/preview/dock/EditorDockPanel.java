@@ -75,6 +75,16 @@ public class EditorDockPanel implements DockPanel {
 	}
 
 	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		return panel.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		return panel.mouseReleased(mouseX, mouseY, button);
+	}
+
+	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		return panel.keyPressed(keyCode, scanCode, modifiers);
 	}

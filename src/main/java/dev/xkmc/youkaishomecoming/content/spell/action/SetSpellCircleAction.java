@@ -56,6 +56,14 @@ public record SetSpellCircleAction(Mode mode, ResourceLocation circle, float siz
 			}
 			return;
 		}
+		if (ctx.holder() instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter) {
+			switch (mode) {
+				case SET -> shooter.setSpellCircleOverride(circle, size);
+				case OFF -> shooter.setSpellCircleOverride(null, 1);
+				case CLEAR -> shooter.clearSpellCircleOverride();
+			}
+			return;
+		}
 		var host = ctx.host();
 		if (host == null || ctx.self().level().isClientSide()) {
 			return;

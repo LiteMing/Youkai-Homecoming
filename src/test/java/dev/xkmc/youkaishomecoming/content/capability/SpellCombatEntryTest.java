@@ -100,6 +100,7 @@ import java.util.function.Predicate;
 public final class SpellCombatEntryTest {
 
 	private static int checks;
+	private static int nextEntityId = 100;
 	private static DynamicSpellItem item;
 	private static TestBombItem bombItem;
 
@@ -137,6 +138,7 @@ public final class SpellCombatEntryTest {
 		testHitCleanupAndActiveCards();
 		testPvpLifeAndSound();
 		testPvpConfirmationAndSelectedTargets();
+		testPvpRosterAndLayout();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
 	}
 
@@ -197,10 +199,14 @@ public final class SpellCombatEntryTest {
 		check("PvP hit consumes Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.LIFE
 				&& target.graze.getLife() == 5);
 		check("auto PvP does not trigger automatic Bomb", bombItem.casts == 0);
+		TestPackets packets = (TestPackets) YoukaisHomecoming.HANDLER;
+		check("Life loss uses one tracking-and-self fanout without a duplicate private packet",
+				packets.trackingBursts == 1 && packets.privateBursts == 0 && packets.lastVictim == target.getId());
 		check("Life loss confirms to attacker with a higher pitch", attacker.sounds == 1 && attacker.lastPitch > 1);
 		check("Life loss preserves attacker non-spell", attack.isGenerating() && attack.erases == 1);
 		check("i-frames do not consume another Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.INVUL
 				&& target.graze.getLife() == 5);
+		check("i-frames do not repeat the explosion", packets.trackingBursts == 1 && packets.privateBursts == 0);
 		check("i-frames do not repeat attacker confirmation", attacker.sounds == 1 && attack.erases == 1);
 		set(target.graze, "invul", 0);
 		set(target.graze, "weak", 0);
@@ -211,6 +217,7 @@ public final class SpellCombatEntryTest {
 		target.graze.setLife(5);
 		check("spell-bar break uses the same attacker confirmation", target.graze.breakSpellCardForCombat("spell:shield", attacker)
 				== GrazeCapability.HitType.LIFE && target.graze.getLife() == 0 && attacker.sounds == 3);
+		check("normal hits and spell break share one burst per Life loss", packets.trackingBursts == 3 && packets.privateBursts == 0);
 		check("PvP hit leaves auto selection unchanged", target.graze.getStgCombatMode() == StgCombatMode.AUTO);
 		check("auto command resolves to the context-sensitive mode", StgCombatMode.fromName("auto") == StgCombatMode.AUTO);
 		check("auto is included in command completion", StgCombatMode.commandNames().contains("auto"));
@@ -228,11 +235,14 @@ public final class SpellCombatEntryTest {
 				bombItem.casts = 0;
 				boolean autoBomb = mode == StgCombatMode.NOVICE_AUTO_BOMB || mode == StgCombatMode.AUTO && !pvp;
 				int soundsBefore = attacker.sounds;
+				int burstsBefore = packets.trackingBursts;
 				check("hit obeys mode: " + mode + ", pvp=" + pvp,
 						defender.graze.performDanmakuHit(pvp ? attacker : null, 1)
 								== (autoBomb ? GrazeCapability.HitType.BOMB : GrazeCapability.HitType.LIFE));
 				check("resources and cast follow mode: " + mode + ", pvp=" + pvp,
 						bombItem.casts == (autoBomb ? 1 : 0) && defender.graze.getLife() == (autoBomb ? 10 : 5));
+				check("only actual Life loss explodes: " + mode + ", pvp=" + pvp,
+						packets.trackingBursts == burstsBefore + (autoBomb ? 0 : 1));
 				check("only actual PvP Life loss confirms: " + mode + ", pvp=" + pvp,
 						attacker.sounds == soundsBefore + (pvp && !autoBomb ? 1 : 0));
 			}
@@ -341,6 +351,65 @@ public final class SpellCombatEntryTest {
 		check("combat exit clears selected targets", !GrazeHelper.isUntargetedPlayerSpellTarget(a, passive));
 	}
 
+	private static void testPvpRosterAndLayout() throws Exception {
+		TestPlayer viewer = player();
+		viewer.inventory.items.set(0, card(SpellCardType.NON_SPELL, true));
+		set(viewer.graze, "resourcesPrimed", true);
+		check("non-spell-only Shift+F works without an invitation", GrazeHelper.tryToggleManualCombat(viewer)
+				&& viewer.graze.isForcedDanmakuCombat() && !GrazeHelper.hasSpellCard(viewer));
+		check("non-spell-only Shift+F can exit again", GrazeHelper.tryToggleManualCombat(viewer)
+				&& !viewer.graze.isInDanmakuCombat());
+
+		TestPlayer enemy = player(), third = player(), ally = player(), enemyAlly = player(), unrelated = player();
+		var blue = new net.minecraft.world.scores.PlayerTeam(new net.minecraft.world.scores.Scoreboard(), "blue");
+		var red = new net.minecraft.world.scores.PlayerTeam(new net.minecraft.world.scores.Scoreboard(), "red");
+		var green = new net.minecraft.world.scores.PlayerTeam(new net.minecraft.world.scores.Scoreboard(), "green");
+		viewer.team = ally.team = unrelated.team = blue;
+		enemy.team = enemyAlly.team = red;
+		third.team = green;
+		var all = List.of(viewer, enemy, third, ally, enemyAlly, unrelated);
+		var level = (TestSessionLevel) viewer.testLevel;
+		level.entities = new java.util.HashMap<>();
+		for (var participant : all) {
+			participant.testLevel = level;
+			level.entities.put(participant.getUUID(), participant);
+			set(participant.graze, "statusInitialized", true);
+			set(participant.graze, "forcedDanmakuCombat", true);
+		}
+		GrazeHelper.enterPvpSpellDuel(viewer, enemy);
+		GrazeHelper.enterPvpSpellDuel(enemy, third);
+		GrazeHelper.enterPvpSpellDuel(enemy, ally);
+		GrazeHelper.enterPvpSpellDuel(viewer, enemyAlly);
+		check("three teams may fight concurrently", PvpDuelService.canFight(viewer, third)
+				&& PvpDuelService.canFight(enemy, third) && !PvpDuelService.canFight(viewer, ally));
+		TestPackets packets = (TestPackets) YoukaisHomecoming.HANDLER;
+		packets.statuses = new java.util.ArrayList<>();
+		var sync = GrazeCapability.class.getDeclaredMethod("syncPvpOpponentStatus", ServerLevel.class);
+		sync.setAccessible(true);
+		sync.invoke(viewer.graze, level);
+		check("HUD includes five related players but not an unrelated combat-ready teammate", packets.statuses.size() == 5
+				&& packets.statuses.stream().noneMatch(p -> p.entityId == unrelated.getId()));
+		check("HUD classifies self and same-team participant on the right", packets.statuses.stream().filter(p -> p.allied).count() == 2
+				&& packets.statuses.stream().anyMatch(p -> p.entityId == viewer.getId() && p.allied)
+				&& packets.statuses.stream().anyMatch(p -> p.entityId == ally.getId() && p.allied));
+		check("HUD retains both enemy team identities", packets.statuses.stream().filter(p -> !p.allied)
+				.map(p -> p.teamId).distinct().count() == 2);
+		ally.graze.clearCombatState(false);
+		packets.statuses.clear();
+		sync.invoke(viewer.graze, level);
+		check("leaving participant is explicitly removed", packets.statuses.stream()
+				.anyMatch(p -> p.entityId == ally.getId() && !p.active));
+		for (int width : new int[]{320, 640, 960}) {
+			var solo = PvpDanmakuStatusOverlay.panelLayout(width, 240, 1);
+			var many = PvpDanmakuStatusOverlay.panelLayout(width, 240, 24);
+			check("symmetric columns preserve a central view at width " + width,
+					2 * (many.margin() + many.width()) <= width - 64);
+			check("crowded HUD is compact and stays above the hotbar at width " + width,
+					many.compact() && many.bottom(24) < 200 && !solo.compact());
+		}
+		packets.statuses = null;
+	}
+
 	private static final class TestPassive extends net.minecraft.world.entity.animal.Cow {
 		ServerLevel testLevel;
 		boolean alive;
@@ -354,7 +423,21 @@ public final class SpellCombatEntryTest {
 
 	private static final class TestPackets extends PacketHandlerWithConfig {
 		private TestPackets() { super(null, 0); }
-		@Override public void toClientPlayer(SimplePacketBase packet, ServerPlayer player) {}
+		int trackingBursts, privateBursts, lastVictim;
+		List<PvpDanmakuStatusToClient> statuses;
+		@Override public void toClientPlayer(SimplePacketBase packet, ServerPlayer player) {
+			if (packet instanceof GrazeHelper.GrazeToClient hit && hit.type == 2) {
+				privateBursts++;
+				lastVictim = hit.entityId;
+			}
+			if (statuses != null && packet instanceof PvpDanmakuStatusToClient status) statuses.add(status);
+		}
+		@Override public void toTrackingPlayers(SimplePacketBase packet, Entity entity) {
+			if (packet instanceof GrazeHelper.GrazeToClient hit && hit.type == 2) {
+				trackingBursts++;
+				lastVictim = hit.entityId;
+			}
+		}
 	}
 
 	private static final class TestSoundEntry extends RegistryEntry<SoundEvent> {
@@ -397,6 +480,7 @@ public final class SpellCombatEntryTest {
 			for (boolean combat : new boolean[]{true, false}) {
 				TestPlayer player = player();
 				player.setUUID(UUID.randomUUID());
+		player.setId(nextEntityId++);
 				player.abilities.invulnerable = creative;
 				player.abilities.instabuild = creative;
 				player.onAddedToWorld();
@@ -474,7 +558,8 @@ public final class SpellCombatEntryTest {
 		check("ordinary items cannot qualify", !GrazeHelper.hasSpellCard(player));
 		player.inventory.items.set(0, nonSpell);
 		check("non-spell fixture really is cast-ready", item.isCastReady(nonSpell));
-		check("cast-ready non-spell alone cannot qualify", !GrazeHelper.hasSpellCard(player));
+		check("non-spell is not selected as a Bomb spell card", !GrazeHelper.hasSpellCard(player));
+		check("cast-ready non-spell qualifies for combat", GrazeHelper.hasCombatCard(player));
 		check("non-spell still works as an ordinary attack", GrazeHelper.findNonSpell(player) == nonSpell);
 		player.inventory.items.set(9, normal);
 		check("non-spell plus normal card qualifies", GrazeHelper.hasSpellCard(player));
@@ -719,6 +804,7 @@ public final class SpellCombatEntryTest {
 		player.conditional.player = player;
 		player.experienceLevel = 1000;
 		player.setUUID(UUID.randomUUID());
+		player.setId(nextEntityId++);
 		player.cooldowns = new ItemCooldowns();
 		player.testPosition = Vec3.ZERO;
 		return player;
@@ -736,6 +822,7 @@ public final class SpellCombatEntryTest {
 		int sounds;
 		float lastPitch;
 		Vec3 testPosition;
+		net.minecraft.world.scores.PlayerTeam team;
 		private TestPlayer() { super(null, null, null); }
 		@Override public Inventory getInventory() { return inventory; }
 		@Override public Abilities getAbilities() { return abilities; }
@@ -756,7 +843,13 @@ public final class SpellCombatEntryTest {
 		@Override public Vec3 position() { return testPosition; }
 		@Override public net.minecraft.core.BlockPos blockPosition() { return net.minecraft.core.BlockPos.containing(testPosition); }
 		@Override public double distanceToSqr(Entity entity) { return position().distanceToSqr(entity.position()); }
-		@Override public boolean isAlliedTo(Entity entity) { return false; }
+		@Override public boolean isAlliedTo(Entity entity) {
+			return entity == this || entity instanceof TestPlayer other && team != null && team.isAlliedTo(other.team);
+		}
+		@Override public net.minecraft.world.scores.PlayerTeam getTeam() { return team; }
+		@Override public com.mojang.authlib.GameProfile getGameProfile() {
+			return new com.mojang.authlib.GameProfile(getUUID(), "test-" + getId());
+		}
 		@Override public boolean canHarmPlayer(net.minecraft.world.entity.player.Player other) { return true; }
 		@Override public void playNotifySound(SoundEvent sound, SoundSource category, float volume, float pitch) {
 			sounds++;

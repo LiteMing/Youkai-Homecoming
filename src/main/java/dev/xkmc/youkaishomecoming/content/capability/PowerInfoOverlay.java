@@ -28,6 +28,9 @@ public class PowerInfoOverlay implements IGuiOverlay {
 		if (pl == null) return;
 		var graze = GrazeCapability.HOLDER.get(pl);
 		List<GrazeCapability.InfoLine> info = graze.getInfoLines();
+		if (PvpDanmakuStatusOverlay.showsLocalResources()) {
+			info = info.stream().filter(e -> !(e.icon().loc().equals(RESOURCE_ICON.loc()) && e.x() == 0)).toList();
+		}
 		if (info.isEmpty()) return;
 		var font = gui.getFont();
 		int lh = font.lineHeight + 2;
@@ -45,6 +48,7 @@ public class PowerInfoOverlay implements IGuiOverlay {
 
 		int x = xo + (xa + 1) * (w - tw) / 2;
 		int y = yo + (ya + 1) * (h - th) / 2;
+		y = PvpDanmakuStatusOverlay.resourceHudY(w, h, x, y, tw, th);
 
 		for (var e : info) {
 			renderIcon(g, e.icon(), x, y, e.x(), e.y());

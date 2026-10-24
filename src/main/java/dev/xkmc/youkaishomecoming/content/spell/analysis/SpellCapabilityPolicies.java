@@ -53,12 +53,13 @@ public final class SpellCapabilityPolicies {
 		put(SpellCapability.LONG_LIFETIME, SpellCapabilityPolicy.EXPERIMENTAL);
 		put(SpellCapability.TARGET_COORDINATE, SpellCapabilityPolicy.EXPERIMENTAL);
 		put(SpellCapability.TRACKING_MOVER, SpellCapabilityPolicy.EXPERIMENTAL);
-		put(SpellCapability.SET_ENTITY_FLAG, SpellCapabilityPolicy.OP_ONLY);
+		put(SpellCapability.SET_ENTITY_NBT, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.SET_INVULNERABLE, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.FREEZE_ON_TICK, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.FORCE_PHASE, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.FORCE_SPELL, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.FIRE_SPELL, SpellCapabilityPolicy.OP_ONLY);
+		put(SpellCapability.PERFORMANCE_EXEMPT, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.LEGACY_TICKER, SpellCapabilityPolicy.DENY);
 		put(SpellCapability.RUN_COMMAND, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.SET_SPELL_CIRCLE, SpellCapabilityPolicy.ALLOW);

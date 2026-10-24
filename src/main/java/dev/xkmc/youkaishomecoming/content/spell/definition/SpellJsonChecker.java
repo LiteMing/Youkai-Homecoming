@@ -263,7 +263,7 @@ public final class SpellJsonChecker {
 			case "damage" -> isNumber(value, 4);
 			case "health" -> isNumber(value, 40);
 			case "lifetime" -> isNumber(value, 100);
-			case "targetable" -> isBoolean(value, true);
+			case "targetable", "show_circle" -> isBoolean(value, true);
 			default -> false;
 		};
 		if ("bounce_source".equals(type) || "bounce".equals(type)) return switch (key) {

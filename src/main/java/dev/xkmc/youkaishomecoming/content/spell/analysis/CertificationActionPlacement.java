@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.analysis;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
@@ -53,6 +54,10 @@ public final class CertificationActionPlacement {
 		if (action instanceof SpellActions.ConditionalAction conditional) {
 			validateList(conditional.ifTrue(), initializationContext, path + "/if_true");
 			validateList(conditional.ifFalse(), initializationContext, path + "/if_false");
+			return;
+		}
+		if (action instanceof PerformanceExemptAction exempt) {
+			validateList(exempt.body(), initializationContext, path + "/body");
 			return;
 		}
 		if (action instanceof SpellActions.RepeatAction repeat) {

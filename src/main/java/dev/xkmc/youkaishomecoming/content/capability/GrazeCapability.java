@@ -130,6 +130,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	private int lastGraze = 0;
 	private int pvpStatusSyncCooldown = 0;
 	private boolean pvpStatusVisible = false;
+	private final Set<Integer> pvpStatusEntities = new HashSet<>();
 	private int spellHudSyncCooldown = 0;
 
 	public record SpellProgressStatus(int health, int maxHealth, int elapsedTicks, int durationTicks,
@@ -251,10 +252,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		if (player.level() instanceof ServerLevel && GrazeHelper.isManualCombatMode()
 				&& forcedDanmakuCombat && !combatAdminBypass
 				&& sessions.isEmpty() && playerOpponents.isEmpty()
-				&& !SpellContainer.hasActiveSpellCard(player) && !GrazeHelper.hasSpellCard(player)) {
+				&& !SpellContainer.hasActiveSpellCard(player) && !GrazeHelper.hasCombatCard(player)) {
 			// Do not strand a manual-mode player after their last card ends. Active
 			// boss/PvP opponents keep combat alive so a cardless hit still costs life;
-			// an enabled non-spell alone does not qualify as an active spell card.
+			// a usable non-spell qualifies under the same entry rule as a spell card.
 			clearCombatState(true);
 		}
 		if (player.level() instanceof ServerLevel) {
@@ -453,6 +454,11 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	private void notifyLifeLost(@Nullable LivingEntity source) {
+		if (player instanceof ServerPlayer victim) {
+			var packet = GrazeHelper.GrazeToClient.lifeLost(victim);
+			// This library helper uses TRACKING_ENTITY_AND_SELF.
+			YoukaisHomecoming.HANDLER.toTrackingPlayers(packet, victim);
+		}
 		if (source instanceof ServerPlayer attacker && attacker != player && !attacker.isAlliedTo(player)) {
 			// A private, higher-pitched MISS confirms a real Life loss to its attacker.
 			attacker.playNotifySound(YHSounds.MISS.get(), SoundSource.PLAYERS, 0.7f, 1.4f);
@@ -612,8 +618,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		dirty = true;
 		if (player instanceof ServerPlayer sp) {
 			sp.displayClientMessage(YHLangData.SPELL_BROKEN_UNAVAILABLE.get(), true);
-			// Match an ordinary LIFE loss: play the miss sound and defeat burst.
-			// The last LIFE continues into the authoritative beaten flow below.
+			// The private MISS sound is separate from the actual LIFE-loss burst below.
 			YoukaisHomecoming.HANDLER.toClientPlayer(new GrazeHelper.GrazeToClient().set(1), sp);
 		}
 		if (life < SHARD) {
@@ -1040,22 +1045,46 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		}
 		if (!dirty && pvpStatusVisible && --pvpStatusSyncCooldown > 0) return;
 		pvpStatusSyncCooldown = 5;
-		pvpStatusVisible = true;
-		for (UUID id : playerOpponents) {
-			if (!(sl.getEntity(id) instanceof ServerPlayer target)) continue;
-			var cap = HOLDER.get(target);
-			int maxResource = GrazeHelper.getMaxResource(target) * SHARD;
-			var spell = SpellContainer.activeSpellStatus(target);
-			YoukaisHomecoming.HANDLER.toClientPlayer(PvpDanmakuStatusToClient.status(
-					target.getId(),
-					target.getGameProfile().getName(),
-					cap.getLife(),
-					cap.getBomb(),
-					maxResource,
-					maxResource,
-					spell
-			), sp);
+		var roster = pvpRoster(sl, sp);
+		if (roster.size() < 2) {
+			resetPvpOpponentStatus();
+			return;
 		}
+		pvpStatusVisible = true;
+		Set<Integer> current = new HashSet<>();
+		for (ServerPlayer subject : roster) {
+			boolean allied = subject == player || player.isAlliedTo(subject);
+			if (!allied && !PvpDuelService.canFight(player, subject)) continue;
+			current.add(subject.getId());
+			YoukaisHomecoming.HANDLER.toClientPlayer(
+					PvpDanmakuStatusToClient.status(subject, allied), sp);
+		}
+		for (int id : pvpStatusEntities) {
+			if (!current.contains(id)) {
+				YoukaisHomecoming.HANDLER.toClientPlayer(PvpDanmakuStatusToClient.remove(id), sp);
+			}
+		}
+		pvpStatusEntities.clear();
+		pvpStatusEntities.addAll(current);
+	}
+
+	/** Only follow confirmed, live PvP links; unrelated nearby/PvE players never join the HUD. */
+	private static List<ServerPlayer> pvpRoster(ServerLevel level, ServerPlayer viewer) {
+		List<ServerPlayer> roster = new ArrayList<>();
+		Set<UUID> visited = new HashSet<>();
+		roster.add(viewer);
+		visited.add(viewer.getUUID());
+		for (int i = 0; i < roster.size(); i++) {
+			ServerPlayer participant = roster.get(i);
+			for (UUID id : HOLDER.get(participant).playerOpponents) {
+				if (visited.contains(id)) continue;
+				if (level.getEntity(id) instanceof ServerPlayer next && PvpDuelService.canFight(participant, next)) {
+					visited.add(id);
+					roster.add(next);
+				}
+			}
+		}
+		return roster;
 	}
 
 	private int eraseSessionDanmaku(CombatSession session, Vec3 center, double radius, Set<UUID> erasedYoukai) {
@@ -1167,6 +1196,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		if (pvpStatusVisible && player instanceof ServerPlayer sp) {
 			YoukaisHomecoming.HANDLER.toClientPlayer(PvpDanmakuStatusToClient.clearAll(), sp);
 		}
+		pvpStatusEntities.clear();
 		pvpStatusVisible = false;
 	}
 

@@ -33,7 +33,7 @@ public enum ViewAngle {
 	}
 
 	/**
-	 * Billboard orientation quaternion matching Camera.rotation() convention.
+	 * Camera-facing orientation: the inverse of applyRotation's Rx(pitch) * Ry(yaw).
 	 */
 	public Quaternionf getOrientation() {
 		return computeOrientation(xRotDeg, yRotDeg);
@@ -42,7 +42,7 @@ public enum ViewAngle {
 	public static Quaternionf computeOrientation(float xRot, float yRot) {
 		return new Quaternionf().rotationYXZ(
 				-yRot * Mth.DEG_TO_RAD,
-				xRot * Mth.DEG_TO_RAD,
+				-xRot * Mth.DEG_TO_RAD,
 				0);
 	}
 

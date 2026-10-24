@@ -507,8 +507,10 @@ public class SpellContainer extends ConditionalToken {
 
 	private Component spellBossBarName(ServerPlayer sp, DanmakuProxyEntity proxy) {
 		Component name = Component.empty().append(sp.getDisplayName());
-		if (spellBarName != null) {
-			name = Component.empty().append(name).append(Component.literal(" - ")).append(spellBarName);
+		var runtime = proxy.getSpellRuntime();
+		Component currentSpellName = runtime == null ? spellBarName : runtime.getDefinition().display.displayName();
+		if (currentSpellName != null) {
+			name = Component.empty().append(name).append(Component.literal(" - ")).append(currentSpellName);
 		}
 		int duration = proxy.spellDurationTicks();
 		if (duration <= 0) return name;

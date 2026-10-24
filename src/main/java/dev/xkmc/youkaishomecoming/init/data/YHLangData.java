@@ -136,7 +136,7 @@ public enum YHLangData {
 	STG_NO_SLEEP("message.stg_no_sleep", "Cannot sleep during a spell card duel", 0, ChatFormatting.RED),
 	STG_ENTER("message.stg_enter", "Danmaku combat enabled", 0, ChatFormatting.GREEN),
 	STG_EXIT("message.stg_exit", "Danmaku combat disabled", 0, ChatFormatting.YELLOW),
-	STG_NEED_SPELL("message.stg_need_spell", "You need a complete, unbroken spell card to enter danmaku combat", 0, ChatFormatting.RED),
+	STG_NEED_SPELL("message.stg_need_spell", "You need a usable spell card or non-spell card to enter danmaku combat", 0, ChatFormatting.RED),
 	PVP_DUEL_UNAVAILABLE("message.pvp_duel.unavailable", "Cannot invite this player: both players need a usable spell or non-spell card and must be able to fight", 0, ChatFormatting.RED),
 	PVP_DUEL_BUSY("message.pvp_duel.busy", "A duel invitation is already pending. Confirm it or wait for it to expire", 0, ChatFormatting.YELLOW),
 	PVP_DUEL_SENT("message.pvp_duel.sent", "Duel invitation sent to %s; waiting for confirmation", 1, ChatFormatting.AQUA),

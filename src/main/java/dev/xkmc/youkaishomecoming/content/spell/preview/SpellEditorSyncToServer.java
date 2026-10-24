@@ -1,5 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.spell.preview;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityNbtAction;
 import com.google.gson.Gson;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
@@ -480,7 +482,8 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 
 	private boolean containsPrivilegedAction(List<SpellAction> actions) {
 		for (SpellAction action : actions) {
-			if (action instanceof RunCommandAction) {
+			if (action instanceof RunCommandAction || action instanceof SetEntityNbtAction
+					|| action instanceof PerformanceExemptAction) {
 				return true;
 			}
 			if (action instanceof SpellActions.ConditionalAction cond &&

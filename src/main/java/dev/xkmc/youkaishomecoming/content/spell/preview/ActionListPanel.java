@@ -508,6 +508,8 @@ public class ActionListPanel {
 			collectActionBranch(output, path, "body", repeat.body());
 		} else if (inner instanceof SpellActions.SequenceAction sequence) {
 			collectActionBranch(output, path, "actions", sequence.actions());
+		} else if (inner instanceof PerformanceExemptAction delay) {
+			collectActionBranch(output, path, "body", delay.body());
 		} else if (inner instanceof DelayAction delay) {
 			collectActionBranch(output, path, "body", delay.body());
 		} else if (inner instanceof HoldSourceAction hold) {
@@ -754,6 +756,7 @@ public class ActionListPanel {
 		if (inner instanceof SpellActions.RepeatAction) return true;
 		if (inner instanceof SpellActions.SequenceAction) return true;
 		if (inner instanceof DelayAction) return true;
+		if (inner instanceof PerformanceExemptAction) return true;
 		if (inner instanceof dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction) return true;
 		if (inner instanceof BurstAction) return true;
 		if (inner instanceof FireDanmakuAction fda)
@@ -851,6 +854,10 @@ public class ActionListPanel {
 					indent + 1, cy, section, effectiveDisabled, true, showAdd);
 		}
 
+		if (inner instanceof PerformanceExemptAction delay) {
+			cy = buildBranch(delay.body(), "body", "body", actionPath,
+					indent + 1, cy, section, effectiveDisabled, true, showAdd);
+		}
 		if (inner instanceof DelayAction delay) {
 			cy = buildBranch(delay.body(), "body", "body", actionPath,
 					indent + 1, cy, section, effectiveDisabled, true, showAdd);
@@ -1943,6 +1950,12 @@ public class ActionListPanel {
 			list.set(entry.index, new SpellActions.RepeatAction(repeat.count(), repeat.indexVariable(), body));
 			return true;
 		}
+		if (parent instanceof PerformanceExemptAction delay && "body".equals(entry.branch)) {
+			List<SpellAction> body = new ArrayList<>(delay.body());
+			if (!doReplace(body, path, depth + 1, newAction)) return false;
+			list.set(entry.index, new PerformanceExemptAction(body));
+			return true;
+		}
 		if (parent instanceof DelayAction delay && "body".equals(entry.branch)) {
 			List<SpellAction> body = new ArrayList<>(delay.body());
 			if (!doReplace(body, path, depth + 1, newAction)) return false;
@@ -2109,6 +2122,14 @@ public class ActionListPanel {
 				selectedPath = parentPath.child(targetBranch, pos);
 				return true;
 			}
+			if (current instanceof PerformanceExemptAction delay && "body".equals(targetBranch)) {
+				List<SpellAction> body = new ArrayList<>(delay.body());
+				int pos = insertIndex < 0 ? body.size() : Math.min(insertIndex, body.size());
+				body.add(pos, newAction);
+				list.set(entry.index, new PerformanceExemptAction(body));
+				selectedPath = parentPath.child(targetBranch, pos);
+				return true;
+			}
 			if (current instanceof DelayAction delay && "body".equals(targetBranch)) {
 				List<SpellAction> body = new ArrayList<>(delay.body());
 				int pos = insertIndex < 0 ? body.size() : Math.min(insertIndex, body.size());
@@ -2232,6 +2253,12 @@ public class ActionListPanel {
 			List<SpellAction> body = new ArrayList<>(repeat.body());
 			if (!doInsert(body, path, depth + 1, targetBranch, newAction, parentPath, insertIndex)) return false;
 			list.set(entry.index, new SpellActions.RepeatAction(repeat.count(), repeat.indexVariable(), body));
+			return true;
+		}
+		if (current instanceof PerformanceExemptAction delay && "body".equals(entry.branch)) {
+			List<SpellAction> body = new ArrayList<>(delay.body());
+			if (!doInsert(body, path, depth + 1, targetBranch, newAction, parentPath, insertIndex)) return false;
+			list.set(entry.index, new PerformanceExemptAction(body));
 			return true;
 		}
 		if (current instanceof DelayAction delay && "body".equals(entry.branch)) {
@@ -2370,6 +2397,12 @@ public class ActionListPanel {
 			List<SpellAction> body = new ArrayList<>(repeat.body());
 			if (!doDelete(body, path, depth + 1)) return false;
 			list.set(entry.index, new SpellActions.RepeatAction(repeat.count(), repeat.indexVariable(), body));
+			return true;
+		}
+		if (parent instanceof PerformanceExemptAction delay && "body".equals(entry.branch)) {
+			List<SpellAction> body = new ArrayList<>(delay.body());
+			if (!doDelete(body, path, depth + 1)) return false;
+			list.set(entry.index, new PerformanceExemptAction(body));
 			return true;
 		}
 		if (parent instanceof DelayAction delay && "body".equals(entry.branch)) {
@@ -2727,6 +2760,9 @@ public class ActionListPanel {
 		if (action instanceof SpellActions.RepeatAction repeat && "body".equals(entry.branch)) {
 			return getActionRecursive(repeat.body(), path, depth + 1);
 		}
+		if (action instanceof PerformanceExemptAction delay && "body".equals(entry.branch)) {
+			return getActionRecursive(delay.body(), path, depth + 1);
+		}
 		if (action instanceof DelayAction delay && "body".equals(entry.branch)) {
 			return getActionRecursive(delay.body(), path, depth + 1);
 		}
@@ -2835,6 +2871,11 @@ public class ActionListPanel {
 			collapsedBranchPaths.add(branchCollapseKey(AddTarget.branch(path.section(), path, "body")));
 			for (int j = 0; j < r.body().size(); j++)
 				collapseAllRecursive(r.body().get(j), path.child("body", j));
+		}
+		if (inner instanceof PerformanceExemptAction d) {
+			collapsedBranchPaths.add(branchCollapseKey(AddTarget.branch(path.section(), path, "body")));
+			for (int j = 0; j < d.body().size(); j++)
+				collapseAllRecursive(d.body().get(j), path.child("body", j));
 		}
 		if (inner instanceof DelayAction d) {
 			collapsedBranchPaths.add(branchCollapseKey(AddTarget.branch(path.section(), path, "body")));
@@ -3019,6 +3060,13 @@ public class ActionListPanel {
 			List<SpellAction> body = new ArrayList<>(repeat.body());
 			if (!doToggleDisabled(body, path, depth + 1)) return false;
 			var rebuilt = new SpellActions.RepeatAction(repeat.count(), repeat.indexVariable(), body);
+			list.set(entry.index, current instanceof SpellActions.DisabledAction ? new SpellActions.DisabledAction(rebuilt) : rebuilt);
+			return true;
+		}
+		if (parent instanceof PerformanceExemptAction delay && "body".equals(entry.branch)) {
+			List<SpellAction> body = new ArrayList<>(delay.body());
+			if (!doToggleDisabled(body, path, depth + 1)) return false;
+			var rebuilt = new PerformanceExemptAction(body);
 			list.set(entry.index, current instanceof SpellActions.DisabledAction ? new SpellActions.DisabledAction(rebuilt) : rebuilt);
 			return true;
 		}

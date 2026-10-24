@@ -645,7 +645,8 @@ Text, title, and command strings support `{spell_id}`, `{caster_name}`, and
 - `teleport`: `destination`, optional `play_sound`.
 - `teleport_random`: optional `max_distance`, `min_distance_factor`, `distance_variance`, `attempts`, `upward_bias`, `play_sound`.
 - `confine_target`: `max_distance`, optional `push_speed`.
-- `set_entity_flag`: `flag`, optional `enable`.
+- `set_entity_nbt` (privileged): optional `target` (`caster`, `hit_entity`, `target`; default `caster`) and required `nbt` (an SNBT compound string, e.g. `"{NoGravity:1b}"`). Uses vanilla entity data-merge semantics: compound fields merge recursively, other fields replace, UUID is retained, players cannot be modified, and a missing hit entity/target does nothing.
+- `performance_exempt` (privileged; Ignore Danmaku Performance Checks): `body` action list. Emissions inside this scope, including deferred bodies, shooters and projectile callbacks, consume no spawn-per-tick, total-spawn, peak-alive, projectile-tick or hook-execution budget. Scope ends at the body boundary; structure and permission checks still apply.
 - `set_invulnerable`: required `duration` NumberProvider; timed boss damage immunity, with no movement freeze.
 - `freeze_on_tick`: required `duration` NumberProvider; pauses ordinary phase `on_tick`
   execution and its clock only. It does not disable Boss AI, navigation, `caster_moves`, or

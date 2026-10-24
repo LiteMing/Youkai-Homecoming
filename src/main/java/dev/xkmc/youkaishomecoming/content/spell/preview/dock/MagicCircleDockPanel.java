@@ -1,5 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.spell.preview.dock;
 
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogPicker;
+import dev.xkmc.youkaishomecoming.content.spell.preview.EditorCatalogTree;
+
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -46,8 +49,6 @@ public class MagicCircleDockPanel implements DockPanel {
 	private static final int STATUS_HEIGHT = 13;
 	private static final int BUTTON_HEIGHT = 16;
 	private static final int SCROLLBAR_WIDTH = 6;
-	private static final int DROPDOWN_ITEM_H = 18;
-	private static final int DROPDOWN_MAX_VISIBLE = 10;
 	private static final int LABEL_WIDTH = 76;
 	private static final int SECTION_HEIGHT = 14;
 
@@ -98,18 +99,15 @@ public class MagicCircleDockPanel implements DockPanel {
 	private boolean changed;
 
 	private Button circleDropdownButton;
+	private EditorCatalogPicker popup;
+	private Button popupAnchor;
 	private Button circleDeleteButton;
-	private DropdownOverlay circleDropdown;
-	private ConfirmOverlay deleteConfirm;
-	private int deleteConfirmHoverIndex = -1;
 	/** 本次编辑会话首次载入各魔法阵时的快照，供 Reset 还原。 */
 	private final Map<ResourceLocation, JsonElement> openSnapshots = new LinkedHashMap<>();
 	/** ID 输入框里尚未提交的文本；null 表示没有待提交改名。 */
 	@Nullable
 	private String pendingId;
 	private boolean idBoxWasFocused;
-	private int circleDropdownHoverIndex = -1;
-	private int circleDropdownScrollOffset;
 	private EditBox idBox;
 	private EditBox previewSizeBox;
 	private EditBox strokeColorBox;
@@ -154,12 +152,6 @@ public class MagicCircleDockPanel implements DockPanel {
 	private EditBox resourceAngleAmplitudeBox;
 	private EditBox resourceAnglePeriodBox;
 	private EditBox resourceArcBox;
-
-	private record DropdownOverlay(List<ResourceLocation> values, String[] options, int selectedIndex) {
-	}
-
-	private record ConfirmOverlay(String[] options) {
-	}
 
 	// --- Top bar entry points (magic circle mode) ---
 	// Save/Reset live on the top bar, mirroring the spell card editor.
@@ -320,88 +312,15 @@ public class MagicCircleDockPanel implements DockPanel {
 			setStatus("Built-in magic circles cannot be deleted", 0xFFFFCC88);
 			return;
 		}
-		closeCircleDropdown();
-		deleteConfirm = new ConfirmOverlay(new String[]{
-				"Cancel",
-				"Delete " + fitToWidth(selectedId.toString(), 150)
+		closeSelectionPopup();
+		popupAnchor = circleDeleteButton;
+		popup = EditorCatalogPicker.choices(List.of(
+				new EditorCatalogTree.Entry("cancel", SpellEditorLocalization.t("Cancel"), ""),
+				new EditorCatalogTree.Entry("delete", SpellEditorLocalization.t("Delete " + selectedId), "")), "cancel", id -> {
+			closeSelectionPopup();
+			if (id.equals("delete")) deleteCircle();
 		});
-		deleteConfirmHoverIndex = -1;
-	}
-
-	private void closeDeleteConfirm() {
-		deleteConfirm = null;
-		deleteConfirmHoverIndex = -1;
-	}
-
-	private int[] computeDeleteConfirmBounds() {
-		if (deleteConfirm == null || circleDeleteButton == null) {
-			return new int[]{0, 0, 0, 0};
-		}
-		String[] options = deleteConfirm.options();
-		Font font = Minecraft.getInstance().font;
-		int dw = 120;
-		for (String option : options) {
-			dw = Math.max(dw, font.width(SpellEditorLocalization.t(option)) + 18);
-		}
-		dw = Math.min(dw, Math.max(120, w - PADDING * 2));
-		int dh = options.length * DROPDOWN_ITEM_H;
-		int dx = Math.max(x, circleDeleteButton.getX() + circleDeleteButton.getWidth() - dw);
-		int dy = circleDeleteButton.getY() + circleDeleteButton.getHeight();
-		return new int[]{dx, dy, dw, dh};
-	}
-
-	private void renderDeleteConfirm(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (deleteConfirm == null) {
-			return;
-		}
-		Font font = Minecraft.getInstance().font;
-		String[] options = deleteConfirm.options();
-		int[] bounds = computeDeleteConfirmBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 200);
-		graphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		graphics.fill(dx, dy, dx + dw, dy + dh, 0xFF301818);
-		graphics.fill(dx, dy, dx + dw, dy + 1, 0xFFAA6666);
-		graphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFFAA6666);
-		graphics.fill(dx, dy, dx + 1, dy + dh, 0xFFAA6666);
-		graphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFFAA6666);
-
-		deleteConfirmHoverIndex = -1;
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= dy && mouseY < dy + dh) {
-			int rawIdx = (mouseY - dy) / DROPDOWN_ITEM_H;
-			if (rawIdx >= 0 && rawIdx < options.length) {
-				deleteConfirmHoverIndex = rawIdx;
-			}
-		}
-		for (int i = 0; i < options.length; i++) {
-			int itemY = dy + i * DROPDOWN_ITEM_H;
-			boolean hovered = i == deleteConfirmHoverIndex;
-			if (hovered) {
-				graphics.fill(dx + 1, itemY, dx + dw - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-			int color = i == 0 ? 0xFFDDDDDD : (hovered ? 0xFFFF8888 : 0xFFFF6666);
-			graphics.drawString(font, SpellEditorLocalization.t(options[i]), dx + 6, itemY + 4, color, false);
-		}
-		graphics.pose().popPose();
-	}
-
-	private boolean handleDeleteConfirmClick(double mouseX, double mouseY) {
-		if (deleteConfirm == null) {
-			return false;
-		}
-		int[] bounds = computeDeleteConfirmBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		if (mouseX >= dx && mouseX < dx + dw && mouseY >= dy && mouseY < dy + dh) {
-			int idx = (int) ((mouseY - dy) / DROPDOWN_ITEM_H);
-			closeDeleteConfirm();
-			if (idx == 1) {
-				deleteCircle();
-			}
-			return true;
-		}
-		return false;
+		anchorSelectionPopup();
 	}
 
 	public MagicCircleDockPanel(OrthographicViewport viewport) {
@@ -498,16 +417,7 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-			if (deleteConfirm != null) {
-				closeDeleteConfirm();
-				return true;
-			}
-			if (circleDropdown != null) {
-				closeCircleDropdown();
-				return true;
-			}
-		}
+		if (selectionPopup() != null) return popup.keyPressed(keyCode, scanCode, modifiers);
 		boolean enter = keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER
 				|| keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 		if (enter && idBox != null && idBox.isFocused()) {
@@ -521,19 +431,7 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (deleteConfirm != null) {
-			if (!handleDeleteConfirmClick(mouseX, mouseY)) {
-				closeDeleteConfirm();
-			}
-			return true;
-		}
-		if (circleDropdown != null) {
-			if (handleCircleDropdownClick(mouseX, mouseY)) {
-				return true;
-			}
-			closeCircleDropdown();
-			return true;
-		}
+		if (selectionPopup() != null) return popup.mouseClicked(mouseX, mouseY, button);
 		if (button == 0 && isOverScrollbar(mouseX, mouseY)) {
 			scrollbarDragging = true;
 			updateScrollFromMouse(mouseY);
@@ -566,6 +464,7 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+		if (selectionPopup() != null) return popup.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
 		if (scrollbarDragging && button == 0) {
 			updateScrollFromMouse(mouseY);
 			return true;
@@ -575,6 +474,7 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		if (selectionPopup() != null) return popup.mouseReleased(mouseX, mouseY, button);
 		if (scrollbarDragging && button == 0) {
 			scrollbarDragging = false;
 			return true;
@@ -584,18 +484,7 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-		if (circleDropdown != null) {
-			String[] options = circleDropdown.options();
-			if (options == null || options.length == 0) {
-				return true;
-			}
-			int[] bounds = computeCircleDropdownBounds();
-			int visibleItems = Math.max(1, bounds[4]);
-			int maxScroll = Math.max(0, options.length - visibleItems);
-			circleDropdownScrollOffset = Math.max(0, Math.min(maxScroll,
-					circleDropdownScrollOffset - (int) (delta * 3)));
-			return true;
-		}
+		if (selectionPopup() != null) return popup.mouseScrolled(delta);
 		if (!isMouseOver(mouseX, mouseY) || maxScroll() <= 0) {
 			return false;
 		}
@@ -607,8 +496,9 @@ public class MagicCircleDockPanel implements DockPanel {
 
 	@Override
 	public void renderOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
-		renderCircleDropdown(graphics, mouseX, mouseY);
-		renderDeleteConfirm(graphics, mouseX, mouseY);
+		if (selectionPopup() == null) return;
+		anchorSelectionPopup();
+		popup.render(graphics, mouseX, mouseY);
 	}
 
 	@Override
@@ -638,7 +528,7 @@ public class MagicCircleDockPanel implements DockPanel {
 			}
 			setPreviewActive(true);
 		} else {
-			closeCircleDropdown();
+			closeSelectionPopup();
 			scrollbarDragging = false;
 			if (wasActive) {
 				setPreviewActive(false);
@@ -677,7 +567,7 @@ public class MagicCircleDockPanel implements DockPanel {
 		widgets.clear();
 		widgetBaseY.clear();
 		rows.clear();
-		closeCircleDropdown();
+		closeSelectionPopup();
 		circleDropdownButton = null;
 		clampSelection();
 		Font font = Minecraft.getInstance().font;
@@ -1077,161 +967,36 @@ public class MagicCircleDockPanel implements DockPanel {
 	}
 
 	private void openCircleDropdown() {
-		List<ResourceLocation> values = circleIds();
-		if (!values.contains(selectedId)) {
-			values = new ArrayList<>(values);
-			values.add(selectedId);
-			values.sort(java.util.Comparator.comparing(ResourceLocation::toString));
-		}
-		if (values.isEmpty() || circleDropdownButton == null) {
-			return;
-		}
-		String[] options = new String[values.size()];
-		int selectedIndex = -1;
-		for (int i = 0; i < values.size(); i++) {
-			ResourceLocation value = values.get(i);
-			options[i] = PlayerStgSpellCircle.COMPONENT_IDS.contains(value)
-					? circleText("builtin") + " " + value.getPath() : value.toString();
-			if (selectedIndex < 0 && value.equals(selectedId)) {
-				selectedIndex = i;
-			}
-		}
-		circleDropdown = new DropdownOverlay(List.copyOf(values), options, selectedIndex);
-		circleDropdownHoverIndex = -1;
-		int visibleItems = Math.min(options.length, DROPDOWN_MAX_VISIBLE);
-		int maxScroll = Math.max(0, options.length - visibleItems);
-		if (selectedIndex >= visibleItems) {
-			circleDropdownScrollOffset = selectedIndex - visibleItems + 1;
-		} else {
-			circleDropdownScrollOffset = 0;
-		}
-		circleDropdownScrollOffset = Math.max(0, Math.min(maxScroll, circleDropdownScrollOffset));
+		List<ResourceLocation> values = new ArrayList<>(circleIds());
+		if (!values.contains(selectedId)) values.add(selectedId);
+		if (circleDropdownButton == null) return;
+		closeSelectionPopup();
+		var entries = values.stream().map(id -> {
+			String path = id.getPath();
+			int slash = path.lastIndexOf('/');
+			String folder = id.getNamespace() + (slash < 0 ? "" : "/" + path.substring(0, slash));
+			String label = PlayerStgSpellCircle.COMPONENT_IDS.contains(id) ? circleText("builtin") + " " + path : id.toString();
+			return new EditorCatalogTree.Entry(id.toString(), label, folder);
+		}).toList();
+		popupAnchor = circleDropdownButton;
+		popup = new EditorCatalogPicker(entries, selectedId.toString(), id -> {
+			closeSelectionPopup();
+			selectCircle(new ResourceLocation(id));
+		});
+		anchorSelectionPopup();
 	}
 
-	private void closeCircleDropdown() {
-		circleDropdown = null;
-		circleDropdownHoverIndex = -1;
-		circleDropdownScrollOffset = 0;
+	public EditorCatalogPicker selectionPopup() { return popup != null && popup.isOpen() ? popup : null; }
+
+	private void anchorSelectionPopup() {
+		if (popup != null && popupAnchor != null) popup.anchor(popupAnchor.getX(), popupAnchor.getY(),
+				popupAnchor.getWidth(), popupAnchor.getHeight());
 	}
 
-	private int[] computeCircleDropdownBounds() {
-		if (circleDropdown == null || circleDropdownButton == null) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		String[] options = circleDropdown.options();
-		if (options == null || options.length == 0) {
-			return new int[]{0, 0, 0, 0, 0};
-		}
-		int visibleItems = Math.min(options.length, DROPDOWN_MAX_VISIBLE);
-		int totalH = visibleItems * DROPDOWN_ITEM_H;
-		int dropdownX = circleDropdownButton.getX();
-		int dropdownY = circleDropdownButton.getY() + circleDropdownButton.getHeight();
-		int dropdownW = circleDropdownButton.getWidth();
-		if (dropdownY + totalH > y + h) {
-			dropdownY = circleDropdownButton.getY() - totalH;
-		}
-		if (dropdownY < y) {
-			dropdownY = y;
-		}
-		if (dropdownY + totalH > y + h) {
-			totalH = y + h - dropdownY;
-		}
-		if (totalH < DROPDOWN_ITEM_H) {
-			totalH = DROPDOWN_ITEM_H;
-		}
-		return new int[]{dropdownX, dropdownY, dropdownW, totalH, Math.max(1, totalH / DROPDOWN_ITEM_H)};
-	}
-
-	private void renderCircleDropdown(GuiGraphics graphics, int mouseX, int mouseY) {
-		if (circleDropdown == null) {
-			return;
-		}
-		Font font = Minecraft.getInstance().font;
-		int[] bounds = computeCircleDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		String[] options = circleDropdown.options();
-		if (options == null || options.length == 0) {
-			return;
-		}
-
-		boolean needsScroll = options.length > visibleItems;
-		int scrollbarW = needsScroll ? SCROLLBAR_WIDTH : 0;
-
-		graphics.pose().pushPose();
-		graphics.pose().translate(0, 0, 200);
-		graphics.fill(dx + 3, dy + 3, dx + dw + 3, dy + dh + 3, 0x88000000);
-		graphics.fill(dx, dy, dx + dw, dy + dh, 0xFF1a1a30);
-		graphics.fill(dx, dy, dx + dw, dy + 1, 0xFF666688);
-		graphics.fill(dx, dy + dh - 1, dx + dw, dy + dh, 0xFF666688);
-		graphics.fill(dx, dy, dx + 1, dy + dh, 0xFF666688);
-		graphics.fill(dx + dw - 1, dy, dx + dw, dy + dh, 0xFF666688);
-
-		circleDropdownHoverIndex = -1;
-		int contentW = dw - scrollbarW;
-		if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-			int rawIdx = (mouseY - dy) / DROPDOWN_ITEM_H + circleDropdownScrollOffset;
-			if (rawIdx >= 0 && rawIdx < options.length) {
-				circleDropdownHoverIndex = rawIdx;
-			}
-		}
-
-		int visCount = Math.min(options.length, dh / DROPDOWN_ITEM_H);
-		for (int i = 0; i < visCount; i++) {
-			int optIdx = i + circleDropdownScrollOffset;
-			if (optIdx >= options.length) {
-				break;
-			}
-			int itemY = dy + i * DROPDOWN_ITEM_H;
-			boolean isHovered = optIdx == circleDropdownHoverIndex;
-			boolean isSelected = optIdx == circleDropdown.selectedIndex();
-			if (isHovered) {
-				graphics.fill(dx + 1, itemY, dx + contentW - 1, itemY + DROPDOWN_ITEM_H, 0x44FFFFFF);
-			}
-			int textX = dx + 4;
-			if (isSelected) {
-				graphics.drawString(font, "\u25B6", dx + 3, itemY + 4, 0xFFFFCC44, false);
-				textX = dx + 14;
-			}
-			int textColor = isHovered ? 0xFFFFDD66 : (isSelected ? 0xFFFFCC88 : 0xFFDDDDDD);
-			graphics.drawString(font, fitToWidth(options[optIdx], contentW - textX + dx - 4), textX, itemY + 4, textColor, false);
-		}
-
-		if (needsScroll) {
-			int sbX = dx + dw - scrollbarW;
-			graphics.fill(sbX, dy, sbX + scrollbarW, dy + dh, 0x33FFFFFF);
-			int trackH = dh - 2;
-			int thumbH = Math.max(10, trackH * visibleItems / options.length);
-			int maxScroll = Math.max(1, options.length - visibleItems);
-			int thumbTravel = trackH - thumbH;
-			if (thumbTravel > 0) {
-				int thumbY = dy + 1 + thumbTravel * circleDropdownScrollOffset / maxScroll;
-				graphics.fill(sbX + 1, thumbY, sbX + scrollbarW - 1, thumbY + thumbH, 0xAAAAAACC);
-			}
-		}
-		graphics.pose().popPose();
-	}
-
-	private boolean handleCircleDropdownClick(double mouseX, double mouseY) {
-		if (circleDropdown == null) {
-			return false;
-		}
-		int[] bounds = computeCircleDropdownBounds();
-		int dx = bounds[0], dy = bounds[1], dw = bounds[2], dh = bounds[3];
-		int visibleItems = bounds[4];
-		boolean needsScroll = circleDropdown.options().length > visibleItems;
-		int scrollbarW = needsScroll ? SCROLLBAR_WIDTH : 0;
-		int contentW = dw - scrollbarW;
-		if (mouseX >= dx && mouseX < dx + contentW && mouseY >= dy && mouseY < dy + dh) {
-			int optIdx = (int) ((mouseY - dy) / DROPDOWN_ITEM_H) + circleDropdownScrollOffset;
-			if (optIdx >= 0 && optIdx < circleDropdown.values().size()) {
-				ResourceLocation selected = circleDropdown.values().get(optIdx);
-				closeCircleDropdown();
-				selectCircle(selected);
-				return true;
-			}
-		}
-		return false;
+	private void closeSelectionPopup() {
+		if (popup != null) popup.close();
+		popup = null;
+		popupAnchor = null;
 	}
 
 	private void publishLocal(boolean syncRaw) {

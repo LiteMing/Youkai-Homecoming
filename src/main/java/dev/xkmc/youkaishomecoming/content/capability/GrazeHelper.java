@@ -169,13 +169,18 @@ public class GrazeHelper {
 		return !findSpellItem(player, stack -> isAvailableSpellStack(player, stack, true)).isEmpty();
 	}
 
+	/** One entry/retention rule for ordinary combat and PvP confirmation. */
+	public static boolean hasCombatCard(Player player) {
+		return hasSpellCard(player) || !findNonSpell(player).isEmpty();
+	}
+
 	public static boolean isSpellStack(ItemStack stack) {
 		return !stack.isEmpty() && stack.getItem() instanceof ISpellItem spell && spell.isCastReady(stack);
 	}
 
 	/**
 	 * Manual combat toggle shared by spell-card interaction and the client shortcut.
-	 * Requires a complete, unbroken real spell card when entering in manual mode.
+	 * Requires a usable spell card or non-spell when entering in manual mode.
 	 * Entry does not pre-charge or require the out-of-combat XP cast cost.
 	 * Exit clears combat state without wiping life/bomb/power.
 	 */
@@ -198,7 +203,7 @@ public class GrazeHelper {
 			sp.displayClientMessage(YHLangData.STG_EXIT.get(), true);
 			return true;
 		}
-		if (!hasSpellCard(sp)) {
+		if (!hasCombatCard(sp)) {
 			sp.displayClientMessage(YHLangData.STG_NEED_SPELL.get(), true);
 			return false;
 		}
@@ -513,12 +518,21 @@ public class GrazeHelper {
 
 		@SerialClass.SerialField
 		public int type;
+		@SerialClass.SerialField
+		public int entityId;
 
 		@Override
 		public void handle(NetworkEvent.Context context) {
 			if (type == 0)
 				ClientCapHandler.playGraze();
-			else ClientCapHandler.playMiss();
+			else if (type == 1) ClientCapHandler.playMiss();
+			else if (type == 2) ClientCapHandler.playLifeLost(entityId);
+		}
+
+		public static GrazeToClient lifeLost(Player victim) {
+			var packet = new GrazeToClient().set(2);
+			packet.entityId = victim.getId();
+			return packet;
 		}
 
 		public GrazeToClient set(int i) {

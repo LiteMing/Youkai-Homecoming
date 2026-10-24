@@ -98,7 +98,7 @@ public class SpellMarketValidator {
 
 		static void check(JsonElement json) {
 			HistoricalMarketJsonGuard validator = new HistoricalMarketJsonGuard();
-			validator.visit(json, 0, 1);
+			validator.visit(json, 0, 1, false);
 			if (validator.actions > MAX_ACTIONS) {
 				throw new IllegalArgumentException("Spell contains too many actions: " + validator.actions);
 			}
@@ -110,7 +110,7 @@ public class SpellMarketValidator {
 			}
 		}
 
-		private void visit(JsonElement element, int depth, long multiplier) {
+		private void visit(JsonElement element, int depth, long multiplier, boolean performanceExempt) {
 			if (depth > MAX_DEPTH) throw new IllegalArgumentException("Spell nesting exceeds " + MAX_DEPTH);
 			if (element == null || element.isJsonNull()) return;
 			if (element instanceof JsonPrimitive primitive) {
@@ -120,26 +120,27 @@ public class SpellMarketValidator {
 				return;
 			}
 			if (element instanceof JsonArray array) {
-				for (JsonElement child : array) visit(child, depth + 1, multiplier);
+				for (JsonElement child : array) visit(child, depth + 1, multiplier, performanceExempt);
 				return;
 			}
 			JsonObject object = element.getAsJsonObject();
 			String type = stringValue(object.get("type"));
+			boolean exempt = performanceExempt || "performance_exempt".equals(type);
 			long childMultiplier = multiplier;
 			if (type != null) {
 				actions++;
 				if (BANNED_ACTIONS.contains(type)) {
 					throw new IllegalArgumentException("Automatic market imports may not use action: " + type);
 				}
-				if (type.equals("repeat") || type.equals("burst")) {
+				if (!exempt && (type.equals("repeat") || type.equals("burst"))) {
 					long count = boundedLiteral(object.get("count"), type + " count", MAX_REPEAT);
 					childMultiplier = multiply(multiplier, count);
 				}
-				if (type.equals("fire_danmaku") || type.equals("fire_laser") || type.equals("fire_text_danmaku")) {
+				if (!exempt && (type.equals("fire_danmaku") || type.equals("fire_laser") || type.equals("fire_text_danmaku"))) {
 					long count = boundedLiteral(object.get("count"), type + " count", MAX_REPEAT);
 					projectiles = add(projectiles, multiply(multiplier, count));
 				}
-				if (type.equals("spawn_shooter")) {
+				if (!exempt && type.equals("spawn_shooter")) {
 					long count = boundedLiteral(object.get("count"), "shooter count", MAX_REPEAT);
 					shooters = add(shooters, multiply(multiplier, count));
 					childMultiplier = multiply(multiplier, count);
@@ -148,11 +149,11 @@ public class SpellMarketValidator {
 			for (var entry : object.entrySet()) {
 				String key = entry.getKey();
 				JsonElement value = entry.getValue();
-				if ((key.equals("lifetime") || key.equals("duration") || key.equals("health")) && value.isJsonPrimitive()
+				if (!exempt && (key.equals("lifetime") || key.equals("duration") || key.equals("health")) && value.isJsonPrimitive()
 						&& value.getAsJsonPrimitive().isNumber() && value.getAsDouble() > MAX_LIFETIME) {
 					throw new IllegalArgumentException(key + " exceeds " + MAX_LIFETIME);
 				}
-				visit(value, depth + 1, childMultiplier);
+				visit(value, depth + 1, childMultiplier, exempt);
 			}
 		}
 

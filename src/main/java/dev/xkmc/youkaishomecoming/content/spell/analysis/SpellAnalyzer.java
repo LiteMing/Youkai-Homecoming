@@ -4,6 +4,7 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.HitBehavior;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.ConfineTargetAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.EraseEnemyDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireLaserAction;
@@ -11,7 +12,7 @@ import dev.xkmc.youkaishomecoming.content.spell.action.FireTextDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FreezeOnTickAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.RunCommandAction;
-import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityFlagAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityNbtAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetInvulnerableAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellCircleAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellHealthAction;
@@ -402,6 +403,7 @@ public final class SpellAnalyzer {
 		if (action instanceof SpellActions.SequenceAction s) return actionsProduceSpawns(s.actions());
 		if (action instanceof SpellActions.RepeatAction r) return actionsProduceSpawns(r.body());
 		if (action instanceof BurstAction b) return actionsProduceSpawns(b.body());
+		// PerformanceExemptAction emissions are intentionally outside this budget check.
 		// DisabledAction never executes: its contents do not spawn
 		return false;
 	}
@@ -438,6 +440,16 @@ public final class SpellAnalyzer {
 		if (node instanceof Number || node instanceof Boolean || clazz.isEnum()) return;
 		if (node instanceof LegacyTickerAction) return; // runtime-only factory/card, never walk
 		if (node instanceof SpellAction) wideActions++;
+		if (node instanceof PerformanceExemptAction exempt) {
+			boolean previous = performanceExempt;
+			performanceExempt = true;
+			try {
+				genericWalk(exempt.body(), depth + 1);
+			} finally {
+				performanceExempt = previous;
+			}
+			return;
+		}
 		if (node instanceof NumberProvider p) {
 			expressionOps++;
 			// historical market counting only counted JSON objects with a "type" key;
@@ -457,7 +469,7 @@ public final class SpellAnalyzer {
 			} catch (IllegalAccessException e) {
 				continue;
 			}
-			if (value instanceof Number n && isLifetimeField(field.getName())
+			if (!performanceExempt && value instanceof Number n && isLifetimeField(field.getName())
 					&& n.doubleValue() > limits.maxLifetime()) {
 				throw new SpellAnalysisException(field.getName() + " exceeds " + limits.maxLifetime());
 			}
@@ -490,6 +502,8 @@ public final class SpellAnalyzer {
 	 * burst must not inflate the direct maximum, otherwise the final sum would double
 	 * count the largest delay — acceptance review round 5, bucket boundary).
 	 */
+	private boolean performanceExempt;
+
 	private long walkList(String label, List<SpellAction> list, boolean perTick, long mult, GroupKind kind) {
 		long window = profile == SpellAnalysisProfile.CERTIFICATION ? limits.certificationWindowTicks() : 1;
 		return walkList(label, list, perTick ? TickProjection.every(window) : TickProjection.ONE_SHOT,
@@ -674,6 +688,14 @@ public final class SpellAnalyzer {
 			handleText(a, projection, mult);
 		} else if (action instanceof SpawnShooterAction a) {
 			handleShooter(a, projection, mult);
+		} else if (action instanceof PerformanceExemptAction a) {
+			boolean previous = performanceExempt;
+			performanceExempt = true;
+			try {
+				walkList("body", a.body(), projection, mult, GroupKind.NONE);
+			} finally {
+				performanceExempt = previous;
+			}
 		} else if (action instanceof SpellActions.RepeatAction a) {
 			long count = boundCount(a.count(), "repeat count");
 			walkList("body", a.body(), projection, satMul(mult, count), GroupKind.NONE);
@@ -731,8 +753,8 @@ public final class SpellAnalyzer {
 			addCap(SpellCapability.ERASE_ENEMY_DANMAKU);
 		} else if (action instanceof SpellActions.ClearScreen) {
 			addCap(SpellCapability.CLEAR_SCREEN);
-		} else if (action instanceof SetEntityFlagAction) {
-			addCap(SpellCapability.SET_ENTITY_FLAG);
+		} else if (action instanceof SetEntityNbtAction) {
+			addCap(SpellCapability.SET_ENTITY_NBT);
 		} else if (action instanceof SetInvulnerableAction) {
 			addCap(SpellCapability.SET_INVULNERABLE);
 		} else if (action instanceof FreezeOnTickAction) {
@@ -842,6 +864,7 @@ public final class SpellAnalyzer {
 		if (action instanceof SpellActions.SequenceAction a) return a.actions();
 		if (action instanceof SpellActions.RepeatAction a) return a.body();
 		if (action instanceof DelayAction a) return a.body();
+		if (action instanceof PerformanceExemptAction a) return a.body();
 		if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction a) return a.onRelease();
 		if (action instanceof BurstAction a) return a.body();
 		if (action instanceof SpawnShooterAction a) return a.body();
@@ -1024,6 +1047,10 @@ public final class SpellAnalyzer {
 				var fSub = summarizeHitControl(ca.ifFalse());
 				mayContinue |= (tSub.mayContinue || fSub.mayContinue);
 				maxBounces = Math.max(maxBounces, Math.max(tSub.maxBounces, fSub.maxBounces));
+			} else if (action instanceof PerformanceExemptAction exempt) {
+				var sub = summarizeHitControl(exempt.body());
+				mayContinue |= sub.mayContinue;
+				maxBounces = Math.max(maxBounces, sub.maxBounces);
 			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpellActions.SequenceAction sa) {
 				var sub = summarizeHitControl(sa.actions());
 				mayContinue |= sub.mayContinue;
@@ -1038,8 +1065,10 @@ public final class SpellAnalyzer {
 		long totalExecutions = projection.recurring()
 				? satMul(executions, projection.executions()) : executions;
 		if (profile == SpellAnalysisProfile.CERTIFICATION) {
-			if (projection.recurring()) hookExecutionsRecurringTotal = satAdd(hookExecutionsRecurringTotal, totalExecutions);
-			else hookExecutionsOnce = satAdd(hookExecutionsOnce, executions);
+			if (!performanceExempt) {
+				if (projection.recurring()) hookExecutionsRecurringTotal = satAdd(hookExecutionsRecurringTotal, totalExecutions);
+				else hookExecutionsOnce = satAdd(hookExecutionsOnce, executions);
+			}
 			collectEventVariableWrites(list, totalExecutions);
 		}
 		// market keeps the historical flat multiplier (no hook fanout); cert amplifies.
@@ -1086,6 +1115,10 @@ public final class SpellAnalyzer {
 		long count = countCasterPower == null ? boundCount(a.count(), "shooter count")
 				: boundNonSpellPatternCount(a.count(), a.pattern(), a.outerCount(), "shooter count");
 		long shooterCount = satMul(mult, count);
+		if (performanceExempt) {
+			walkList("body", a.body(), TickProjection.every(1), shooterCount, GroupKind.NONE);
+			return;
+		}
 		if (profile == SpellAnalysisProfile.MARKET) {
 			marketShooters = satAdd(marketShooters, shooterCount);
 			walkList("body", a.body(), TickProjection.every(1), shooterCount, GroupKind.NONE);
@@ -1151,6 +1184,7 @@ public final class SpellAnalyzer {
 	// ------------------------------------------------------------ helpers
 
 	private void bucketSpawns(long contrib, TickProjection projection, long lifetimeUpper) {
+		if (performanceExempt) return;
 		if (profile == SpellAnalysisProfile.MARKET) {
 			marketProjectiles = satAdd(marketProjectiles, contrib);
 			return;
@@ -1224,6 +1258,7 @@ public final class SpellAnalyzer {
 
 	/** Market: literal-only counts ≤ maxRepeat, truncated like the historical getAsLong (acceptance review issue 1c). Cert: any bounded provider. */
 	private long boundCount(NumberProvider provider, String label) {
+		if (performanceExempt) return exemptUpper(provider);
 		if (profile == SpellAnalysisProfile.MARKET) {
 			if (provider instanceof NumberProviders.Constant c) {
 				long value = (long) c.value();
@@ -1262,7 +1297,8 @@ public final class SpellAnalyzer {
 	}
 
 	private long boundEmitterCount(NumberProvider provider, String label) {
-		NumberBounds bounds = countBounds(provider, label);
+		NumberBounds bounds = performanceExempt ? NumberBounds.resolve(provider, countCasterPower) : countBounds(provider, label);
+		if (!bounds.bounded()) return Long.MAX_VALUE;
 		var fullHealth = definition.difficulty.resolve(1);
 		var emptyHealth = definition.difficulty.resolve(0);
 		int lo = (int) bounds.min();
@@ -1272,6 +1308,7 @@ public final class SpellAnalyzer {
 	}
 
 	private long boundOptionalCount(Optional<NumberProvider> provider, String label) {
+		if (performanceExempt) return provider.map(this::exemptUpper).orElse(1L);
 		if (provider.isEmpty()) return 1;
 		NumberBounds bounds = NumberBounds.resolve(provider.get());
 		if (!bounds.bounded()) {
@@ -1287,7 +1324,13 @@ public final class SpellAnalyzer {
 	 * passed historically and must keep passing — acceptance review issue B). Only
 	 * certification performs full boundedness analysis.
 	 */
+	private long exemptUpper(NumberProvider provider) {
+		NumberBounds bounds = NumberBounds.resolve(provider, countCasterPower);
+		return bounds.bounded() ? Math.max(0, (long) Math.ceil(bounds.max())) : Long.MAX_VALUE;
+	}
+
 	private long boundLifetimeUpper(NumberProvider provider) {
+		if (performanceExempt) return exemptUpper(provider);
 		if (profile == SpellAnalysisProfile.MARKET) return 0;
 		NumberBounds bounds = NumberBounds.resolve(provider);
 		if (!bounds.bounded()) {

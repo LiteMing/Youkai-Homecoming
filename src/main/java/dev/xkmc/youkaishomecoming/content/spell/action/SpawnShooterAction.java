@@ -11,6 +11,7 @@ import dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PatternType;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterData;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,7 +46,9 @@ public record SpawnShooterAction(
         YsmRenderConfig ysm,
         boolean targetable,
         List<SpellAction> body,
-        boolean randomAxis
+        boolean randomAxis,
+        boolean showCircle,
+        ShooterFacing facing
 ) implements SpellAction {
 
     private static final com.mojang.serialization.MapCodec<SpawnShooterAction> BASE_MAP = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -73,12 +76,14 @@ public record SpawnShooterAction(
 					ssa.ysm().enabled() ? Optional.of(ssa.ysm()) : Optional.empty()),
 			Codec.BOOL.optionalFieldOf("targetable", true).forGetter(SpawnShooterAction::targetable),
 			SpellAction.CODEC.listOf().fieldOf("body").forGetter(SpawnShooterAction::body),
-			Codec.BOOL.optionalFieldOf("random_axis", true).forGetter(SpawnShooterAction::randomAxis)
-	).apply(i, (base, circle, groupRotation, mover, nestedYsm, targetable, body, randomAxis) -> new SpawnShooterAction(
+			Codec.BOOL.optionalFieldOf("random_axis", true).forGetter(SpawnShooterAction::randomAxis),
+            Codec.BOOL.optionalFieldOf("show_circle", true).forGetter(SpawnShooterAction::showCircle),
+            ShooterFacing.CODEC.optionalFieldOf("facing", ShooterFacing.DEFAULT).forGetter(SpawnShooterAction::facing)
+	).apply(i, (base, circle, groupRotation, mover, nestedYsm, targetable, body, randomAxis, showCircle, facing) -> new SpawnShooterAction(
 			base.health, base.damage, base.lifetime, circle, base.origin,
 			base.count, base.speed, base.angleOffset, base.spread, base.elevation,
 			base.pattern, base.aimMode, base.outerCount, base.tiltAngle, groupRotation, mover,
-			nestedYsm.orElse(YsmRenderConfig.EMPTY), targetable, body, randomAxis
+			nestedYsm.orElse(YsmRenderConfig.EMPTY), targetable, body, randomAxis, showCircle, facing
 	)));
 
     public SpawnShooterAction {
@@ -94,7 +99,7 @@ public record SpawnShooterAction(
             AimMode aimMode, Optional<NumberProvider> outerCount, Optional<NumberProvider> tiltAngle) {
         this(health, damage, lifetime, ShooterData.DEFAULT_CIRCLE, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, Optional.empty(), Optional.empty(),
-                YsmRenderConfig.EMPTY, true, List.of(), true);
+                YsmRenderConfig.EMPTY, true, List.of(), true, true, ShooterFacing.DEFAULT);
     }
 
     public SpawnShooterAction(
@@ -105,7 +110,7 @@ public record SpawnShooterAction(
             Optional<GroupRotation> groupRotation, Optional<MoverConfig> mover, List<SpellAction> body) {
         this(health, damage, lifetime, ShooterData.DEFAULT_CIRCLE, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
-                YsmRenderConfig.EMPTY, true, body, true);
+                YsmRenderConfig.EMPTY, true, body, true, true, ShooterFacing.DEFAULT);
     }
 
     public String ysmModel() { return ysm.model(); }
@@ -122,7 +127,19 @@ public record SpawnShooterAction(
     public SpawnShooterAction withRandomAxis(boolean v) {
         return new SpawnShooterAction(health, damage, lifetime, circle, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
-                ysm, targetable, body, v);
+                ysm, targetable, body, v, showCircle, facing);
+    }
+
+    public SpawnShooterAction withShowCircle(boolean value) {
+        return new SpawnShooterAction(health, damage, lifetime, circle, origin, count, speed, angleOffset,
+                spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
+                ysm, targetable, body, randomAxis, value, facing);
+    }
+
+    public SpawnShooterAction withFacing(ShooterFacing value) {
+        return new SpawnShooterAction(health, damage, lifetime, circle, origin, count, speed, angleOffset,
+                spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
+                ysm, targetable, body, randomAxis, showCircle, value);
     }
 
     public SpawnShooterAction withBody(List<SpellAction> value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover, ysm, targetable, value); }
@@ -158,7 +175,7 @@ public record SpawnShooterAction(
             boolean targetable, List<SpellAction> body) {
         return new SpawnShooterAction(health, damage, lifetime, circle, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
-                ysm, targetable, body, randomAxis);
+                ysm, targetable, body, randomAxis, showCircle, facing);
     }
 
     @Override
@@ -172,7 +189,7 @@ public record SpawnShooterAction(
     private void spawnOne(SpellContext ctx, Vec3 spawnPos, Vec3 vel, Vec3 baseDir) {
         var holder = ctx.holder();
         var shooterSpell = new DataDrivenShooterSpell(body, ctx.runtime());
-        var data = new ShooterData(health, damage, Math.max(1, lifetime), circle, targetable);
+        var data = new ShooterData(health, damage, Math.max(1, lifetime), showCircle ? circle : null, targetable);
         var entity = holder.prepareShooter(data, shooterSpell);
         entity.inheritDamageFrom(holder);
         entity.setPos(spawnPos);
@@ -183,6 +200,7 @@ public record SpawnShooterAction(
             Vec3 targetPos = moverConfig.resolveTargetPos(ctx, spawnPos);
             entity.mover = moverConfig.create(ctx, spawnPos, vel, baseDir, targetPos, casterPos);
         }
+        entity.configureFacing(facing, ctx.self());
         ysm.apply(entity);
         holder.shoot(entity);
     }

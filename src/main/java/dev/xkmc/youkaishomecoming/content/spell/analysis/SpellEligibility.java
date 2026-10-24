@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.analysis;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
@@ -54,6 +55,7 @@ public final class SpellEligibility {
 		if (action instanceof SpellActions.SequenceAction seq) return actionsHaveLegacy(seq.actions());
 		if (action instanceof SpellActions.RepeatAction rep) return actionsHaveLegacy(rep.body());
 		if (action instanceof SpellActions.DisabledAction disabled) return actionHasLegacy(disabled.inner());
+		if (action instanceof PerformanceExemptAction exempt) return actionsHaveLegacy(exempt.body());
 		if (action instanceof DelayAction delay) return actionsHaveLegacy(delay.body());
 		if (action instanceof BurstAction burst) return actionsHaveLegacy(burst.body());
 		if (action instanceof SpawnShooterAction shooter) return actionsHaveLegacy(shooter.body());

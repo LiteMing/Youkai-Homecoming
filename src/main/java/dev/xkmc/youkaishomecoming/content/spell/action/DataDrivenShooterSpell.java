@@ -70,6 +70,10 @@ public class DataDrivenShooterSpell extends SpellCard {
 		}
 		// Delegate to runtime which handles phaseTick/totalTick increment
 		// and executes the onTick actions from the single-phase definition
+		if (holder instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter && shooter.needsFacingEvaluation()) {
+			shooter.evaluateFacing(new SpellContext(holder, definition, runtime,
+					definition.difficulty.resolve(holder.self().getHealth() / holder.self().getMaxHealth())));
+		}
 		runtime.tick(holder);
 		tick++;
 	}

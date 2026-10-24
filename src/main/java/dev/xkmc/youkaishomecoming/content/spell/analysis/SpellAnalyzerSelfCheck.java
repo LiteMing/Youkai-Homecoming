@@ -268,7 +268,7 @@ public final class SpellAnalyzerSelfCheck {
 				"        \"on_hit_entity\": [{\"type\": \"fire_danmaku\", \"bullet\": \"ball\", \"color\": \"blue\", \"count\": 1, \"speed\": 0.5, \"lifetime\": 30}],\n" +
 				"        \"origin\": {\"mode\": \"target\"}},\n" +
 				"        {\"type\": \"teleport\", \"destination\": {\"mode\": \"caster\"}},\n" +
-				"        {\"type\": \"set_entity_flag\", \"flag\": 1},\n" +
+				"        {\"type\": \"set_entity_nbt\", \"nbt\": \"{NoGravity:1b}\"},\n" +
 				"        {\"type\": \"ysm_render\", \"hint\": \"cast\", \"duration\": 40},\n" +
 				"        {\"type\": \"erase_enemy_danmaku\"},\n" +
 				"        {\"type\": \"clear_screen\"},\n" +
@@ -1322,7 +1322,7 @@ public final class SpellAnalyzerSelfCheck {
 					&& capsSet.contains(SpellCapability.HOOK_ON_HIT)
 					&& capsSet.contains(SpellCapability.ORIGIN_TARGET)
 					&& capsSet.contains(SpellCapability.TELEPORT)
-					&& capsSet.contains(SpellCapability.SET_ENTITY_FLAG)
+					&& capsSet.contains(SpellCapability.SET_ENTITY_NBT)
 					&& capsSet.contains(SpellCapability.YSM_RENDER)
 					&& capsSet.contains(SpellCapability.ERASE_ENEMY_DANMAKU)
 					&& capsSet.contains(SpellCapability.CLEAR_SCREEN)

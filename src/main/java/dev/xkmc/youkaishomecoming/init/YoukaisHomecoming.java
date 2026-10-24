@@ -197,6 +197,7 @@ public class YoukaisHomecoming {
 		}
 
 		HANDLER.addAfterReloadListener(() -> INGREDIENT.getMerged().onSync());
+		HANDLER.addAfterReloadListener(SpellCircleConfig::invalidateBuiltinCache);
 	}
 
 	@SubscribeEvent

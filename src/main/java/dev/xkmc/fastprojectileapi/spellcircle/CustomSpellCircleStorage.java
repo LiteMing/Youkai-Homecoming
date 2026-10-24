@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import java.io.File;
 import java.io.FileWriter;
 import java.nio.file.Files;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class CustomSpellCircleStorage {
@@ -145,33 +146,37 @@ public class CustomSpellCircleStorage {
 		}
 	}
 
-	public static void loadAllIntoConfig(MinecraftServer server) {
-		loadStorageDir("global", getGlobalStorageDir());
-		loadStorageDir("world", getWorldStorageDir(server));
+	public static Map<ResourceLocation, SpellComponent> loadAllIntoConfig(MinecraftServer server) {
+		Map<ResourceLocation, SpellComponent> definitions = new LinkedHashMap<>();
+		loadStorageDir("global", getGlobalStorageDir(), definitions);
+		loadStorageDir("world", getWorldStorageDir(server), definitions);
+		var merged = YoukaisHomecoming.SPELL.getMerged().map;
+		definitions.forEach((id, component) -> merged.put(id.toString(), component));
+		return definitions;
 	}
 
-	private static void loadStorageDir(String label, File dir) {
+	private static void loadStorageDir(String label, File dir, Map<ResourceLocation, SpellComponent> definitions) {
 		LOGGER.info("Loading {} custom spell circles from {}", label, dir.getPath());
 		if (!dir.exists() || !dir.isDirectory()) {
 			LOGGER.info("No {} custom spell circle directory found at {}", label, dir.getPath());
 			return;
 		}
-		loadRecursive(dir);
+		loadRecursive(dir, definitions);
 	}
 
-	private static void loadRecursive(File dir) {
+	private static void loadRecursive(File dir, Map<ResourceLocation, SpellComponent> definitions) {
 		File[] files = dir.listFiles();
 		if (files == null) return;
 		for (File file : files) {
 			if (file.isDirectory()) {
-				loadRecursive(file);
+				loadRecursive(file, definitions);
 			} else if (file.getName().endsWith(".json")) {
-				loadCircleFile(file);
+				loadCircleFile(file, definitions);
 			}
 		}
 	}
 
-	private static void loadCircleFile(File file) {
+	private static void loadCircleFile(File file, Map<ResourceLocation, SpellComponent> definitions) {
 		try {
 			String content = Files.readString(file.toPath());
 			var json = JsonParser.parseString(content);
@@ -192,7 +197,7 @@ public class CustomSpellCircleStorage {
 					continue;
 				}
 				component.invalidateCache();
-				YoukaisHomecoming.SPELL.getMerged().map.put(id.toString(), component);
+				definitions.put(id, component);
 				LOGGER.info("Loaded custom spell circle {} from {}", id, file.getPath());
 			}
 		} catch (Exception e) {
@@ -200,13 +205,11 @@ public class CustomSpellCircleStorage {
 		}
 	}
 
-	public static void syncAllToPlayer(ServerPlayer player) {
-		for (var entry : YoukaisHomecoming.SPELL.getMerged().map.entrySet()) {
-			ResourceLocation id = ResourceLocation.tryParse(entry.getKey());
-			if (id == null || entry.getValue() == null) {
-				continue;
-			}
-			YoukaisHomecoming.HANDLER.toClientPlayer(new SpellCircleDefinitionToClient(id, entry.getValue()), player);
+	public static void syncAllToPlayer(ServerPlayer player, Map<ResourceLocation, SpellComponent> definitions) {
+		// The integrated client's config sync can rebuild the shared merged map.
+		// Send the independent file snapshot so that rebuild cannot erase our payload.
+		for (var entry : definitions.entrySet()) {
+			YoukaisHomecoming.HANDLER.toClientPlayer(new SpellCircleDefinitionToClient(entry.getKey(), entry.getValue()), player);
 		}
 	}
 

@@ -39,6 +39,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
@@ -214,7 +215,19 @@ public class GeneralEventHandlers {
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
 			ClassicControlService.reset(player);
-			CustomSpellCircleStorage.syncAllToPlayer(player);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void syncSpellCircleDefinitions(OnDatapackSyncEvent event) {
+		// L2Library sends its resource-pack config first; custom definitions must follow it.
+		var definitions = CustomSpellCircleStorage.loadAllIntoConfig(event.getPlayerList().getServer());
+		if (event.getPlayer() != null) {
+			CustomSpellCircleStorage.syncAllToPlayer(event.getPlayer(), definitions);
+			return;
+		}
+		for (ServerPlayer player : event.getPlayerList().getPlayers()) {
+			CustomSpellCircleStorage.syncAllToPlayer(player, definitions);
 		}
 	}
 

@@ -17,3 +17,51 @@ temp
 
 # Local dev guidance (not part of the repo)
 AGENTS.md
+
+# Root-level inspection artifacts and scratch compile output
+/*.class
+/compile_log.txt
+
+# One-off local migration helpers for sibling projects
+/analyze_errors.py
+/apply_refactor_fixes.py
+/clean_obsolete_datagen.py
+/clean_preview_card_holder.py
+/copy_companion_goal.py
+/copy_llm_and_market.py
+/create_danmaku_core.py
+/create_dynamic_spell_item.py
+/create_proxies.py
+/create_registrates.py
+/create_ysm.py
+/fix_graze_cap.py
+/fix_mod_config.py
+/fix_more_details.py
+/fix_serialfields_and_annos.py
+/fix_shooter_and_preview.py
+/fix_spellcircle_batch.py
+/fix_viewport.py
+/fix_yhcommands.py
+/migrate_combat.py
+/modernize_packets.py
+/modernize_spellcircle.py
+/patch_settings.py
+/patch_target_repo.py
+/read_preview.py
+/restore_moddev.py
+/setup_root.py
+/setup_target.py
+/sync_target_config.py
+/update_editor_sync.py
+/update_gdm_packets.py
+/update_neoforge_platform.py
+/update_target_versions.py
+/scripts/apply_1211_oysm_fixes.py
+/scripts/apply_3_fixes.py
+/scripts/apply_all_final_fixes.py
+/scripts/apply_checkbox_fixes.py
+/scripts/apply_final_round_fixes.py
+/scripts/apply_render_and_model_fixes.py
+/scripts/fix_arg_import.py
+/scripts/setup_oysm_stubs.py
+/scripts/update_build_gradle.py

@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 import dev.xkmc.fastprojectileapi.collision.EntityInfo;
 import dev.xkmc.fastprojectileapi.entity.GrazingEntity;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
+import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
@@ -141,6 +142,30 @@ public interface IYHDanmaku extends GrazingEntity {
 			return;
 		}
 		var source = source();
+		// Accepted STG contacts must reach the resource state machine before
+		// hurt-time suppression. Ordinary Youkai hits retain the legacy guard below.
+		if (self().getOwner() instanceof YoukaiEntity youkai && e instanceof Player player) {
+			var graze = GrazeCapability.HOLDER.get(player);
+			if (graze.prepareDanmakuHitContext(youkai) && graze.shouldAbsorbDanmakuFrom(youkai)) {
+				youkai.danmakuHitTarget(this, source, player);
+				return;
+			}
+		}
+		// Command-bound spells can be hosted by an ordinary Mob or by an invisible
+		// EntitySpellProxyEntity. Their projectile owner is therefore not a
+		// YoukaiEntity, so the normal hurt event is the only path in older code.
+		// Resolve the STG contact here, before vanilla hurt-time and damage handling,
+		// so /yhspell set has the same authoritative resource/combat behavior as a
+		// native Youkai spell. The hurt listener remains a fallback for externally
+		// generated danmaku damage events.
+		if (self().getOwner() instanceof LivingEntity attacker && e instanceof Player player
+				&& !(attacker instanceof YoukaiEntity)) {
+			var graze = GrazeCapability.HOLDER.get(player);
+			if (graze.prepareDanmakuHitContext(attacker) && graze.shouldAbsorbDanmakuFrom(attacker)) {
+				graze.performDanmakuHit(attacker, damage(player), isPlayerSpellProjectile());
+				return;
+			}
+		}
 		if (e instanceof LivingEntity le) {
 			if (le.hurtTime > 0 && (YHModConfig.COMMON.invulFrameForDanmaku.get() || e instanceof Player || e instanceof YoukaiEntity)) {
 				DamageSource last = le.getLastDamageSource();

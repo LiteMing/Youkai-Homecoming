@@ -754,7 +754,12 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		}
 		if (isSelectedDanmakuTarget(le)) return true;
 		if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
-		return sessions.isEmpty() || le instanceof Mob mob && mob.getTarget() == player;
+		// Player-owned danmaku may hit hostile vanilla mobs while a STG session is
+		// active.  The old sessions.isEmpty() shortcut made a combat player damage
+		// only mobs that happened to have the player as their current AI target,
+		// which silently cancelled valid /yhspell and aimed spell hits.
+		return sessions.isEmpty() || le instanceof Mob mob && mob.getTarget() == player
+				|| GrazeHelper.isUntargetedPlayerSpellTarget(player, le);
 	}
 
 	public void selectDanmakuTarget(LivingEntity target) {
@@ -776,7 +781,13 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		if (source instanceof YoukaiEntity youkai) {
 			return sessions.containsKey(youkai.getUUID());
 		}
-		return false;
+		// A spell assigned to an ordinary hostile Mob (including a proxy's host)
+		// still belongs to the player's active STG encounter when that Mob is
+		// targeting this player.  Route it through the same life/bomb/power path as
+		// Youkai danmaku instead of letting vanilla damage bypass combat resources.
+		if (source instanceof Mob mob && mob.getTarget() == player) return true;
+		return source instanceof EntitySpellProxyEntity proxy && proxy.targetEntity() == player
+				|| hasCommandSpellProxyTarget(source);
 	}
 
 	/**
@@ -804,6 +815,26 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (!youkai.targets.contains(player)) return false;
 			initSession(youkai);
 			return true;
+		}
+		if (source instanceof Mob mob && mob.getTarget() == player
+				|| source instanceof EntitySpellProxyEntity proxy && proxy.targetEntity() == player
+				|| hasCommandSpellProxyTarget(source)) {
+			if (!statusInitialized) initStatus();
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Resolve a /yhspell set proxy whose host is a non-Mob LivingEntity. The
+	 * projectile owner remains the host for damage attribution, so the proxy is
+	 * found by its owner/target pair rather than by the projectile type.
+	 */
+	private boolean hasCommandSpellProxyTarget(@Nullable LivingEntity source) {
+		if (source == null || !(player.level() instanceof ServerLevel sl)) return false;
+		for (EntitySpellProxyEntity proxy : sl.getEntitiesOfClass(EntitySpellProxyEntity.class,
+				source.getBoundingBox().inflate(2))) {
+			if (proxy.owner() == source && proxy.targetEntity() == player) return true;
 		}
 		return false;
 	}
@@ -1202,6 +1233,17 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	private int eraseActiveDanmakuForHit(@Nullable LivingEntity source) {
 		int erased = eraseActiveDanmaku(0, true);
+		// Command-bound spells are not represented by a CombatSession. Clear their
+		// actual proxy host as part of the same hit transition, even when the caster
+		// is farther away than the normal nearby-host search radius.
+		if (source != null && player.level() instanceof ServerLevel sl) {
+			for (EntitySpellProxyEntity proxy : sl.getEntitiesOfClass(EntitySpellProxyEntity.class,
+					source.getBoundingBox().inflate(2))) {
+				if (proxy.owner() == source && proxy.targetEntity() == player) {
+					erased += proxy.eraseAllDanmakuAndCount(player);
+				}
+			}
+		}
 		if (source instanceof ServerPlayer sp) {
 			SpellContainer.clearCombatOnHit(sp);
 		}

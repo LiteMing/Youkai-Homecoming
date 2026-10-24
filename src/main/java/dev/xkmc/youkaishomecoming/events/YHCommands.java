@@ -330,17 +330,33 @@ public class YHCommands {
 										.executes(ctx -> {
 											var entity = EntityArgument.getEntity(ctx, "entity");
 											ResourceLocation spellId = ResourceLocationArgument.getId(ctx, "spell_id");
-											if (!(entity instanceof YoukaiEntity youkai)) {
-												ctx.getSource().sendFailure(Component.literal("Entity is not a YoukaiEntity"));
-												return 0;
-											}
 											SpellDefinition def = SpellRegistry.get(spellId);
 											if (def == null) {
 												ctx.getSource().sendFailure(Component.literal("Unknown spell: " + spellId));
 												return 0;
 											}
-											youkai.setSpellRuntime(new SpellRuntime(def));
-											ctx.getSource().sendSuccess(() -> Component.literal("Set spell to " + spellId), true);
+											LivingEntity target = entity instanceof Mob mob ? mob.getTarget() : null;
+											if (entity instanceof YoukaiEntity youkai) {
+												// Command-assigned spells use the normal AI target and STG session.
+												if (target != null) youkai.setTargetAndInitSession(target);
+												youkai.setSpellRuntime(new SpellRuntime(def));
+											} else if (entity instanceof SpellRuntimeHost host) {
+												host.setSpellRuntime(new SpellRuntime(def));
+												host.syncSpellState();
+											} else {
+												// The proxy follows the selected entity and attributes its danmaku
+												// to that host, so hostile Mob targets enter the ordinary STG hit path.
+												var proxy = SpellCardBlockHelper.spawnProxy(entity, def,
+													DynamicSpellItem.DURATION_NATURAL, target);
+												if (proxy == null) {
+													ctx.getSource().sendFailure(Component.literal("Failed to attach spell to entity"));
+													return 0;
+												}
+												proxy.setFollowHostAggro(entity instanceof Mob);
+											}
+											String targetText = target == null ? " (waiting for an entity target)"
+												: " targeting " + target.getName().getString();
+											ctx.getSource().sendSuccess(() -> Component.literal("Set spell to " + spellId + targetText), true);
 											return 1;
 										}))))
 				.then(opLiteral("phase")

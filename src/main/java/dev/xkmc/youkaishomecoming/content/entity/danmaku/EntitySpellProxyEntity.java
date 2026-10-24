@@ -4,6 +4,7 @@ import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
+import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
@@ -18,6 +19,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -95,6 +97,9 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	private LivingEntity targetCache;
 	@Nullable
 	private Vec3 targetPos;
+	/** Command-bound proxies follow their host Mob's aggro instead of auto-selecting a player. */
+	@SerialClass.SerialField
+	private boolean followHostAggro;
 
 	// ==================== Spell driving ====================
 
@@ -168,6 +173,10 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		this.destroyWhenHostDies = value;
 	}
 
+	public void setFollowHostAggro(boolean value) {
+		this.followHostAggro = value;
+	}
+
 	@Nullable
 	public Entity attachedHost() {
 		if (drainingSource != null) return drainingSource;
@@ -224,11 +233,22 @@ public class EntitySpellProxyEntity extends PathfinderMob
 			copyHostTransform(hostEntity);
 		}
 
+		if (followHostAggro) {
+			LivingEntity aggro = hostEntity instanceof Mob mob ? mob.getTarget() : null;
+			if (aggro != targetCache) {
+				if (targetCache != null) eraseAllDanmaku(null);
+				setTarget(aggro);
+			}
+			// A command-bound spell is dormant until the host actually has an
+			// aggro target. Do not auto-select a nearby player or advance its phases.
+			if (targetCache == null) return;
+		}
+
 		// Refresh target tracking
 		refreshTarget();
 
 		// Auto-select target if none set
-		if (targetCache == null || !targetCache.isAlive()) {
+		if (!followHostAggro && (targetCache == null || !targetCache.isAlive())) {
 			autoSelectTarget();
 		}
 

@@ -978,8 +978,14 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public void danmakuHitTarget(IYHDanmaku self, DamageSource source, LivingEntity target) {
-		if (combatProgress.progress <= 0 && (isAlive() || getDanmakuDeathMode() != DanmakuDeathMode.DRAIN)) return;
-		if (!shouldHurt(target)) return;
+		// A command-bound spell may start emitting before the normal AI target list
+		// contains the combat player.  Let the player's authoritative STG context
+		// admit that first contact, then use the same resource path as ordinary
+		// Youkai danmaku.  Non-combat players still require the normal target gate.
+		if (!shouldHurt(target)) {
+			if (!(target instanceof Player player)
+					|| !GrazeCapability.HOLDER.get(player).prepareDanmakuHitContext(this)) return;
+		}
 		float damage = self.damage(target);
 		if (target instanceof Player player) {
 			var graze = GrazeCapability.HOLDER.get(player);
@@ -991,6 +997,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 				return;
 			}
 		}
+		// Player STG contact establishes its session and initializes combat progress
+		// inside performErase().  Checking an empty progress bar first prevented that
+		// first authoritative hit from reaching the resource/combat state machine.
+		if (combatProgress.progress <= 0 && (isAlive() || getDanmakuDeathMode() != DanmakuDeathMode.DRAIN)) return;
 		float hp = target.getHealth();
 		boolean immune = !target.hurt(source, damage);
 		float ahp = target.getHealth();

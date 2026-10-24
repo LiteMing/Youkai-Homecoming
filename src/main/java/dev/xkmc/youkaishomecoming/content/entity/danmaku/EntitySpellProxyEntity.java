@@ -5,6 +5,7 @@ import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
@@ -470,11 +471,15 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	@Override
 	public @Nullable LivingEntity targetEntity() {
+		LivingEntity locked = hostEntity instanceof Player player ? ClassicControlService.getSpellAimTarget(player) : null;
+		if (locked != null) return locked;
 		return targetCache;
 	}
 
 	@Override
 	public @Nullable Vec3 target() {
+		LivingEntity locked = hostEntity instanceof Player player ? ClassicControlService.getSpellAimTarget(player) : null;
+		if (locked != null) return locked.getEyePosition();
 		return targetPos;
 	}
 

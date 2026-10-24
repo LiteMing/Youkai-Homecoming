@@ -207,6 +207,16 @@ tasks.register('runSpellCombatEntryTest', JavaExec) {
     mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
 }
 
+tasks.register('runClassicSpellAimTargetTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify classic spell focus validation and runtime target getters without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
+    systemProperty 'yh.test.classicSpellAimOnly', 'true'
+}
+
 tasks.register('runModelPresentationTest', JavaExec) {
     group = 'verification'
     description = 'Verify YH entity request ownership, expiry, persistence and battle signals without launching the game.'

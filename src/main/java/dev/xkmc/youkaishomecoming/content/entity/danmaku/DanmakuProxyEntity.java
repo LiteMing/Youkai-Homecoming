@@ -4,6 +4,7 @@ import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellLimiterBypass;
@@ -526,11 +527,15 @@ public class DanmakuProxyEntity extends PathfinderMob
 
 	@Override
 	public @Nullable LivingEntity targetEntity() {
+		LivingEntity locked = ClassicControlService.getSpellAimTarget(ownerPlayer);
+		if (locked != null) return locked;
 		return targetCache;
 	}
 
 	@Override
 	public @Nullable Vec3 target() {
+		LivingEntity locked = ClassicControlService.getSpellAimTarget(ownerPlayer);
+		if (locked != null) return locked.getEyePosition();
 		return targetPos;
 	}
 

@@ -7,6 +7,7 @@ import dev.xkmc.l2library.init.L2LibraryConfig;
 import dev.xkmc.l2library.serial.config.PacketHandlerWithConfig;
 import dev.xkmc.l2serial.network.SimplePacketBase;
 import dev.xkmc.youkaishomecoming.compat.stg.StgCombatMode;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.client.DanmakuClientState;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
@@ -128,6 +129,11 @@ public final class SpellCombatEntryTest {
 		items.register(new ResourceLocation("yh_test", "bomb"), bombItem);
 		items.freeze();
 		BuiltInRegistries.ITEM.freeze();
+		if (Boolean.getBoolean("yh.test.classicSpellAimOnly")) {
+			testClassicSpellAimTarget();
+			System.out.println("ClassicSpellAimTargetTest: " + checks + " checks passed");
+			return;
+		}
 		testInventoryEligibility();
 		testPaymentAndBrokenCards();
 		testLastSpellEntry();
@@ -139,7 +145,101 @@ public final class SpellCombatEntryTest {
 		testPvpLifeAndSound();
 		testPvpConfirmationAndSelectedTargets();
 		testPvpRosterAndLayout();
+		testClassicSpellAimTarget();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
+	}
+
+	private static void testClassicSpellAimTarget() throws Exception {
+		setStatic(YoukaisHomecoming.class, "HANDLER", allocate(TestPackets.class));
+		setStatic(YHEffects.class, "BEATEN", allocate(TestEffectEntry.class));
+		ClassicControlService.clearAll();
+		TestPlayer player = player();
+		TestSessionLevel level = (TestSessionLevel) player.testLevel;
+		TestAimEnemy enemy = allocate(TestAimEnemy.class);
+		enemy.testLevel = level;
+		enemy.positionAt(new Vec3(GrazeHelper.SPELL_TARGET_RANGE, 0, 0));
+		enemy.setUUID(UUID.randomUUID());
+		level.entities = new java.util.HashMap<>(Map.of(enemy.getUUID(), enemy));
+		check("modern mode rejects explicit aim", !ClassicControlService.setSpellAimTarget(player, enemy));
+		set(player.graze, "forcedDanmakuCombat", true);
+		ClassicControlService.setEnabled(player, true);
+		check("classic accepts eligible enemy at the range boundary", ClassicControlService.setSpellAimTarget(player, enemy)
+				&& ClassicControlService.getSpellAimTarget(player) == enemy);
+		check("aiming does not add a selected damage target", !player.graze.isSelectedDanmakuTarget(enemy));
+		check("spell entry and aim helper prioritize explicit lock", GrazeHelper.resolveSpellTarget(player) == enemy
+				&& GrazeHelper.getAimTarget(player, Vec3.ZERO).equals(enemy.getEyePosition()));
+		var proxy = allocate(DanmakuProxyEntity.class);
+		Field owner = DanmakuProxyEntity.class.getDeclaredField("ownerPlayer");
+		owner.setAccessible(true);
+		owner.set(proxy, player);
+		check("running dynamic proxy observes explicit lock", proxy.targetEntity() == enemy
+				&& proxy.target().equals(enemy.getEyePosition()));
+		var entityProxy = allocate(dev.xkmc.youkaishomecoming.content.entity.danmaku.EntitySpellProxyEntity.class);
+		Field host = entityProxy.getClass().getDeclaredField("hostEntity");
+		host.setAccessible(true);
+		host.set(entityProxy, player);
+		check("entity proxy with player host observes explicit lock", entityProxy.targetEntity() == enemy
+				&& entityProxy.target().equals(enemy.getEyePosition()));
+		check("null releases both proxy focus overrides", ClassicControlService.setSpellAimTarget(player, null)
+				&& proxy.targetEntity() == null && entityProxy.targetEntity() == null);
+		enemy.positionAt(new Vec3(GrazeHelper.SPELL_TARGET_RANGE + 0.01, 0, 0));
+		check("range overflow is rejected", !ClassicControlService.setSpellAimTarget(player, enemy));
+		enemy.positionAt(Vec3.ZERO);
+		ClassicControlService.setSpellAimTarget(player, enemy);
+		enemy.dead = true;
+		check("dead target is discarded on access", ClassicControlService.getSpellAimTarget(player) == null);
+		enemy.dead = false;
+		enemy.ally = true;
+		check("target-side alliance is respected", !ClassicControlService.setSpellAimTarget(player, enemy));
+		enemy.ally = false;
+		enemy.unpickable = true;
+		check("unpickable target is rejected", !ClassicControlService.setSpellAimTarget(player, enemy));
+		enemy.unpickable = false;
+		ClassicControlService.setSpellAimTarget(player, enemy);
+		level.entities.clear();
+		check("unloaded target is discarded", ClassicControlService.getSpellAimTarget(player) == null);
+		level.entities.put(enemy.getUUID(), enemy);
+		enemy.testLevel = allocate(TestSessionLevel.class);
+		check("cross-dimension target is rejected", !ClassicControlService.setSpellAimTarget(player, enemy));
+		enemy.testLevel = level;
+		check("self is rejected", !ClassicControlService.setSpellAimTarget(player, player));
+		TestPlayer opponent = player();
+		opponent.testLevel = level;
+		level.entities.put(opponent.getUUID(), opponent);
+		check("PvP without readiness is rejected", !ClassicControlService.setSpellAimTarget(player, opponent));
+		set(opponent.graze, "forcedDanmakuCombat", true);
+		check("ready PvP target remains eligible", ClassicControlService.setSpellAimTarget(player, opponent));
+		ClassicControlService.setEnabled(player, false);
+		check("mode exit clears focus", ClassicControlService.getSpellAimTarget(player) == null);
+		ClassicControlService.setEnabled(player, true);
+		ClassicControlService.setSpellAimTarget(player, enemy);
+		ClassicControlService.reset(player);
+		check("reset clears focus", ClassicControlService.getSpellAimTarget(player) == null);
+		ClassicControlService.setEnabled(player, true);
+		ClassicControlService.setSpellAimTarget(player, enemy);
+		set(player.graze, "forcedDanmakuCombat", false);
+		ClassicControlService.tick(player);
+		check("combat exit clears classic focus", !ClassicControlService.isEnabled(player)
+				&& ClassicControlService.getSpellAimTarget(player) == null);
+		ClassicControlService.clearAll();
+	}
+
+	private static final class TestAimEnemy extends net.minecraft.world.entity.monster.Zombie {
+		ServerLevel testLevel;
+		Vec3 testPosition;
+		boolean dead, ally, unpickable;
+		private TestAimEnemy() { super(null, null); }
+		void positionAt(Vec3 value) throws Exception {
+			testPosition = value;
+			Field position = Entity.class.getDeclaredField("position");
+			position.setAccessible(true);
+			position.set(this, value);
+		}
+		@Override public Level level() { return testLevel; }
+		@Override public Vec3 position() { return testPosition; }
+		@Override public boolean isAlive() { return !dead; }
+		@Override public boolean isPickable() { return !unpickable; }
+		@Override public boolean isAlliedTo(Entity entity) { return ally; }
 	}
 
 	private static void testHitCleanupAndActiveCards() throws Exception {

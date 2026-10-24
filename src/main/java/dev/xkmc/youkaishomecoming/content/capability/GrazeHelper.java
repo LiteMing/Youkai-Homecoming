@@ -5,6 +5,7 @@ import dev.xkmc.l2library.util.raytrace.RayTraceUtil;
 import dev.xkmc.l2serial.network.SerialPacketBase;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.compat.curios.CuriosManager;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.effect.BeatenEffect;
 import dev.xkmc.youkaishomecoming.content.entity.UntargetedPlayerSpellHostile;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
@@ -81,6 +82,11 @@ public class GrazeHelper {
 
 	@Nullable
 	public static LivingEntity resolveSpellTarget(Player player) {
+		LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
+		if (locked != null) {
+			addSession(player, locked);
+			return locked;
+		}
 		LivingEntity target = getAimedSpellTarget(player);
 		if (isValidPlayerSpellTarget(player, target)) {
 			if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return null;
@@ -158,6 +164,8 @@ public class GrazeHelper {
 	}
 
 	public static Vec3 getAimTarget(Player player, Vec3 origin) {
+		LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
+		if (locked != null) return locked.getEyePosition();
 		return origin.add(getAimDirection(player).scale(SPELL_TARGET_RANGE));
 	}
 

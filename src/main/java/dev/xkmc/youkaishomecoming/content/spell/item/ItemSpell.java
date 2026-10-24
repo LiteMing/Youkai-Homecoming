@@ -4,6 +4,7 @@ import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.Ticker;
 import net.minecraft.server.level.ServerLevel;
@@ -65,6 +66,8 @@ public class ItemSpell {
 	public boolean tick(Player player) {
 		if (!(player instanceof ServerPlayer sp)) return true;
 		var target = getTarget(sp.serverLevel());
+		var locked = ClassicControlService.getSpellAimTarget(sp);
+		if (locked != null) target = locked;
 		updateTargetPosition(player, target);
 		holder = new PlayerHolder(player, dir, this, target);
 		tickers.removeIf(e -> e.tick(holder, Wrappers.cast(this)));

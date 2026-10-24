@@ -125,3 +125,46 @@ Client-side Java integrations may instead listen for
 `dev.xkmc.youkaishomecoming.compat.stg.event.ClassicControlModeEvent` on the
 Forge event bus. Camera ownership and restoration remain with the camera mod or
 script; YH only publishes the accepted control-mode transition.
+
+### Explicit classic spell aim target (0.36.4)
+
+Client scripts can forward a living entity selected by their lock-on system:
+
+```js
+const YHClassicAim = Java.loadClass('dev.xkmc.youkaishomecoming.compat.stg.YHStgClient')
+YHClassicAim.setSpellAimTarget(lockedLivingEntity)
+// Release on Z up, unlock, camera exit, menu/focus/death gates or logout:
+YHClassicAim.setSpellAimTarget(null)
+```
+
+`setSpellAimTarget(@Nullable LivingEntity)` returns whether a request was queued,
+not whether the server accepted it. Send on target changes rather than every
+render frame. A disconnected client returns false; null may be sent after the
+classic toggle is cleared. Re-send after replacing the local player/world.
+
+The server accepts a target only for an alive, non-spectator player in an active
+danmaku session with classic controls enabled. It uses the existing player-spell
+eligibility rules, requires the same level and at most `SPELL_TARGET_RANGE`
+(currently 64 blocks), and excludes self, spectators, unpickable entities and
+allies in either direction. Player targets still require existing PvP consent.
+The API does not add arbitrary entities to selected damage targets or bypass
+spell permissions. Invalid requests clear the old focus. Stored focus is
+transient and revalidated on access/tick; mode exit, reset and disconnect clear it.
+
+An accepted focus takes priority in spell target resolution, aim-point helpers,
+dynamic player/entity proxy target getters, and the built-in item-spell runtime.
+Running spells can therefore observe a changed lock without being restarted.
+Releasing focus restores each runtime's existing targeting fallback. Only
+target-relative patterns consume it: fixed-direction patterns keep their authored
+directions, and already emitted projectiles keep their own movement behavior.
+
+The pack's `yh_classic_lockon_aim.js` forwards its current LockOn entity while
+physical Z and its owned classic camera are active, deduplicates requests across
+script reloads, and sends null on release. A missing API leaves client LockOn
+usable with one warning. The new C2S packet is appended after existing packet
+registrations so older packet IDs are unchanged; both sides need the same 0.36.4
+build. The released pack artifact promotes the validated scoped lock-on hotfix;
+unrelated pending workspace changes are not included.
+
+Focused headless regression: `./gradlew.bat runClassicSpellAimTargetTest`. This
+does not launch Minecraft or verify live packet delivery/rendering.

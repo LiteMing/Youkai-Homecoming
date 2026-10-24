@@ -401,6 +401,7 @@ public class ItemDanmakuEntity extends YHBaseDanmakuEntity implements ItemSuppli
 		if (!isErased)
 			super.markErased(kill);
 		tickData().removed = true;
+		tickData().stopTick = true;
 		isErased = true;
 	}
 

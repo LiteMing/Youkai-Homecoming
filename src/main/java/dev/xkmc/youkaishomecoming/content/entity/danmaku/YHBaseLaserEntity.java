@@ -120,6 +120,8 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 	/** Hit kind that produced the remembered disposition (needed when a tick has both hits). */
 	@Nullable
 	private SpellHitContext.HitType hitCallbackHitType = null;
+	/** True while the client is displaying a server-projected wall endpoint. */
+	private transient boolean serverBlockProjection;
 
 	/**
 	 * Claims the single on-hit callback slot for this laser instance.  Preview
@@ -150,6 +152,22 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 	@Nullable
 	public SpellHitContext.HitType hitCallbackHitType() {
 		return hitCallbackHitType;
+	}
+
+	/** Applies the authoritative server wall result to a virtual client laser. */
+	public void applyServerHitProjection(LaserHitDispositionEffect effect, double wallDistance) {
+		if (!level().isClientSide()) return;
+		if (effect == null || effect == LaserHitDispositionEffect.UNRESOLVED) {
+			hitCallbackDisposition = LaserHitDispositionEffect.UNRESOLVED;
+			hitCallbackHitType = null;
+			earlyTerminate = -1;
+			serverBlockProjection = false;
+			return;
+		}
+		hitCallbackDisposition = effect;
+		hitCallbackHitType = SpellHitContext.HitType.BLOCK;
+		earlyTerminate = Double.isFinite(wallDistance) && wallDistance >= 0 ? wallDistance : -1;
+		serverBlockProjection = true;
 	}
 
 	protected YHBaseLaserEntity(EntityType<? extends YHBaseLaserEntity> pEntityType, Level pLevel) {
@@ -418,9 +436,16 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		super.finishTick(data);
 		if (level().isClientSide()) {
 			Vec3 src = beamStartAt(data.moveDst == null ? position() : data.moveDst);
-			earlyTerminate = data.blockHit == null ? -1 : src.distanceTo(data.blockHit.getLocation());
+			if (data.blockHit != null) {
+				earlyTerminate = src.distanceTo(data.blockHit.getLocation());
+				serverBlockProjection = false;
+			} else if (!serverBlockProjection) {
+				earlyTerminate = -1;
+			}
 		} else if (data.blockHit == null) {
+			boolean clearedBlock = activeBlockHit != null;
 			activeBlockHit = null;
+			if (clearedBlock) syncBlockProjectionClear();
 		}
 		// Per-tick trail action (mirror ItemDanmakuEntity.commitPreMoveEffects).
 		// Like danmaku, the hook is transient (server-only); the client copy has no onTrail.
@@ -532,10 +557,12 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		if (blockHit != null) {
 			Vec3 hitPos = blockHit.getLocation();
 			BlockPos blockPos = blockHit.getBlockPos();
+			boolean blockChanged = !blockPos.equals(activeBlockHit);
 			SpellHitContext hitContext = createBlockHitContext(blockHit, geometry);
 			if (hitCallbackDisposition == LaserHitDispositionEffect.KEEP
 					&& hitCallbackHitType == SpellHitContext.HitType.BLOCK) {
 				activeBlockHit = blockPos;
+				if (blockChanged) syncBlockProjection(LaserHitDispositionEffect.KEEP, hitPos, geometry);
 				return;
 			}
 			if (!blockPos.equals(activeBlockHit) && onHitBlockAction != null && tryConsumeHitCallback()) {
@@ -545,11 +572,13 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 					rememberHitCallbackDisposition(effect, hitContext.hitType());
 					if (applyLaserHitDisposition(effect, hitContext)) return;
 					activeBlockHit = blockPos;
+					syncBlockProjection(effect, hitPos, geometry);
 					return;
 				}
 			}
 			activeBlockHit = blockPos;
-			switch (LaserBlockHitEffect.from(hitBehaviorBlock)) {
+			LaserBlockHitEffect blockEffect = LaserBlockHitEffect.from(hitBehaviorBlock);
+			switch (blockEffect) {
 				case PASS_THROUGH -> {
 				}
 				case CLIP_ONLY -> {
@@ -558,7 +587,30 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 						hitContext.callbackContext().orElseThrow().asExpiry(hitPos, getDeltaMovement()));
 				case CLIP_AND_SUPPRESS_EXPIRY -> suppressExpiryAction();
 			}
+			if (blockChanged) syncBlockProjection(switch (blockEffect) {
+				case PASS_THROUGH -> LaserHitDispositionEffect.KEEP;
+				case CLIP_ONLY, CLIP_AND_SUPPRESS_EXPIRY -> LaserHitDispositionEffect.DISCARD;
+				case CLIP_AND_RUN_EXPIRY -> LaserHitDispositionEffect.EXPIRE;
+			}, hitPos, geometry);
 		}
+	}
+
+	private void syncBlockProjection(LaserHitDispositionEffect effect, Vec3 hitPos, LaserGeometry geometry) {
+		if (level().isClientSide() || !(getOwner() instanceof LivingEntity owner)) return;
+		Vec3 source = geometry.start();
+		double distance = source.distanceTo(hitPos);
+		dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toTrackingPlayers(
+				new dev.xkmc.fastprojectileapi.render.virtual.DanmakuLaserHitSyncPacket(
+						getId(), effect, distance),
+				dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager.trackingEntity(owner));
+	}
+
+	private void syncBlockProjectionClear() {
+		if (level().isClientSide() || !(getOwner() instanceof LivingEntity owner)) return;
+		dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toTrackingPlayers(
+				new dev.xkmc.fastprojectileapi.render.virtual.DanmakuLaserHitSyncPacket(
+						getId(), LaserHitDispositionEffect.UNRESOLVED, -1),
+				dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager.trackingEntity(owner));
 	}
 
 	private void expireLaserNow() {

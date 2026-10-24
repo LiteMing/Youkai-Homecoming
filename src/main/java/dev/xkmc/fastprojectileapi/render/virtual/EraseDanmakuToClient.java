@@ -23,6 +23,7 @@ public class EraseDanmakuToClient extends SerialPacketBase {
 
 	@Override
 	public void handle(NetworkEvent.Context context) {
-		DanmakuClientHandler.erase(id, kill);
+		context.enqueueWork(() -> DanmakuClientHandler.erase(id, kill));
+		context.setPacketHandled(true);
 	}
 }

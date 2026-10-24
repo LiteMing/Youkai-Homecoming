@@ -17,10 +17,13 @@ import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuRenderer;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.LaserHitDispositionEffect;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.TextDanmakuRenderer;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DanmakuItem;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
@@ -92,6 +95,16 @@ public class ClientDanmakuCache {
 	private final Level level;
 	private final LinkedList<SimplifiedProjectile> all = new LinkedList<>();
 	private final Int2ObjectOpenHashMap<SimplifiedProjectile> map = new Int2ObjectOpenHashMap<>(2048);
+	/**
+	 * IDs erased before their spawn packet was processed.  Network packets are
+	 * normally ordered, but spawn and batched erase requests can be produced by
+	 * different tick paths; keeping a short tombstone makes discard authoritative
+	 * even when the client observes them in the opposite order.
+	 */
+	private final Int2LongOpenHashMap erasedIds = new Int2LongOpenHashMap();
+	private final Int2ObjectOpenHashMap<PendingLaserProjection> pendingLaserProjections = new Int2ObjectOpenHashMap<>();
+	private static final long ERASE_TOMBSTONE_TICKS = 200L;
+	private static final long LASER_PROJECTION_TICKS = 200L;
 
 
 	public ClientDanmakuCache(Level level) {
@@ -99,8 +112,24 @@ public class ClientDanmakuCache {
 	}
 
 	public void add(SimplifiedProjectile sp) {
+		long now = level.getGameTime();
+		long expires = erasedIds.getOrDefault(sp.getId(), Long.MIN_VALUE);
+		if (expires != Long.MIN_VALUE) {
+			if (expires >= now) {
+				sp.markErased(false);
+				return;
+			}
+			erasedIds.remove(sp.getId());
+		}
+		// Duplicate spawn packets must not create a second local projectile with
+		// the same server ID.  Motion corrections use a dedicated packet instead.
+		if (map.containsKey(sp.getId())) return;
 		all.add(sp);
 		map.put(sp.getId(), sp);
+		PendingLaserProjection projection = pendingLaserProjections.remove(sp.getId());
+		if (projection != null && projection.expiresAt >= now && sp instanceof YHBaseLaserEntity laser) {
+			laser.applyServerHitProjection(projection.disposition, projection.wallDistance);
+		}
 	}
 
 	/**
@@ -121,13 +150,38 @@ public class ClientDanmakuCache {
 	}
 
 	public void erase(int id, boolean kill) {
+		erasedIds.put(id, level.getGameTime() + ERASE_TOMBSTONE_TICKS);
+		pendingLaserProjections.remove(id);
 		var e = map.get(id);
 		if (e != null) {
 			e.markErased(kill);
+			// Erase packets are authoritative. Remove the entry before the next
+			// render pass so a discarded laser cannot leave a one-frame afterimage.
+			map.remove(id);
+			all.remove(e);
 		}
 	}
 
+	public void applyLaserHitProjection(int id, LaserHitDispositionEffect disposition,
+			double wallDistance) {
+		var e = map.get(id);
+		if (e instanceof YHBaseLaserEntity laser) {
+			laser.applyServerHitProjection(disposition, wallDistance);
+			return;
+		}
+		pendingLaserProjections.put(id, new PendingLaserProjection(disposition, wallDistance,
+				level.getGameTime() + LASER_PROJECTION_TICKS));
+	}
+
 	public void tick() {
+		if (!erasedIds.isEmpty()) {
+			long now = level.getGameTime();
+			erasedIds.int2LongEntrySet().removeIf(entry -> entry.getLongValue() < now);
+		}
+		if (!pendingLaserProjections.isEmpty()) {
+			long now = level.getGameTime();
+			pendingLaserProjections.int2ObjectEntrySet().removeIf(entry -> entry.getValue().expiresAt < now);
+		}
 		int size = all.size();
 		if (size == 0) return;
 
@@ -209,6 +263,10 @@ public class ClientDanmakuCache {
 		}
 	}
 
+	private record PendingLaserProjection(LaserHitDispositionEffect disposition,
+			double wallDistance, long expiresAt) {
+	}
+
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	public void renderAll(Camera cam, Frustum frustum, PoseStack pose, float pTick, MultiBufferSource.BufferSource buffer) {
 		YsmProjectileRenderBridge.beginFrame(Minecraft.getInstance().level);
@@ -232,6 +290,7 @@ public class ClientDanmakuCache {
 		Map<String, Integer> ysmInstances = new HashMap<>();
 
 		for (var e : all) {
+			if (!e.isValid()) continue;
 			// Billboard fast path for ItemDanmakuEntity
 			if (e instanceof ItemDanmakuEntity danmaku) {
 				DanmakuItem item = danmaku.getItem().getItem() instanceof DanmakuItem di ? di : null;

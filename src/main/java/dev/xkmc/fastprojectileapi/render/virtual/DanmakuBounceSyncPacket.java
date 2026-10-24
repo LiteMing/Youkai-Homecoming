@@ -46,8 +46,11 @@ public class DanmakuBounceSyncPacket extends SerialPacketBase {
 
 	@Override
 	public void handle(NetworkEvent.Context ctx) {
-		// Keep client world/cache types out of the class constructed and serialized by the server.
-		DanmakuClientHandler.applyMotionReset(entityId, new Vec3(posX, posY, posZ),
-				new Vec3(velX, velY, velZ), bounceCount, resetKind);
+		ctx.enqueueWork(() -> {
+			// Keep client world/cache types out of the class constructed and serialized by the server.
+			DanmakuClientHandler.applyMotionReset(entityId, new Vec3(posX, posY, posZ),
+					new Vec3(velX, velY, velZ), bounceCount, resetKind);
+		});
+		ctx.setPacketHandled(true);
 	}
 }

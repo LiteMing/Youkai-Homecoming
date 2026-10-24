@@ -2,6 +2,7 @@ package dev.xkmc.fastprojectileapi.render.virtual;
 
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.LaserHitDispositionEffect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -49,6 +50,13 @@ class DanmakuClientHandler {
 			e.setPosRaw(pos.x, pos.y, pos.z);
 			e.snapMotionAndRotation(vel);
 		}
+	}
+
+	public static void applyLaserHitProjection(int id, LaserHitDispositionEffect disposition,
+			double wallDistance) {
+		var level = Minecraft.getInstance().level;
+		if (level == null) return;
+		ClientDanmakuCache.get(level).applyLaserHitProjection(id, disposition, wallDistance);
 	}
 
 }

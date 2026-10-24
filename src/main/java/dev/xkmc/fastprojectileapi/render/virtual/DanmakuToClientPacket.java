@@ -74,17 +74,23 @@ public class DanmakuToClientPacket extends SerialPacketBase {
 
 	@Override
 	public void handle(NetworkEvent.Context ctx) {
-		var buffer = Unpooled.wrappedBuffer(data);
-		for (var dat : entities) {
-			var type = BuiltInRegistries.ENTITY_TYPE.getHolder(dat.typeId);
-			if (type.isEmpty()) break;
-			Entity e = DanmakuClientHandler.create(type.get().value());
-			if (!(e instanceof SimplifiedProjectile sp)) break;
-			dat.restore(e);
-			sp.readSpawnData(new FriendlyByteBuf(buffer));
-			DanmakuClientHandler.add(sp);
-		}
-		buffer.release();
+		ctx.enqueueWork(() -> {
+			var buffer = Unpooled.wrappedBuffer(data);
+			try {
+				for (var dat : entities) {
+					var type = BuiltInRegistries.ENTITY_TYPE.getHolder(dat.typeId);
+					if (type.isEmpty()) break;
+					Entity e = DanmakuClientHandler.create(type.get().value());
+					if (!(e instanceof SimplifiedProjectile sp)) break;
+					dat.restore(e);
+					sp.readSpawnData(new FriendlyByteBuf(buffer));
+					DanmakuClientHandler.add(sp);
+				}
+			} finally {
+				buffer.release();
+			}
+		});
+		ctx.setPacketHandled(true);
 	}
 
 }

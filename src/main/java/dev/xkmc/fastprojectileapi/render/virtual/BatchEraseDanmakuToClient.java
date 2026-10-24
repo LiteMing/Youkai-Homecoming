@@ -33,10 +33,13 @@ public class BatchEraseDanmakuToClient extends SerialPacketBase {
 
 	@Override
 	public void handle(NetworkEvent.Context ctx) {
-		for (int i = 0; i < ids.length; i++) {
-			boolean kill = i < 64 && (killMask & (1L << i)) != 0;
-			DanmakuClientHandler.erase(ids[i], kill);
-		}
+		ctx.enqueueWork(() -> {
+			for (int i = 0; i < ids.length; i++) {
+				boolean kill = i < 64 && (killMask & (1L << i)) != 0;
+				DanmakuClientHandler.erase(ids[i], kill);
+			}
+		});
+		ctx.setPacketHandled(true);
 	}
 
 }

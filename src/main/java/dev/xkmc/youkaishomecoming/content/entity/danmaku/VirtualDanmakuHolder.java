@@ -105,7 +105,14 @@ public class VirtualDanmakuHolder {
 			}
 			allDanmakus.subList(w, allDanmakus.size()).clear();
 			allDanmakus.addAll(temp);
-			DanmakuManager.send(trackingHost, toBeSent);
+			// A projectile can be spawned and hit in the same server tick.  Its
+			// erase packet is buffered by markErased(), but sending the spawn first
+			// leaves a client-side projectile alive until the next packet boundary.
+			// Only publish projectiles that survived the authoritative tick.
+			if (!toBeSent.isEmpty()) {
+				toBeSent.removeIf(projectile -> !projectile.isValid() || projectile.isRemoved());
+				if (!toBeSent.isEmpty()) DanmakuManager.send(trackingHost, toBeSent);
+			}
 		}
 		temp = null;
 		toBeSent.clear();

@@ -110,6 +110,7 @@ public class YoukaisHomecoming {
 			e -> e.create(EraseDanmakuToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(BatchEraseDanmakuToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.fastprojectileapi.render.virtual.DanmakuBounceSyncPacket.class, NetworkDirection.PLAY_TO_CLIENT),
+			e -> e.create(dev.xkmc.fastprojectileapi.render.virtual.DanmakuLaserHitSyncPacket.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(SpellStateToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(SpellCircleStateToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(SpellCircleDefinitionToClient.class, NetworkDirection.PLAY_TO_CLIENT),

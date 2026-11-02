@@ -425,7 +425,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue smallFairyStrength;
 
 		// 0.28: bounded, server-authored model presentation requests.
-		public final ForgeConfigSpec.IntValue modelHintMaxTicks;
+		public final ForgeConfigSpec.IntValue modelClipMaxTicks;
 		public final ForgeConfigSpec.DoubleValue modelPresentationWalkSpeed;
 		public final ForgeConfigSpec.IntValue spellCardPresentationTicks;
 
@@ -918,7 +918,7 @@ public class YHModConfig {
 
 			builder.translation("config.youkaishomecoming.common.model_presentation").push("model_presentation");
 			{
-				modelHintMaxTicks = builder.comment("Maximum spell-side model hint duration, in ticks.").defineInRange("hintMaxTicks", 72000, 1, Integer.MAX_VALUE);
+				modelClipMaxTicks = builder.comment("Maximum spell-side exact model clip duration, in ticks.").defineInRange("clipMaxTicks", 72000, 1, Integer.MAX_VALUE);
 				modelPresentationWalkSpeed = builder.comment("Minimum horizontal blocks per tick for the model WALK signal; presentation only.")
 						.translation("config.youkaishomecoming.common.model_presentation.walkSpeed")
 						.defineInRange("walkSpeed", 0.05, 0.0, 1.0);

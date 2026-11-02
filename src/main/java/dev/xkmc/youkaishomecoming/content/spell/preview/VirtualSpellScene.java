@@ -555,7 +555,8 @@ public class VirtualSpellScene {
 			holder.clearYsmRenderOverride();
 			// Clearing bullets resets the local clock, but does not turn a spell switch into battle entry.
 			holder.setYsmSignals(new dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals(
-					signals.state(), 0, signals.stateSequence(), signals.combat(), Map.of()));
+					signals.state(), 0, signals.stateSequence(), signals.combatMode(), 0,
+					signals.combatModeSequence(), signals.combat(), Map.of()));
 		}
 		this.definition = definition;
 		this.runtime = new SpellRuntime(definition);

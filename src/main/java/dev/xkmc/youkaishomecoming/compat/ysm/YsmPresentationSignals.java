@@ -33,7 +33,7 @@ public record YsmPresentationSignals(Trigger state, long stateAt, long stateSequ
 		}
 
 		public static CombatMode parse(String value) {
-			return value == null || value.isBlank() ? NONE : valueOf(value.toUpperCase(java.util.Locale.ROOT));
+			return valueOf(value.toUpperCase(java.util.Locale.ROOT));
 		}
 	}
 
@@ -45,13 +45,6 @@ public record YsmPresentationSignals(Trigger state, long stateAt, long stateSequ
 	private static final Event NONE = new Event(-1, 0);
 	public static final YsmPresentationSignals EMPTY = new YsmPresentationSignals(
 			Trigger.IDLE, 0, 0, CombatMode.NONE, 0, 0, false, Map.of());
-
-	/** Compatibility constructor for isolated previews and old serialized callers. */
-	public YsmPresentationSignals(Trigger state, long stateAt, long stateSequence,
-			boolean combat, Map<Trigger, Event> events) {
-		this(state, stateAt, stateSequence, combat ? CombatMode.STG : CombatMode.NONE,
-				stateAt, 0, combat, events);
-	}
 
 	public YsmPresentationSignals {
 		if (state == null || state.event() || state.combatCondition() || combatMode == null || stateAt < 0 || stateSequence < 0

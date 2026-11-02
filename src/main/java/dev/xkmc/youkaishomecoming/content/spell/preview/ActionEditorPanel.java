@@ -100,7 +100,7 @@ public class ActionEditorPanel {
 	private java.util.function.Supplier<List<ResourceLocation>> spellOptionsSupplier = List::of;
 	private java.util.function.Supplier<String> ysmPreviewModel = () -> "";
 	/** UI-only model context for the hint picker on a ysm_render action. */
-	private String ysmHintCatalogModel = "";
+	private String ysmClipCatalogModel = "";
 	private String spellTitleImageNamespace = "";
 	private EditBox spellTitleImageEditBox;
 	private int spellTitleImageCatalogVersion = -1;
@@ -172,7 +172,7 @@ public class ActionEditorPanel {
 		ActionListPanel.ActionPath path = actionPathSupplier.get();
 		if (action == currentAction && index == actionIndex
 				&& java.util.Objects.equals(path, currentActionPath)) return;
-		if (index != actionIndex || !java.util.Objects.equals(path, currentActionPath)) ysmHintCatalogModel = "";
+		if (index != actionIndex || !java.util.Objects.equals(path, currentActionPath)) ysmClipCatalogModel = "";
 		spellTitleImageNamespace = SpellInitializationLinks.unwrap(action) instanceof ShowSpellTitleAction title
 				? title.presentation().background().map(ResourceLocation::getNamespace).orElse("") : "";
 		// Save current scroll state before switching
@@ -2407,21 +2407,21 @@ public class ActionEditorPanel {
 	// --- YSM Hint rows ---
 
 	private void buildYsmRenderRows(YsmRenderAction yra) {
-		String model = ysmHintCatalogModel;
+		String model = ysmClipCatalogModel;
 		if (model.isBlank()) {
-			model = YsmModelCatalogBridge.modelForHint(yra.hint(), ysmPreviewModel.get());
-			ysmHintCatalogModel = model;
+			model = YsmModelCatalogBridge.modelForClip(yra.clip(), ysmPreviewModel.get());
+			ysmClipCatalogModel = model;
 		}
 		addYsmCatalogRow(ysmLabel("action.model"), model, YsmModelCatalogBridge::modelIds,
-				value -> ysmHintCatalogModel = value);
+				value -> ysmClipCatalogModel = value);
 		rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.literal(
-				SpellEditorLocalization.text("youkaishomecoming.spell_editor.catalog.hint_model_help"))));
-		addYsmHintRow(() -> ysmHintCatalogModel, yra.hint(),
-				v -> notifySimple(old -> ((YsmRenderAction) old).withHint(v), false));
+				SpellEditorLocalization.text("youkaishomecoming.spell_editor.catalog.clip_model_help"))));
+		addYsmClipRow(() -> ysmClipCatalogModel, yra.clip(),
+				v -> notifySimple(old -> ((YsmRenderAction) old).withClip(v), false));
 		addIntRow(ysmLabel("action.duration"), yra.duration(), v ->
 				notifySimple(old -> ((YsmRenderAction) old).withDuration(v)));
 		rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.translatable(
-				"youkaishomecoming.spell_editor.ysm_hint.help")));
+				"youkaishomecoming.spell_editor.ysm_clip.help")));
 	}
 
 	private void addYsmModelRow(String current, Consumer<String> onChange) {
@@ -2441,15 +2441,15 @@ public class ActionEditorPanel {
 		completionLabelFunctions.put(editBox, YsmModelCatalogBridge::leaf);
 	}
 
-	private void addYsmHintRow(Supplier<String> modelSupplier, String current, Consumer<String> onChange) {
-		EditBox editBox = addSuggestStringRow(ysmLabel("action.hint"), current,
-				() -> ysmHintOptions(modelSupplier.get()), onChange);
+	private void addYsmClipRow(Supplier<String> modelSupplier, String current, Consumer<String> onChange) {
+		EditBox editBox = addSuggestStringRow(ysmLabel("action.clip"), current,
+				() -> ysmClipOptions(modelSupplier.get()), onChange);
 		catalogTargets.add(editBox);
 		completionFolderFunctions.put(editBox, YsmModelCatalogBridge::animationGroup);
 		completionLabelFunctions.put(editBox, Function.identity());
 	}
 
-	private static List<String> ysmHintOptions(String model) {
+	private static List<String> ysmClipOptions(String model) {
 		Set<String> options = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 		if (model == null || model.isBlank()) return List.of();
 		for (String hint : YSMClientCompat.loadedAnimationNames(model)) {
@@ -2710,14 +2710,14 @@ public class ActionEditorPanel {
 					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withModel(v)), true));
 			addSuggestStringRow("Texture", ysm.texture(), () -> YSMClientCompat.loadedTextureNames(ysm.model()), v ->
 					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withTexture(v))));
-			addYsmHintRow(() -> {
+			addYsmClipRow(() -> {
 				if (SpellInitializationLinks.unwrap(currentAction) instanceof SpawnShooterAction latest) {
 					return latest.ysm().model();
 				}
 				return ysm.model();
-			}, ysm.hint(),
+			}, ysm.clip(),
 				v -> notifySimple(old -> ((SpawnShooterAction) old).withYsm(
-						((SpawnShooterAction) old).ysm().withHint(v)), false));
+						((SpawnShooterAction) old).ysm().withClip(v)), false));
 			addIntRow(ysmLabel("action.duration"), ysm.duration(), v ->
 				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withDuration(v))));
 			addStringOptionRow("Expire Fields", ysmClearTargets(), ysmClearTargetLabels(), normalizeYsmClearTarget(ysm.clearTarget(), "changed"), v ->

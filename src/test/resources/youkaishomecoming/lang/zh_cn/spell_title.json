@@ -43,7 +43,7 @@
 	"youkaishomecoming.spell_editor.invulnerable.freeze_on_tick_help": "默认关闭。开启后在无敌节点后插入独立的冻结 onTick 节点，并默认复制无敌时长；关闭会保留已调时长。",
 	"youkaishomecoming.spell_editor.freeze_on_tick.duration": "冻结时长 tick",
 	"youkaishomecoming.spell_editor.freeze_on_tick.help": "暂停普通 onTick 的计时、延迟/连发后续批次、子符卡与阶段转换，到期从原进度继续。不会授予无敌，也不冻结 Boss 的 AI、导航或速度；放在普通 onTick 中的施法者移动节点会随该时钟暂停。0 tick 立即解除。",
-	"youkaishomecoming.spell_editor.ysm_hint.help": "作用于实际施法者，玩家与 Boss 共用动画回退规则，使用施法者当前模型。按世界 tick 计时，0 表示持续到清除或符卡结束；hint 留空立即清除。模型缺少候选动画时保留原有动画。",
+	"youkaishomecoming.spell_editor.ysm_clip.help": "在实际施法者当前模型上播放一个精确动画，适用于玩家与 Boss。按世界 tick 计时，0 表示持续到清除或符卡结束；动画名留空立即清除。模型缺少该动画时保留正常动画，不猜测替代动作。",
 	"youkaishomecoming.spell_editor.invulnerable.help": "仅保护施法的妖怪或 Boss。100 tick 为 5 秒，0 立即解除；重复执行会重新计时，符卡重置或结束时解除。不会让玩家无敌，也不会暂停 onTick、AI、导航或移动。",
   "youkaishomecoming.spell_editor.init.battle_duration": "符卡时限 tick",
   "youkaishomecoming.spell_editor.init.declaration": "宣言衔接（可选）",

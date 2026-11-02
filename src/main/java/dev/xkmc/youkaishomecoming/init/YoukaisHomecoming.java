@@ -133,7 +133,6 @@ public class YoukaisHomecoming {
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.certification.network.CertifiedSpellSnapshotToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.client.SpellCardActivationToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.feedback.SpellFeedbackPacket.class, NetworkDirection.PLAY_TO_CLIENT),
-			e -> e.create(dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellHintToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(PvpDuelInviteToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer.class, NetworkDirection.PLAY_TO_SERVER));
 

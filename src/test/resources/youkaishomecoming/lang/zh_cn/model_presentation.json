@@ -5,6 +5,6 @@
   "config.youkaishomecoming.common.model_presentation.tooltip": "服务端模型表现请求的默认时长与安全上限；不影响战斗判定",
   "config.youkaishomecoming.common.model_presentation.spellCardPresentationTicks": "符卡展示持续时间",
   "config.youkaishomecoming.common.model_presentation.spellCardPresentationTicks.tooltip": "符卡动作未指定 duration 时，符卡物品在 Boss 身边展示的默认 tick 数",
-  "config.youkaishomecoming.common.model_presentation.hintMaxTicks": "符卡模型提示最长持续时间",
-  "config.youkaishomecoming.common.model_presentation.hintMaxTicks.tooltip": "符卡动作提供的模型提示最长 tick 数；通用预设持续时间由 OpenYSM 管理"
+  "config.youkaishomecoming.common.model_presentation.clipMaxTicks": "符卡动画最长持续时间",
+  "config.youkaishomecoming.common.model_presentation.clipMaxTicks.tooltip": "符卡动作指定动画的最长 tick 数；通用预设持续时间由 OpenYSM 管理"
 }

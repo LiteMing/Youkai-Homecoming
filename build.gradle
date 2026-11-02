@@ -225,6 +225,14 @@ tasks.register('runModelPresentationTest', JavaExec) {
     dependsOn tasks.named('testClasses')
 }
 
+tasks.register('runSpellPresentationTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify exact spell clip schema and caster routing without launching Minecraft.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.compat.ysm.SpellPresentationTest'
+    dependsOn tasks.named('testClasses')
+}
+
 mixin {
     add sourceSets.main, "${modid}.refmap.json"
     config "${modid}.mixins.json"

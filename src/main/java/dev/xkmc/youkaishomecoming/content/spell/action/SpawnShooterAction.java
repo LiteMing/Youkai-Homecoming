@@ -115,7 +115,7 @@ public record SpawnShooterAction(
 
     public String ysmModel() { return ysm.model(); }
     public String ysmTexture() { return ysm.texture(); }
-    public String ysmAnimation() { return ysm.hint(); }
+    public String ysmAnimation() { return ysm.clip(); }
     public int ysmDuration() { return ysm.duration(); }
     public String ysmClearTarget() { return ysm.clearTarget(); }
 
@@ -163,7 +163,7 @@ public record SpawnShooterAction(
     public SpawnShooterAction withYsm(YsmRenderConfig value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover, value == null ? YsmRenderConfig.EMPTY : value, targetable, body); }
     public SpawnShooterAction withYsmModel(String value) { return withYsm(ysm.withModel(value)); }
     public SpawnShooterAction withYsmTexture(String value) { return withYsm(ysm.withTexture(value)); }
-    public SpawnShooterAction withYsmAnimation(String value) { return withYsm(ysm.withHint(value)); }
+    public SpawnShooterAction withYsmAnimation(String value) { return withYsm(ysm.withClip(value)); }
     public SpawnShooterAction withYsmDuration(int value) { return withYsm(ysm.withDuration(value)); }
     public SpawnShooterAction withYsmClearTarget(String value) { return withYsm(ysm.withClearTarget(value)); }
 

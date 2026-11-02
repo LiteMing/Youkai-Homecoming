@@ -1,8 +1,6 @@
 package dev.xkmc.youkaishomecoming.compat.ysm;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.xkmc.youkaishomecoming.content.entity.boss.BossYoukaiEntity;
-import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiRenderer;
 import dev.xkmc.youkaishomecoming.content.entity.reimu.ReimuRenderer;
@@ -12,11 +10,8 @@ import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterRenderer;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.Vec3;
 import java.util.List;
-import java.util.ArrayList;
 import rip.ysm.api.client.ExternalModelRenderAPI;
-import rip.ysm.api.client.ExternalLivingPresentationAPI;
 import rip.ysm.api.client.EntityPresentationClientAPI;
 import rip.ysm.api.entity.EntityModelBindingAPI;
 
@@ -34,13 +29,53 @@ public final class YSMClientCompat {
                 renderer -> renderer instanceof GeneralYoukaiRenderer<?> || renderer instanceof ReimuRenderer
                         || renderer instanceof CirnoRenderer || renderer instanceof RumiaRenderer
                         || renderer instanceof ShooterRenderer<?>);
-        EntityPresentationClientAPI.registerProvider("youkaishomecoming", (entity, model) -> {
-            if (!(entity instanceof LivingEntity living) || !(entity instanceof YsmRenderOverrideTarget)) return null;
-            var value = YsmClientPresentation.resolve(living, model);
-            var body = value.body();
-            return new EntityPresentationClientAPI.Presentation(selectAnimation(living, model, value),
-                    body == null ? "" : body.clip(), body == null ? "" : body.replayKey(),
-                    value.parameters(), value.beaten());
+        EntityPresentationClientAPI.registerSignalProvider("youkaishomecoming", (entity, model) -> {
+            if (!(entity instanceof LivingEntity living)) return null;
+            var states = new java.util.ArrayList<rip.ysm.api.PresentationSignalAPI.State>();
+            var events = new java.util.ArrayList<rip.ysm.api.PresentationSignalAPI.Occurrence>();
+            boolean protectedBody = isBeatenProjection(living);
+            float resting = protectedBody ? 1 : 0;
+            if (entity instanceof YsmRenderOverrideTarget target) {
+                var signals = target.getYsmSignals();
+                var phase = signals.state();
+                long since = signals.stateAt();
+                long now = target.getYsmPresentationTime();
+                if (living instanceof YoukaiEntity youkai) {
+                    if (youkai.isBeaten()) {
+                        phase = switch (youkai.getBeatenPhase()) {
+                            case YoukaiEntity.BEATEN_DEFEAT -> YsmPresentationSignals.Trigger.DEFEAT;
+                            case YoukaiEntity.BEATEN_FALLING -> YsmPresentationSignals.Trigger.FALLING;
+                            default -> YsmPresentationSignals.Trigger.PRONE;
+                        };
+                        since = Math.max(0, now - youkai.getBeatenPhaseTicks());
+                    } else if (phase.beaten()) phase = YsmPresentationSignals.Trigger.IDLE;
+                }
+                protectedBody |= phase.beaten();
+                if (phase.beaten()) {
+                    float age = Math.max(0, now - since);
+                    resting = switch (phase) {
+                        case DEFEAT -> Math.min(0.5f, age / YoukaiEntity.DEFEAT_ANIMATION_TICKS * 0.5f);
+                        case FALLING -> 0.5f + Math.min(0.5f, age / YoukaiEntity.FALL_ANIMATION_MIN_TICKS * 0.5f);
+                        default -> 1;
+                    };
+                }
+                states.add(new rip.ysm.api.PresentationSignalAPI.State(phase.id(), since));
+                if (!protectedBody) {
+                    if (signals.combatMode().trigger() != null) states.add(new rip.ysm.api.PresentationSignalAPI.State(
+                            signals.combatMode().trigger().id(), signals.combatModeAt()));
+                    signals.events().forEach((key, event) -> {
+                        if ((key == YsmPresentationSignals.Trigger.ENTER_COMBAT || key == YsmPresentationSignals.Trigger.SPELL_SWITCH) && !signals.combat()) return;
+                        events.add(new rip.ysm.api.PresentationSignalAPI.Occurrence(key.id(), event.at(), event.sequence()));
+                    });
+                }
+            }
+            var parameters = YsmClientPresentation.previewParameters(living);
+            if (parameters == null) {
+                var binding = YSMCompatConfig.defaultBinding(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
+                parameters = binding != null && YsmModelPaths.same(binding.modelId(), model) ? binding.parameters() : java.util.Map.of();
+            }
+            return new rip.ysm.api.PresentationSignalAPI.Snapshot(states, events, parameters,
+                    new rip.ysm.api.PresentationSignalAPI.Constraints(protectedBody, resting));
         });
     }
     public static boolean delegateRender(LivingEntity entity, float yaw, float tick, PoseStack pose, MultiBufferSource buffer, int light) {
@@ -54,96 +89,17 @@ public final class YSMClientCompat {
         if (model.isBlank()) return false;
         delegatedRenderDepth++;
         try {
-            return ExternalModelRenderAPI.render(entity, model, texture, null, yaw, entity.getXRot(), tick, pose, buffer, light);
+            String clip = entity instanceof YsmRenderOverrideTarget target ? target.getYsmAnimationOverride() : null;
+            if (YsmClientPresentation.isPreview(entity) && entity instanceof YsmRenderOverrideTarget target)
+                EntityPresentationClientAPI.previewSignals(entity, model, clip, target.getYsmPresentationTime());
+            return ExternalModelRenderAPI.render(entity, model, texture, clip, yaw, entity.getXRot(), tick, pose, buffer, light);
         } finally { delegatedRenderDepth--; }
     }
     public static List<String> loadedModelIds() { return isLoaded() ? ExternalModelRenderAPI.getLoadedModelReferences() : List.of(); }
     public static List<String> loadedTextureNames(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelTextureNames(model) : List.of(); }
     public static List<String> loadedAnimationNames(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelAnimationNames(model) : List.of(); }
     public static String defaultTextureName(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelDefaultTextureName(model) : "default"; }
-	private static String selectAnimation(LivingEntity e, String modelId, YsmPresentationResolver.Resolved presentation) {
-		String mappedBeaten = presentation.beaten() && presentation.body() != null ? presentation.body().clip() + "+" : "";
-		if (e instanceof YoukaiEntity youkai && youkai.isBeaten()) {
-			// Route beaten poses through the special= group: the base-predicate keys
-			// (defeat/falling/climbing) are only consumed when OpenYSM's base controller runs,
-			// which model state machines can replace. The cap controller resolves special=
-			// via resolveSpecialAnimationHint with a + fallback chain, so any model works:
-			// own beaten_* animations first, then ubiquitous generic ones.
-			// The prone phase also carries the sleep token: OpenYSM reads it as the external
-			// virtual sleep state (ctrl.sleep / v.is_sleep / q.is_sleeping and the sleep base
-			// animation). Models that rotate the body inside the clip need that state; the
-			// renderer never applies a lying-down rotation on the delegated path.
-			String fallback = switch (youkai.getBeatenPhase()) {
-				case YoukaiEntity.BEATEN_DEFEAT -> "special=beaten_defeat+defeat+death+die+attacked";
-				case YoukaiEntity.BEATEN_FALLING -> "special=beaten_falling+falling+fall+jump+fly";
-				case YoukaiEntity.BEATEN_PRONE -> "special=beaten_prone+prone+climbing+climb+sleep sleep";
-				default -> "special=beaten_defeat+defeat+death+die+attacked";
-			};
-			return "special=" + mappedBeaten + fallback.substring("special=".length());
-		}
-		if (e.hasEffect(YHEffects.BEATEN.get())) {
-			return "special=" + mappedBeaten + "beaten_prone+prone+climbing+climb+sleep sleep";
-		}
-		// Isolated previews use the same signal composition without assigning effects or physical poses.
-		if (presentation.beaten() && e instanceof YsmRenderOverrideTarget target) {
-			return "special=" + mappedBeaten + switch (target.getYsmSignals().state()) {
-				case DEFEAT -> "beaten_defeat+defeat+death+die+attacked";
-				case FALLING -> "beaten_falling+falling+fall+jump+fly";
-				default -> "beaten_prone+prone+climbing+climb+sleep sleep";
-			};
-		}
-		Vec3 motion = e.getDeltaMovement();
-		double horizontalSpeedSqr = motion.x * motion.x + motion.z * motion.z;
-		boolean flying = e.isNoGravity();
-		if (e instanceof GeneralYoukaiEntity youkai) {
-			flying |= youkai.isFlying();
-			if (youkai instanceof BossYoukaiEntity && youkai.isAggressive()) {
-				flying = true;
-			}
-		}
-		boolean angry = isAngryExpression(e);
-		String overrideHint = YsmSpellHintClient.animationOverride(e);
-		if (presentation.body() != null) {
-			// Exact native clip; declared absence falls back to ordinary movement hints.
-			var catalog = ExternalLivingPresentationAPI.catalog(modelId);
-			if (!ExternalLivingPresentationAPI.isAvailable(catalog) || catalog.animations().contains(presentation.body().clip()))
-				overrideHint = "special=" + presentation.body().clip();
-		}
-		String actionHint = actionAnimationHint(modelId, overrideHint);
-		List<String> hints = new ArrayList<>(3);
-		if (flying) {
-			hints.add("fly");
-		} else if (e.onGround()) {
-			if (horizontalSpeedSqr > 0.0025) {
-				hints.add("walk");
-			} else {
-				hints.add("calm");
-			}
-		}
-		if (angry && !presentation.combatExpressionRouted() && !YsmAnimationHints.overridesPassiveExpression(overrideHint)) {
-			hints.add(YSMCompatConfig.expressionToken(modelId, "angry"));
-		}
-		if (!actionHint.isBlank()) {
-			hints.add(actionHint);
-		}
-		return hints.isEmpty() ? null : String.join(" ", hints);
-	}
-
-	static boolean isBeatenProjection(LivingEntity entity) {
-		return entity instanceof YoukaiEntity youkai && youkai.isBeaten() || entity.hasEffect(YHEffects.BEATEN.get());
-	}
-
-	private static String actionAnimationHint(String modelId, String animation) {
-		return YsmAnimationHints.normalize(animation, key -> YSMCompatConfig.expressionToken(modelId, key));
-	}
-
-	private static boolean isAngryExpression(LivingEntity entity) {
-		if (entity instanceof GeneralYoukaiEntity youkai) {
-			return youkai.isAggressive() ||
-					youkai.getTarget() != null ||
-					youkai instanceof BossYoukaiEntity boss && boss.isChaotic();
-		}
-		return entity.hurtTime > 0;
-	}
-
+    static boolean isBeatenProjection(LivingEntity entity) {
+        return entity instanceof YoukaiEntity youkai && youkai.isBeaten() || entity.hasEffect(YHEffects.BEATEN.get());
+    }
 }

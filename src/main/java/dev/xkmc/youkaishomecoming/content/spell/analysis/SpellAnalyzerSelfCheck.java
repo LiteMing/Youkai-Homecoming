@@ -269,7 +269,7 @@ public final class SpellAnalyzerSelfCheck {
 				"        \"origin\": {\"mode\": \"target\"}},\n" +
 				"        {\"type\": \"teleport\", \"destination\": {\"mode\": \"caster\"}},\n" +
 				"        {\"type\": \"set_entity_nbt\", \"nbt\": \"{NoGravity:1b}\"},\n" +
-				"        {\"type\": \"ysm_render\", \"hint\": \"cast\", \"duration\": 40},\n" +
+				"        {\"type\": \"ysm_render\", \"clip\": \"cast\", \"duration\": 40},\n" +
 				"        {\"type\": \"erase_enemy_danmaku\"},\n" +
 				"        {\"type\": \"clear_screen\"},\n" +
 				"        {\"type\": \"confine_target\", \"max_distance\": 10},\n" +
@@ -740,13 +740,13 @@ public final class SpellAnalyzerSelfCheck {
 							&& ysmLaser.ysmProjectile().get().yawOffset() == -8
 							&& ysmLaser.ysmProjectile().get().tiltOffset() == 90);
 			YsmRenderAction hint = (YsmRenderAction) firstTickAction(parse(
-				spell("{\"type\": \"ysm_render\", \"hint\": \"cast\", \"duration\": 40}")));
-			check("ysm_render keeps only context hint", hint.hint().equals("cast") && hint.duration() == 40);
+				spell("{\"type\": \"ysm_render\", \"clip\": \"cast\", \"duration\": 40}")));
+			check("ysm_render keeps only context hint", hint.clip().equals("cast") && hint.duration() == 40);
 			SpawnShooterAction shooter = (SpawnShooterAction) firstTickAction(parse(spell(
 				"{\"type\": \"spawn_shooter\", \"count\": 1, \"speed\": 0, \"lifetime\": 1, "
-						+ "\"ysm\": {\"model\": \"youmu\", \"texture\": \"default\", \"hint\": \"cast\", \"duration\": 20}, \"body\": []}")));
+						+ "\"ysm\": {\"model\": \"youmu\", \"texture\": \"default\", \"clip\": \"cast\", \"duration\": 20}, \"body\": []}")));
 			check("shooter uses shared YSM override config",
-					shooter.ysm().model().equals("youmu") && shooter.ysm().hint().equals("cast")
+					shooter.ysm().model().equals("youmu") && shooter.ysm().clip().equals("cast")
 							&& shooter.ysm().duration() == 20);
 			String shooterJson = SpawnShooterAction.CODEC.encodeStart(JsonOps.INSTANCE, shooter)
 					.result().orElseThrow().toString();

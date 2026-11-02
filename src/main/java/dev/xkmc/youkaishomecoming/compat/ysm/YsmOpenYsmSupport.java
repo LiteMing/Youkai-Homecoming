@@ -16,6 +16,7 @@ public final class YsmOpenYsmSupport {
 			Class.forName("rip.ysm.api.ExternalModelPackAPI", false, loader);
 			Class.forName("rip.ysm.api.ModelReference", false, loader);
 			Class.forName("rip.ysm.api.ExternalPresetAPI", false, loader);
+            Class.forName("rip.ysm.api.PresentationSignalAPI", false, loader);
 			Class.forName("rip.ysm.api.entity.EntityModelBindingAPI", false, loader);
 			Class.forName("rip.ysm.api.entity.EntityPresentationAPI", false, loader);
 			return true;

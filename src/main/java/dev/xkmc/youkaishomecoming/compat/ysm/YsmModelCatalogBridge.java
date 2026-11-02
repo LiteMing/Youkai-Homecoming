@@ -37,20 +37,18 @@ public final class YsmModelCatalogBridge {
 	}
 
 	/** A hint stores no model ID. Infer a browsing context from actual loaded animations. */
-	public static String modelForHint(String hint, String preferred) {
+	public static String modelForClip(String hint, String preferred) {
 		List<String> models = modelIds().stream()
 				.sorted(java.util.Comparator.comparing(model -> !model.endsWith("/main"))).toList();
 		String current = modelReference(preferred);
-		if (models.contains(current) && (hint.isBlank() || supportsHint(current, hint))) return current;
-		if (!hint.isBlank()) for (String model : models) if (supportsHint(model, hint)) return model;
+		if (models.contains(current) && (hint.isBlank() || supportsClip(current, hint))) return current;
+		if (!hint.isBlank()) for (String model : models) if (supportsClip(model, hint)) return model;
 		return models.contains(current) ? current : "";
 	}
 
-	private static boolean supportsHint(String model, String hint) {
+	private static boolean supportsClip(String model, String hint) {
 		List<String> animations = YSMClientCompat.loadedAnimationNames(model);
-		if (animations.contains(hint)) return true;
-		String normalized = YsmAnimationHints.normalize(hint, key -> YSMCompatConfig.expressionToken(model, key));
-		return YsmAnimationHints.resolve(normalized, animations::contains) != null;
+		return animations.contains(hint);
 	}
 
 	public static String modelReference(String model) {

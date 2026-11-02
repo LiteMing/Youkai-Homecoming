@@ -703,7 +703,7 @@ public class SpellRuntime {
 	}
 
 	public void reset() {
-		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellHints.clearRuntime(this);
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -799,7 +799,7 @@ public class SpellRuntime {
 		if (phase == null) {
 			return;
 		}
-		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellHints.clearRuntime(this);
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -1140,7 +1140,7 @@ public class SpellRuntime {
 	 * advancing phase transitions.
 	 */
 	public void tickDelayed(@Nullable CardHolder holder) {
-		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellHints.clearRuntime(this);
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		if (persistentScheduledActions.isEmpty()) return;
 		float healthRatio = holder == null || holder.self() == null
 				? 1.0f : holder.self().getHealth() / holder.self().getMaxHealth();

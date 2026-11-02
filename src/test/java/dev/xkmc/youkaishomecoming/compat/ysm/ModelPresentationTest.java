@@ -38,12 +38,6 @@ public final class ModelPresentationTest {
 		var hurt = again.hurt(141).hurt(141);
 		equal("same-tick hits each have a sequence", hurt.event(YsmPresentationSignals.Trigger.HURT).sequence(), 2L);
 		equal("signal serialization", YsmPresentationSignals.fromTag(hurt.toTag()), hurt);
-		var legacyTag = hurt.toTag();
-		legacyTag.remove("combatMode");
-		legacyTag.remove("combatModeAt");
-		legacyTag.remove("combatModeSequence");
-		equal("old signal NBT has no inferred combat condition",
-				YsmPresentationSignals.fromTag(legacyTag).combatMode(), YsmPresentationSignals.CombatMode.NONE);
 		equal("missing signals degrade to idle", YsmPresentationSignals.fromTag(new CompoundTag()), empty);
 		reject("event cannot be persistent state", () -> empty.advance(YsmPresentationSignals.Trigger.HURT, false, 100));
 		var cache = new YsmPresentationSignals.Cache();

@@ -34,8 +34,7 @@ public final class YsmPresetRegistration {
 			JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             YSMCompatConfig.initialize(root);
 			Class<?> api = Class.forName("rip.ysm.api.ExternalPresetAPI", false, YsmPresetRegistration.class.getClassLoader());
-			api.getMethod("registerBindingKeys", Collection.class).invoke(null,
-					java.util.Arrays.stream(YsmPresentationSignals.Trigger.values()).map(YsmPresentationSignals.Trigger::id).toList());
+			registerSignals();
 			Class<?> presetType = Class.forName("rip.ysm.api.ExternalPresetAPI$Definition", false, YsmPresetRegistration.class.getClassLoader());
 			var ctor = presetType.getConstructor(String.class, String.class, String.class, int.class, Map.class);
 			Method register = api.getMethod("registerDefaults", String.class, String.class, Collection.class, Map.class);
@@ -68,4 +67,23 @@ public final class YsmPresetRegistration {
 			YoukaisHomecoming.LOGGER.warn("Failed to register YH presets with OYSM", ex);
 		}
 	}
+
+    /** Describes YH facts and their order; OYSM alone resolves model-specific presets and lifetimes. */
+    private static void registerSignals() {
+        var slots = java.util.Arrays.stream(YsmPresentationSignals.Trigger.values()).map(trigger -> {
+            int priority = switch (trigger) {
+                case NORMAL_COMBAT, STG_COMBAT -> 100;
+                case ENTER_COMBAT -> 200;
+                case SPELL_SWITCH -> 210;
+                case MELEE_ATTACK -> 220;
+                case HURT -> 230;
+                case BOSS_VICTORY -> 240;
+                case DEFEAT, FALLING, PRONE -> 1000;
+                default -> 0;
+            };
+            return new rip.ysm.api.PresentationSignalAPI.Slot(trigger.id(), trigger.id(),
+                    trigger.event() ? rip.ysm.api.PresentationSignalAPI.Kind.EVENT : rip.ysm.api.PresentationSignalAPI.Kind.STATE, priority);
+        }).toList();
+        rip.ysm.api.PresentationSignalAPI.register(YoukaisHomecoming.MODID, slots);
+    }
 }

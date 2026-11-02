@@ -1039,8 +1039,8 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		fakeCaster.yBodyRotO = fakeCaster.yBodyRot;
 		fakeCaster.yHeadRotO = fakeCaster.yHeadRot;
 		syncFakeCasterFacing();
-		fakeCaster.setOnGround(!hasYsmAnimationToken("fly"));
-		fakeCaster.walkAnimation.update(hasYsmAnimationToken("walk") ? 0.8f : 0.0f, 0.4f);
+		fakeCaster.setOnGround(ysmSignals.state() != YsmPresentationSignals.Trigger.FLY && ysmSignals.state() != YsmPresentationSignals.Trigger.AIRBORNE);
+		fakeCaster.walkAnimation.update(ysmSignals.state() == YsmPresentationSignals.Trigger.WALK ? 0.8f : 0.0f, 0.4f);
 		++fakeCaster.tickCount;
 	}
 
@@ -1126,17 +1126,6 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		return "model=" + displayYsmOverride(ysmModelOverride, ysmModelOverrideUntil) +
 				", texture=" + displayYsmOverride(ysmTextureOverride, ysmTextureOverrideUntil) +
 				", animation=" + displayYsmOverride(ysmAnimationOverride, ysmAnimationOverrideUntil);
-	}
-
-	public boolean hasYsmAnimationToken(String expected) {
-		for (String token : getYsmAnimationOverride().split("[,;|\\s]+")) {
-			int equals = token.indexOf('=');
-			String key = equals >= 0 ? token.substring(0, equals) : token;
-			if (expected.equals(key.trim())) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	private boolean hasActiveYsmField(String value, int until) {

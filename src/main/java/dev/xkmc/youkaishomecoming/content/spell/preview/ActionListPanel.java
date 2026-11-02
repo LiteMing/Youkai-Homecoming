@@ -3260,15 +3260,15 @@ public class ActionListPanel {
 				if (!ssa.ysm().model().isBlank()) {
 					builder.append("=").append(ssa.ysm().model());
 				}
-				if (!ssa.ysm().hint().isBlank()) {
-					builder.append("@").append(ssa.ysm().hint());
+				if (!ssa.ysm().clip().isBlank()) {
+					builder.append("@").append(ssa.ysm().clip());
 				}
 				ysm = builder.toString();
 			}
 			return label + pattern + "(hp=" + ssa.health() + ")" + ysm;
 		}
 		if (action instanceof YsmRenderAction yra) {
-			return label + " " + (yra.hint().isBlank() ? "(" + actionDetail("clear") + ")" : yra.hint())
+			return label + " " + (yra.clip().isBlank() ? "(" + actionDetail("clear") + ")" : yra.clip())
 					+ " (" + yra.duration() + "t)";
 		}
 		return label;

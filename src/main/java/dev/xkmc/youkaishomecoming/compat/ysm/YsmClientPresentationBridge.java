@@ -59,6 +59,9 @@ public final class YsmClientPresentationBridge {
 
     public static void forgetPreview(LivingEntity entity) {
         YsmClientPresentation.forgetPreview(entity);
-        if (YSMClientCompat.isLoaded()) ExternalLivingPresentationAPI.forget(entity);
+        if (YSMClientCompat.isLoaded()) {
+            rip.ysm.api.client.EntityPresentationClientAPI.forgetPreview(entity);
+            ExternalLivingPresentationAPI.forget(entity);
+        }
     }
 }

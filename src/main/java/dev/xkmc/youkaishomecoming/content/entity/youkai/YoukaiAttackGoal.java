@@ -1,11 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.entity.youkai;
 
-import dev.xkmc.youkaishomecoming.content.entity.movement.CompositeMovementController;
-import dev.xkmc.youkaishomecoming.content.entity.movement.MovementControlled;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -95,43 +92,7 @@ public class YoukaiAttackGoal<T extends YoukaiEntity> extends Goal {
 	 * @return 如果控制器处理了移动返回 true
 	 */
 	protected boolean applyMovementController(LivingEntity target, boolean sight, double distSqr) {
-		if (!(youkai instanceof MovementControlled mc)) {
-			return false;
-		}
-
-		CompositeMovementController controller = mc.getMovementController();
-		if (controller == null) {
-			return false;
-		}
-
-		// 使用 youkai 作为 CardHolder (YoukaiEntity 实现了 LivingCardHolder)
-		var result = controller.compute(youkai);
-
-		if (!result.hasMovement()) {
-			return false;
-		}
-
-		// 计算基础速度
-		double baseSpeed = youkai.getAttributeValue(Attributes.FLYING_SPEED);
-		Vec3 movement = result.getScaledMovement(baseSpeed);
-
-		// 应用移动
-		Vec3 currentVelocity = youkai.getDeltaMovement();
-		Vec3 newVelocity = currentVelocity.scale(0.8).add(movement.scale(0.2));
-
-		// 限制最大速度
-		double maxSpeed = 0.6;
-		if (newVelocity.length() > maxSpeed) {
-			newVelocity = newVelocity.normalize().scale(maxSpeed);
-		}
-
-		youkai.setDeltaMovement(newVelocity);
-		youkai.hasImpulse = true;
-
-		// 停止导航系统（由控制器接管移动）
-		youkai.getNavigation().stop();
-
-		return true;
+		return false;
 	}
 
 	protected void attack(LivingEntity target, double dist, boolean sight) {

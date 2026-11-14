@@ -80,6 +80,7 @@ public interface SpellRuntimeHost extends LivingCardHolder {
 
 	/** Applies the current action-selected displacement after the spell tick. */
 	default void applySpellMovement() {
+		if (!allowsSpellMovement()) return;
 		SpellRuntime runtime = getSpellRuntime();
 		if (runtime == null) return;
 		SpellMovementDirective directive = runtime.getMovementDirective();
@@ -87,6 +88,8 @@ public interface SpellRuntimeHost extends LivingCardHolder {
 		if (directive.mode() == SpellMovementDirective.Mode.RANDOM) {
 			return;
 		}
+		if (caster instanceof dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder holder)
+			holder.claimSpellMovement();
 		caster.setDeltaMovement(Vec3.ZERO);
 		if (directive.mode() == SpellMovementDirective.Mode.NONE) {
 			return;

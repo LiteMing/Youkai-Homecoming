@@ -2,7 +2,6 @@ package dev.xkmc.youkaishomecoming.content.entity.boss;
 
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
-import dev.xkmc.youkaishomecoming.content.entity.movement.*;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.CombatProgress;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
@@ -43,7 +42,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Objects;
 
 @SerialClass
-public class BossYoukaiEntity extends GeneralYoukaiEntity implements MovementControlled {
+public class BossYoukaiEntity extends GeneralYoukaiEntity {
 
 	public static AttributeSupplier.Builder createAttributes() {
 		return YoukaiEntity.createAttributes()
@@ -57,20 +56,6 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity implements MovementCon
 	protected final ServerBossEvent bossEvent = new ServerBossEvent(getDisplayName(), BossEvent.BossBarColor.RED,
 			BossEvent.BossBarOverlay.NOTCHED_20);
 	private boolean ticking = false;
-
-	// 移动控制器
-	private final CompositeMovementController movementController = new CompositeMovementController();
-	private boolean movementInitialized = false;
-
-	// NBT 键名常量
-	private static final String NBT_DODGE = "enableDodge";
-	private static final String NBT_CHASE_FLEE = "enableChaseFlee";
-	private static final String NBT_STRAFE = "enableStrafe";
-
-	// 缓存的标志状态 (用于检测变化)
-	private boolean cachedDodge = false;
-	private boolean cachedChaseFlee = false;
-	private boolean cachedStrafe = false;
 
 	@SerialClass.SerialField
 	private ResourceLocation spawnDimension;
@@ -96,126 +81,6 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity implements MovementCon
 		bossEvent.setVisible(false);
 	}
 
-	// ========== 移动功能开关 (使用 PersistentData) ==========
-
-	/**
-	 * 获取闪避功能是否启用
-	 */
-	public boolean isDodgeEnabled() {
-		return getPersistentData().getBoolean(NBT_DODGE);
-	}
-
-	/**
-	 * 设置闪避功能开关
-	 */
-	public void setDodgeEnabled(boolean enabled) {
-		getPersistentData().putBoolean(NBT_DODGE, enabled);
-	}
-
-	/**
-	 * 获取追逐/逃跑功能是否启用
-	 */
-	public boolean isChaseFleeEnabled() {
-		return getPersistentData().getBoolean(NBT_CHASE_FLEE);
-	}
-
-	/**
-	 * 设置追逐/逃跑功能开关
-	 */
-	public void setChaseFleeEnabled(boolean enabled) {
-		getPersistentData().putBoolean(NBT_CHASE_FLEE, enabled);
-	}
-
-	/**
-	 * 获取斜向移动功能是否启用
-	 */
-	public boolean isStrafeEnabled() {
-		return getPersistentData().getBoolean(NBT_STRAFE);
-	}
-
-	/**
-	 * 设置斜向移动功能开关
-	 */
-	public void setStrafeEnabled(boolean enabled) {
-		getPersistentData().putBoolean(NBT_STRAFE, enabled);
-	}
-
-	/**
-	 * 一次性设置所有移动功能开关
-	 */
-	public void setAllMovementEnabled(boolean enabled) {
-		setDodgeEnabled(enabled);
-		setChaseFleeEnabled(enabled);
-		setStrafeEnabled(enabled);
-	}
-
-	/**
-	 * 刷新移动控制器 (当开关改变时调用)
-	 */
-	private void refreshMovementControllers() {
-		movementController.clear();
-		movementInitialized = false;
-	}
-
-	/**
-	 * 检查移动标志位是否发生变化 (支持 /data merge 实时修改)
-	 */
-	private void checkMovementFlagsChange() {
-		boolean currentDodge = isDodgeEnabled();
-		boolean currentChaseFlee = isChaseFleeEnabled();
-		boolean currentStrafe = isStrafeEnabled();
-
-		if (currentDodge != cachedDodge ||
-				currentChaseFlee != cachedChaseFlee ||
-				currentStrafe != cachedStrafe) {
-			cachedDodge = currentDodge;
-			cachedChaseFlee = currentChaseFlee;
-			cachedStrafe = currentStrafe;
-			refreshMovementControllers();
-		}
-	}
-
-	@Override
-	public CompositeMovementController getMovementController() {
-		// 检查标志位变化 (支持 /data merge 实时修改)
-		checkMovementFlagsChange();
-		if (!movementInitialized) {
-			initMovementControllers();
-			movementInitialized = true;
-		}
-		return movementController;
-	}
-
-	@Override
-	public void initMovementControllers() {
-		// 根据标志位开关添加控制器 (按优先级排序)
-
-		// 1. 闪避控制器 - 最高优先级
-		if (isDodgeEnabled()) {
-			movementController.add(new DodgeController(this)
-					.setScanRadius(10.0)
-					.setDangerRadius(5.0)
-					.setSpeedMultiplier(1.5));
-		}
-
-		// 2. 追逐/逃跑控制器
-		if (isChaseFleeEnabled()) {
-			movementController.add(new ChaseFleeController(this)
-					.setIdealDistance(25.0)
-					.setChaseThreshold(40.0)
-					.setFleeThreshold(10.0)
-					.setDiagonalFactor(0.4));
-		}
-
-		// 3. 斜向移动控制器
-		if (isStrafeEnabled()) {
-			movementController.add(new StrafeController(this)
-					.setSpeedMultiplier(0.7)
-					.setDirectionChangePeriod(80)
-					.setVerticalWave(0.25, 0.08));
-		}
-	}
-
 	@Override
 	public boolean shouldHurt(LivingEntity le) {
 		if (shouldIgnore(le))
@@ -238,7 +103,7 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity implements MovementCon
 		}
 		ticking = true;
 		double maxSpeed = 0.5;
-		if (getDeltaMovement().length() > maxSpeed) {
+		if (!isFlightControlled() && getDeltaMovement().length() > maxSpeed) {
 			setDeltaMovement(getDeltaMovement().normalize().scale(maxSpeed));
 		}
 		validateData();
@@ -457,31 +322,6 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity implements MovementCon
 			bossEvent.setName(getDisplayName());
 		}
 
-		// 读取移动开关 NBT 到 PersistentData
-		// PersistentData 会自动从 ForgeData 标签读取，这里处理旧版本兼容
-		if (tag.contains(NBT_DODGE)) {
-			setDodgeEnabled(tag.getBoolean(NBT_DODGE));
-		}
-		if (tag.contains(NBT_CHASE_FLEE)) {
-			setChaseFleeEnabled(tag.getBoolean(NBT_CHASE_FLEE));
-		}
-		if (tag.contains(NBT_STRAFE)) {
-			setStrafeEnabled(tag.getBoolean(NBT_STRAFE));
-		}
-
-		// 刷新移动控制器
-		refreshMovementControllers();
-	}
-
-	@Override
-	public void addAdditionalSaveData(CompoundTag tag) {
-		super.addAdditionalSaveData(tag);
-
-		// PersistentData 会自动保存到 ForgeData 标签
-		// 这里我们仍然写入顶级 NBT 以便使用 /data merge
-		tag.putBoolean(NBT_DODGE, isDodgeEnabled());
-		tag.putBoolean(NBT_CHASE_FLEE, isChaseFleeEnabled());
-		tag.putBoolean(NBT_STRAFE, isStrafeEnabled());
 	}
 
 	public void setCustomName(@Nullable Component pName) {

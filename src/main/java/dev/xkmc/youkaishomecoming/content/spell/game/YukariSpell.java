@@ -41,7 +41,7 @@ public class YukariSpell extends ActualSpellCard {
 		var pos = holder.center();
 		var vel = holder.targetVelocity();
 		double dist = target.distanceTo(pos);
-		if (vel != null && dist > 40 && tick % 5 == 0) {
+		if (holder.allowsSpellMovement() && vel != null && dist > 40 && tick % 5 == 0) {
 			if (vel.length() < 0.5 || vel.length() > 1) {
 				var dst = target.add(target.subtract(pos).normalize().scale(32));
 				if (teleport(holder.self(), dst)) {
@@ -178,6 +178,7 @@ public class YukariSpell extends ActualSpellCard {
 	}
 
 	private static boolean teleportRandom(CardHolder holder, Vec3 target) {
+		if (!holder.allowsSpellMovement()) return false;
 		double dist = holder.center().distanceTo(target);
 		var r = holder.random();
 		for (int i = 0; i < 16; i++) {
@@ -197,6 +198,8 @@ public class YukariSpell extends ActualSpellCard {
 			mob.teleportTo(old.x(), old.y(), old.z());
 			return false;
 		}
+		if (mob instanceof CardHolder holder) holder.claimSpellMovement();
+		mob.setDeltaMovement(Vec3.ZERO);
 		mob.level().broadcastEntityEvent(mob, EntityEvent.TELEPORT);
 		mob.level().gameEvent(GameEvent.TELEPORT, mob.position(), GameEvent.Context.of(mob));
 		if (!mob.isSilent()) {

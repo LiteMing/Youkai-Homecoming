@@ -116,6 +116,28 @@ tasks.register('organizeLang', JavaExec) {
     workingDir = project.projectDir
 }
 
+// Focused flight regressions, without compiling the whole test source set or starting a game.
+def compileFlightControlTest = tasks.register('compileFlightControlTest', JavaCompile) {
+    source files('src/test/java/gen/FlightControlTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/entity/flight/FlightGoalTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/flight-control-regression'))
+    options.encoding = 'UTF-8'
+}
+
+['runFlightControlTest': 'gen.FlightControlTest',
+ 'runFlightGoalTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightGoalTest'].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        description = 'Verify native flight geometry or Goal lifecycle without starting Minecraft.'
+        dependsOn compileFlightControlTest
+        classpath = files(compileFlightControlTest.flatMap { it.destinationDirectory }) +
+                sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+        mainClass = entryPoint
+    }
+}
+
 tasks.register('runPilotPredictTest', JavaExec) {
     group = 'verification'
     description = 'Run Phase 0 Pilot prediction self-tests (gen.PilotPredictTest).'

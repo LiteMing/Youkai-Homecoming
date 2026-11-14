@@ -24,7 +24,7 @@ public record CertificationArena(Vec3 center, double halfSize) {
 	}
 
 	public Vec3 randomPoint(net.minecraft.util.RandomSource random, double margin) {
-		double range = halfSize - margin;
+		double range = Math.max(0, halfSize - Math.max(0, margin));
 		return center.add(
 				(random.nextDouble() * 2 - 1) * range,
 				(random.nextDouble() * 2 - 1) * range,

@@ -39,7 +39,6 @@ public class CertificationController {
 	private final CertificationQuote quote;
 	private final CertificationArena arena;
 	private final long movementSeed;
-	private final CertificationEnemyMovement movement;
 	private final boolean timeoutCompletes;
 	private final net.minecraft.server.level.ServerBossEvent bossEvent = new net.minecraft.server.level.ServerBossEvent(
 			Component.empty(), BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
@@ -80,7 +79,6 @@ public class CertificationController {
 		this.quote = quote;
 		this.arena = new CertificationArena(entity.position(), quote.arenaHalfSize());
 		this.movementSeed = movementSeed;
-		this.movement = new CertificationEnemyMovement(arena, movementSeed);
 		this.timeoutCompletes = timeoutCompletes;
 	}
 
@@ -138,6 +136,8 @@ public class CertificationController {
 		return movementSeed;
 	}
 
+	public CertificationArena arena() { return arena; }
+
 	/**
 	 * Applies the directive selected by the just-finished spell tick to the
 	 * certification entity. The submitted spell belongs to the certification
@@ -147,9 +147,9 @@ public class CertificationController {
 		if (state != CertificationState.ACTIVE) return;
 		SpellMovementDirective.Mode mode = directive.mode();
 		if (mode == SpellMovementDirective.Mode.RANDOM) {
-			movement.tick(e);
 			return;
 		}
+		e.claimSpellMovement();
 
 		if (mode == SpellMovementDirective.Mode.NONE) {
 			e.setDeltaMovement(Vec3.ZERO);
@@ -373,6 +373,7 @@ public class CertificationController {
 
 	private void success(SpellCertificationEntity e) {
 		state = CertificationState.SUCCESS;
+		e.stopFlightGoal();
 		successTicks = 0;
 		e.eraseAllDanmaku(null);
 		e.getDanmakuHolder().clearSentQueue();
@@ -422,6 +423,7 @@ public class CertificationController {
 		state = reason == CertificationFailReason.SYSTEM_ERROR
 				|| reason == CertificationFailReason.RUNTIME_LIMIT
 				? CertificationState.SYSTEM_ERROR : CertificationState.FAILED;
+		e.stopFlightGoal();
 		refund();
 		e.eraseAllDanmaku(null);
 		e.getDanmakuHolder().clearSentQueue();

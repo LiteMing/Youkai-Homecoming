@@ -54,12 +54,16 @@ public class RemiliaSpell extends ActualSpellCard {
 	private void shootSpear(CardHolder holder, Vec3 target, Vec3 dir) {
 		var rand = holder.random();
 		var self = holder.self();
-		var tar = holder.center().lerp(target, 0.5);
-		var hit = self.level().clip(new ClipContext(holder.center(), tar, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, self));
-		if (hit.getType() == HitResult.Type.MISS) {
-			self.moveTo(tar);
-		} else {
-			self.moveTo(holder.center().lerp(hit.getLocation(), 0.9));
+		if (holder.allowsSpellMovement()) {
+			holder.claimSpellMovement();
+			self.setDeltaMovement(Vec3.ZERO);
+			var tar = holder.center().lerp(target, 0.5);
+			var hit = self.level().clip(new ClipContext(holder.center(), tar, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, self));
+			if (hit.getType() == HitResult.Type.MISS) {
+				self.moveTo(tar);
+			} else {
+				self.moveTo(holder.center().lerp(hit.getLocation(), 0.9));
+			}
 		}
 		double dist = holder.center().distanceTo(target);
 		int n = (int) Math.max(100, dist * 5);

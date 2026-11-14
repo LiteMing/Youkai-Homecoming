@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.youkai;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationController;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationFlightGoal;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
@@ -26,7 +27,7 @@ import java.util.UUID;
  * machinery, without a character model or a second, physical display item.
  * <ul>
 	 *   <li>only player danmaku can deplete its spell health; normal death is disabled;</li>
- *   <li>no AI goals, no loot, an author-only boss bar, no persistence (shouldBeSaved false);</li>
+ *   <li>shared flight Goal, no loot, an author-only boss bar, no persistence (shouldBeSaved false);</li>
  *   <li>danmaku only hits the creator (shouldHurt by author id, D13);</li>
  *   <li>No-Hit contacts funnel through {@link CertificationContactGateway} (D8).</li>
  * </ul>
@@ -40,6 +41,7 @@ public class SpellCertificationEntity extends YoukaiEntity {
 	private UUID authorId;
 	@Nullable
 	private CertificationController controller;
+	private CertificationFlightGoal flightGoal;
 
 	public SpellCertificationEntity(EntityType<? extends SpellCertificationEntity> type, Level level) {
 		super(type, level);
@@ -106,6 +108,7 @@ public class SpellCertificationEntity extends YoukaiEntity {
 		this.authorId = author.getUUID();
 		this.controller = new CertificationController(this, author, definition, definitionHash, quote,
 				movementSeed, timeoutCompletes);
+		flightGoal.initialize(controller.arena(), movementSeed);
 	}
 
 	@Nullable
@@ -122,8 +125,12 @@ public class SpellCertificationEntity extends YoukaiEntity {
 
 	@Override
 	protected void registerGoals() {
-		// no AI goals: movement is server-authoritative waypoints
+		flightGoal = new CertificationFlightGoal(this);
+		goalSelector.addGoal(5, flightGoal);
 	}
+
+	@Override
+	public CertificationFlightGoal flightGoal() { return flightGoal; }
 
 	@Override
 	public boolean shouldTickSpell() {

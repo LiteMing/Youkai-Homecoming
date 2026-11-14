@@ -301,6 +301,10 @@ public class YHModConfig {
 	}
 
 	public static class Common {
+		public final ForgeConfigSpec.DoubleValue flightCruiseSpeed, flightMaxSpeed, flightMaxAcceleration;
+		public final ForgeConfigSpec.DoubleValue flightLookAhead, flightArrivalRadius, flightTargetDistance, flightDistanceSpeedFactor;
+		public final ForgeConfigSpec.DoubleValue flightCombatHeight, flightCombatTurnAngle, flightCombatReplanDistance;
+		public final ForgeConfigSpec.IntValue flightCombatReplanTicks;
         public final ForgeConfigSpec.EnumValue<TargetMode> companionTargetMode;
         public final ForgeConfigSpec.DoubleValue companionOffsetX, companionOffsetY, companionOffsetZ, companionMaxSpeed;
         public final ForgeConfigSpec.IntValue companionUpdateIntervalTicks;
@@ -476,6 +480,19 @@ public class YHModConfig {
 		public final ForgeConfigSpec.DoubleValue youkaiAutoDodgeWallClearanceSafeDist;
 
 		Common(ForgeConfigSpec.Builder builder) {
+			builder.translation("config.youkaishomecoming.common.flight_control").push("flight_control");
+			flightCruiseSpeed = builder.translation("config.youkaishomecoming.common.flight_control.cruiseSpeed").defineInRange("cruiseSpeed", 0.35, 0.01, 4.0);
+			flightMaxSpeed = builder.translation("config.youkaishomecoming.common.flight_control.maxSpeed").defineInRange("maxSpeed", 0.85, 0.01, 4.0);
+			flightMaxAcceleration = builder.translation("config.youkaishomecoming.common.flight_control.maxAcceleration").defineInRange("maxAcceleration", 0.05, 0.001, 4.0);
+			flightLookAhead = builder.translation("config.youkaishomecoming.common.flight_control.lookAhead").defineInRange("lookAhead", 4.0, 0.1, 128.0);
+			flightArrivalRadius = builder.translation("config.youkaishomecoming.common.flight_control.arrivalRadius").defineInRange("arrivalRadius", 1.0, 0.01, 32.0);
+			flightTargetDistance = builder.translation("config.youkaishomecoming.common.flight_control.targetDistance").defineInRange("targetDistance", 16.0, 0.1, 256.0);
+			flightDistanceSpeedFactor = builder.translation("config.youkaishomecoming.common.flight_control.distanceSpeedFactor").defineInRange("distanceSpeedFactor", 0.04, 0.0, 4.0);
+			flightCombatHeight = builder.translation("config.youkaishomecoming.common.flight_control.combatHeight").defineInRange("combatHeight", 3.0, -64.0, 64.0);
+			flightCombatTurnAngle = builder.translation("config.youkaishomecoming.common.flight_control.combatTurnAngle").defineInRange("combatTurnAngle", 60.0, 5.0, 120.0);
+			flightCombatReplanDistance = builder.translation("config.youkaishomecoming.common.flight_control.combatReplanDistance").defineInRange("combatReplanDistance", 8.0, 1.0, 128.0);
+			flightCombatReplanTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatReplanTicks").defineInRange("combatReplanTicks", 40, 5, 400);
+			builder.pop();
             builder.translation("config.youkaishomecoming.common.companion_flight").push("companion_flight");
             companionTargetMode = builder.comment("Default target frame. Absolute targets require per-entity coordinates and dimension.")
                     .translation("config.youkaishomecoming.common.companion_flight.targetMode")
@@ -989,10 +1006,10 @@ public class YHModConfig {
 						.defineInRange("previewArenaHalfSize", 12.0, 2.0, 64.0);
 
 				builder.comment("Server-side autonomous dodge for live YoukaiEntity instances.");
-			youkaiAutoDodgeEnabled = builder.comment("Enable the server-side pilot for youkai with the Auto Dodge effect")
+			youkaiAutoDodgeEnabled = builder.comment("Enable native combat flight dodge advice; other youkai require the Auto Dodge effect")
 						.translation("config.youkaishomecoming.common.auto_dodge.youkaiEnabled")
 						.define("youkaiEnabled", true);
-				youkaiAutoDodgeTickInterval = builder.comment("Ticks between full youkai threat scans; the last dodge velocity is held between scans")
+				youkaiAutoDodgeTickInterval = builder.comment("Ticks between full youkai threat scans; flight holds a correction, standalone pilots hold velocity")
 						.translation("config.youkaishomecoming.common.auto_dodge.youkaiTickInterval")
 						.defineInRange("youkaiTickInterval", 2, 1, 20);
 				youkaiAutoDodgeScanRadius = builder.comment("Youkai threat scan radius in blocks")

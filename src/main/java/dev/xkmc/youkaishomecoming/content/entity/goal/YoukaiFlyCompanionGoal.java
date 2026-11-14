@@ -1,7 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.entity.goal;
 
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
-import net.minecraft.world.entity.ai.goal.Goal;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiAttackGoal;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -16,12 +17,12 @@ import java.util.WeakHashMap;
 /**
  * Youkai native 3D companion flight goal.
  */
-public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
+public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends YoukaiAttackGoal<T> {
 
     private static final Map<Level, CompanionFlightSlots> SLOTS = new WeakHashMap<>();
 
-    protected final T youkai;
     protected Player companionPlayer;
+    private boolean running, wasFlying, hadNoGravity;
     protected int tickCount = 0;
     private CompanionFlightSettings settings;
     private String settingsJson;
@@ -37,15 +38,30 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
     private int stalledTicks;
 
     public YoukaiFlyCompanionGoal(T youkai) {
-        this.youkai = youkai;
+        super(youkai);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+    }
+
+    private boolean ready() {
+        return !youkai.level().isClientSide() && youkai.isAlive() && !youkai.isRemoved()
+                && !youkai.isNoAi() && !youkai.isBeaten();
+    }
+
+    /** A binding, rather than target availability, selects companion movement. */
+    public boolean available() {
+        var binding = CompanionFlightSettings.configured(youkai.getPersistentData());
+        return ready() && binding.isPresent() && validCompanionPlayer(findCompanionPlayer(binding.get().playerUuid()));
+    }
+
+    public boolean ownsMovement() { return running && ready(); }
+
+    public void checkLifecycle() {
+        if (running && !canContinueToUse()) youkai.stopCompanionFlightGoal();
     }
 
     @Override
     public boolean canUse() {
-        if (youkai.getTarget() != null && youkai.getTarget().isAlive()) {
-            return false;
-        }
+        if (!ready() || youkai.flightGoal() != null && youkai.flightGoal().hasRoute()) return false;
         var binding = CompanionFlightSettings.configured(youkai.getPersistentData());
         if (binding.isEmpty()) return false;
         companionPlayer = findCompanionPlayer(binding.get().playerUuid());
@@ -54,9 +70,7 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        if (youkai.getTarget() != null && youkai.getTarget().isAlive()) {
-            return false;
-        }
+        if (!ready() || youkai.flightGoal() != null && youkai.flightGoal().hasRoute()) return false;
         var binding = CompanionFlightSettings.configured(youkai.getPersistentData());
         return binding.isPresent() && companionPlayer != null
                 && binding.get().playerUuid().equals(companionPlayer.getUUID())
@@ -65,6 +79,11 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
 
     @Override
     public void start() {
+        wasFlying = youkai.isFlying();
+        hadNoGravity = youkai.isNoGravity();
+        super.start();
+        running = true;
+        youkai.resetFlightDodge();
         tickCount = 0;
         settings = null;
         sampledTarget = null;
@@ -78,14 +97,21 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
 
     @Override
     public void stop() {
+        if (!running) return;
+        running = false;
         releaseSlot();
         companionPlayer = null;
         sampledTarget = null;
         lastPosition = null;
         stalledTicks = 0;
         youkai.getPersistentData().putString("yh_companion_flight_status", "INACTIVE");
-        youkai.setDeltaMovement(Vec3.ZERO);
-        youkai.setWalking();
+        if (!youkai.isBeaten() && !youkai.isSpellMovementControlled()) youkai.setDeltaMovement(Vec3.ZERO);
+        super.stop();
+        if (!youkai.isBeaten()) {
+            if (wasFlying) youkai.setFlying();
+            youkai.setNoGravity(hadNoGravity);
+        }
+        youkai.resetFlightDodge();
     }
 
     @Override
@@ -95,6 +121,8 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
 
     @Override
     public void tick() {
+        super.tick();
+        youkai.setAggressive(youkai.getTarget() != null);
         if (companionPlayer == null) return;
         tickCount++;
 
@@ -103,6 +131,14 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
         youkai.getNavigation().stop();
         youkai.getMoveControl().setWantedPosition(youkai.getX(), youkai.getY(), youkai.getZ(), 0);
         youkai.setSpeed(0); youkai.setXxa(0); youkai.setYya(0); youkai.setZza(0);
+
+        if (youkai.isSpellMovementControlled()) {
+            planner.reset();
+            lastPosition = youkai.position();
+            stalledTicks = 0;
+            youkai.getPersistentData().putString("yh_companion_flight_status", "YIELDING_SPELL");
+            return;
+        }
 
         var binding = CompanionFlightSettings.configured(youkai.getPersistentData());
         if (binding.isEmpty()) return;
@@ -238,6 +274,11 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends Goal {
             if (settings.facingMode() == FacingMode.TRAVEL) youkai.getLookControl().setLookAt(companionPlayer, 15.0F, 15.0F);
         }
         applyFacing();
+    }
+
+    @Override
+    protected boolean applyMovementController(LivingEntity target, boolean sight, double distanceSquared) {
+        return true;
     }
 
     private boolean validTarget(Point target) {

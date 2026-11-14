@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.entity.youkai;
 
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
 
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
@@ -31,6 +32,13 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 	private static final ResourceLocation SPELL = YoukaisHomecoming.loc("ex_rumia");
 
 	private int tickAggressive;
+	private YoukaiFlightGoal flightGoal;
+	private YoukaiFlyCompanionGoal<GeneralYoukaiEntity> companionGoal;
+
+	public YoukaiFlightGoal flightGoal() { return flightGoal; }
+
+	@Override
+	public YoukaiFlyCompanionGoal<?> companionFlightGoal() { return companionGoal; }
 
 	public GeneralYoukaiEntity(EntityType<? extends GeneralYoukaiEntity> pEntityType, Level pLevel) {
 		super(pEntityType, pLevel);
@@ -39,8 +47,10 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 
 	protected void registerGoals() {
 		super.registerGoals();
-		goalSelector.addGoal(4, new YoukaiAttackGoal<>(this));
-		goalSelector.addGoal(5, new YoukaiFlyCompanionGoal<>(this));
+		flightGoal = new YoukaiFlightGoal(this);
+		companionGoal = new YoukaiFlyCompanionGoal<>(this);
+		goalSelector.addGoal(4, companionGoal);
+		goalSelector.addGoal(5, flightGoal);
 		goalSelector.addGoal(6, new FloatGoal(this));
 		goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8));
 		goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 24));

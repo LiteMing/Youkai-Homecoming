@@ -105,6 +105,12 @@ public class TrailCardHolder implements CardHolder {
 	}
 
 	@Override
+	public boolean allowsSpellMovement() { return delegate.allowsSpellMovement(); }
+
+	@Override
+	public void claimSpellMovement() { delegate.claimSpellMovement(); }
+
+	@Override
 	public double casterPower() {
 		return delegate.casterPower();
 	}

@@ -147,10 +147,16 @@ public class MarisaSpell extends ActualSpellCard {
 					}
 
 					// Boss向目标方向冲刺
-					holder.self().setDeltaMovement(dashDirection.scale(2.5)); // 设置Boss的移动速度
+					if (holder.allowsSpellMovement()) {
+						holder.claimSpellMovement();
+						holder.self().setDeltaMovement(dashDirection.scale(2.5));
+					}
 				} else if (tick == 40) {
 					// 冲刺结束后停止移动
-					holder.self().setDeltaMovement(Vec3.ZERO);
+					if (holder.allowsSpellMovement()) {
+						holder.claimSpellMovement();
+						holder.self().setDeltaMovement(Vec3.ZERO);
+					}
 					dashCount++; // 增加冲刺次数
 					tick = -1; // 重置tick，准备下一次冲刺
 				}

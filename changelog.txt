@@ -1,3 +1,13 @@
+2.7.0+HCDRS 0.37.3
+- 玩家魔法阵改在世界实体阶段的 RenderPlayerEvent.Pre 中使用玩家自身 buffer 提交，连同资源子法阵与符卡血量 / 时间进度环保留实体渲染上下文；世界事件保留兜底并按帧去重，背包 / 编辑器预览不新增玩家法阵。视角过滤改读实际 Camera.isDetached。单文件定向编译通过，尚未打包部署或实机确认，不能据此认定光影缺失已修复；流程说明见 docs-dev/spell-circle-rendering-0.37.3.md。
+- GeneralYoukai/Boss 默认战斗改用统一连续飞行 Goal：围绕合法目标选择未来航点，以平滑曲线前瞻、有限加速度、弯道制动和真实位置纠偏飞行；保留原生攻击入口、符卡 tick 与弹幕结算。
+- 新增敌对目标期望距离、距离—速度系数及集中 COMMON 配置；过近可加速远离，过远可减速、沿已飞航线回退或在自动战斗中重规划追近。旧 Boss Composite 移动控制器及 enableDodge/enableChaseFlee/enableStrafe 开关删除，不保留迁移旁路。
+- 新增服务端 Java/KubeJS YHFlight API v1，可一次提交完整航线、按 owner 取消并查询有序航点回执；覆盖阻挡、未加载区块、维度变化、NoAI、战败、卸载与控制权释放。无 CChat 专名依赖或 CChat 源码改动，Web 新节点接线另行处理。
+- 认证实体接入同一飞行执行器，保留固定试炼边界、独立 movementSeed、认证速度配置及只由提交符卡攻击的规则；删除旧认证移动积分器。伴飞支持持续战斗，显式航线、有效伴飞绑定和自动战斗按固定顺序互斥选择，不随敌对目标有无反复切换。
+- 符卡显式移动高于飞行与伴飞：NONE/相对/绝对位移、传送及旧符卡移动声明当 tick 覆盖，基础 Goal 报告 YIELDING_SPELL 并保留进度，释放后从实际姿态继续；代理和多层回调同样生效。战斗闪避只作为航线建议。精确路线、局部避障与闪避能力边界见 docs/0.37.3-flight-control.md。
+- 最终离线 compileJava、organizeLang、runFlightControlTest、runFlightGoalTest、jarJar、reobfJarJar 与 verifyJarJarRefmap 全部通过，用时 1 分 39 秒；曲线跟踪 5995 项、Goal/生命周期/认证/符卡优先级 730 项检查通过。此前原伴飞几何 109 / 配置 26 项检查通过。实机观感待验证。
+- 认证沿用原有穿过沿途方块、仅筛空落点的策略，世界边界及 loaded/ticking chunk 检查保留。测试部署采用已安装 0.37.2 基底加生产飞行白名单覆盖，以保留尚未提交的既有版本功能；不等同于仅凭本次提交可复现的公开发布包，构建与部署边界见 docs/0.37.3-flight-control.md。
+
 2.7.0+HCDRS 0.36.4
 - 将经典模式 Z 锁定瞄准修复整理为正式小版本：客户端通过 YHStgClient.setSpellAimTarget(entity/null) 请求设置或清除符卡瞄准实体；目标切换同步给正在运行的目标相关符卡，固定方向弹型保持自身定义。
 - 服务端校验经典模式、战斗状态、存活、同维度、64 格射程、友方与 PvP 资格；退出模式、死亡、离线和无效目标清除临时瞄准，不绕过伤害或施法权限。

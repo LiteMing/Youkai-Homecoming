@@ -31,6 +31,8 @@ public final class YoukaiDodgePilot {
 	private Vec3 heldVelocity = Vec3.ZERO;
 	private Vec3 anchor;
 	private int holdTicks;
+	private boolean advisingFlight;
+	private Vec3 heldOffset = Vec3.ZERO;
 
 	public YoukaiDodgePilot() {
 		registry.register(new MoverExactProvider());
@@ -39,6 +41,7 @@ public final class YoukaiDodgePilot {
 	}
 
 	public void tick(YoukaiEntity entity) {
+		if (advisingFlight) reset();
 		var config = YHModConfig.COMMON;
 		if (!config.youkaiAutoDodgeEnabled.get() || !entity.hasEffect(YHEffects.AUTO_DODGE.get()) ||
 				entity.getTarget() == null || !entity.isAlive()) {
@@ -92,6 +95,46 @@ public final class YoukaiDodgePilot {
 		apply(entity, desired, config.youkaiAutoDodgeMaxSpeed.get());
 	}
 
+	/** Navigation-biased advice. The caller, not this pilot, owns smoothing and the final velocity. */
+	public Vec3 suggest(YoukaiEntity entity, Vec3 preferred) {
+		if (!advisingFlight) reset();
+		advisingFlight = true;
+		var config = YHModConfig.COMMON;
+		if (!config.youkaiAutoDodgeEnabled.get() || entity.getTarget() == null || !entity.isAlive()) {
+			reset();
+			return preferred;
+		}
+		if (holdTicks > 0) {
+			holdTicks--;
+			// Cache only the correction: a changed route must not be replaced with an old absolute velocity.
+			return preferred.add(heldOffset);
+		}
+		refreshProfile();
+		List<Entity> threats = entity.level().getEntities(entity,
+				entity.getBoundingBox().inflate(config.youkaiAutoDodgeScanRadius.get()),
+				candidate -> isProjectile(candidate) && ThreatFilters.isHostileTo(entity, candidate));
+		if (threats.isEmpty()) { reset(); return preferred; }
+		Vec3 feet = entity.position();
+		ThreatSnapshot snapshot = ThreatSnapshot.capture(threats, registry,
+				pilot.profile().predictHorizon(), pilot.profile().threatTopK(), feet);
+		if (snapshot.size() == 0) { reset(); return preferred; }
+		PilotState state = new PilotState(feet, entity.getDeltaMovement(),
+				SelfBoxModel.youkaiDanmaku(entity.getBbWidth(), entity.getBbHeight(),
+						entity.getEyeY() - entity.getY(), DanmakuHitBox.scale(entity)));
+		state.oracle = new LevelCollisionOracle(entity.level(), entity);
+		state.anchor = feet;
+		state.inputPreference = preferred;
+		state.tick = entity.tickCount;
+		state.wallClearanceRadius = config.youkaiAutoDodgeWallClearanceRadius.get();
+		state.wallClearanceGain = config.youkaiAutoDodgeWallClearanceGain.get();
+		state.wallClearanceDangerDist = config.youkaiAutoDodgeWallClearanceDangerDist.get();
+		state.wallClearanceSafeDist = config.youkaiAutoDodgeWallClearanceSafeDist.get();
+		Vec3 desired = pilot.tick(snapshot, state);
+		heldOffset = desired.subtract(preferred);
+		holdTicks = Math.max(0, config.youkaiAutoDodgeTickInterval.get() - 1);
+		return desired;
+	}
+
 	private void refreshProfile() {
 		var config = YHModConfig.COMMON;
 		long fingerprint = Double.doubleToLongBits(config.youkaiAutoDodgeHighSpeed.get())
@@ -123,11 +166,13 @@ public final class YoukaiDodgePilot {
 		entity.hasImpulse = true;
 	}
 
-	private void reset() {
+	public void reset() {
 		pilot.reset();
 		observed.clear();
 		heldVelocity = Vec3.ZERO;
 		anchor = null;
 		holdTicks = 0;
+		advisingFlight = false;
+		heldOffset = Vec3.ZERO;
 	}
 }

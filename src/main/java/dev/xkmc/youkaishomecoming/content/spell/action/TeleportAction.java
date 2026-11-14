@@ -25,11 +25,13 @@ public record TeleportAction(OriginConfig destination, boolean playSound) implem
 
 	@Override
 	public void execute(SpellContext ctx) {
+		if (!ctx.holder().allowsSpellMovement()) return;
 		LivingEntity mob = ctx.self();
 		Vec3 target = destination.resolve(ctx);
 		if (ctx.holder() instanceof dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder) {
 			// In preview mode: directly set position, skip all world interactions
 			mob.setPos(target);
+			ctx.holder().claimSpellMovement();
 			return;
 		}
 		teleport(mob, target, playSound, false);
@@ -46,6 +48,8 @@ public record TeleportAction(OriginConfig destination, boolean playSound) implem
 			mob.teleportTo(old.x(), old.y(), old.z());
 			return false;
 		}
+		if (mob instanceof dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder holder) holder.claimSpellMovement();
+		mob.setDeltaMovement(Vec3.ZERO);
 		if (!skipCollision) {
 			mob.level().broadcastEntityEvent(mob, EntityEvent.TELEPORT);
 			mob.level().gameEvent(GameEvent.TELEPORT, mob.position(), GameEvent.Context.of(mob));

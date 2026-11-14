@@ -42,6 +42,18 @@ public interface CardHolder {
 
 	LivingEntity self();
 
+	/** Whether this holder's spell may move its caster, independently of continuing projectile output. */
+	default boolean allowsSpellMovement() {
+		LivingEntity caster = self();
+		return !(caster instanceof CardHolder holder) || holder == this || holder.allowsSpellMovement();
+	}
+
+	/** Explicit spell movement takes precedence over a caster's ordinary movement Goal this tick. */
+	default void claimSpellMovement() {
+		LivingEntity caster = self();
+		if (caster instanceof CardHolder holder && holder != this) holder.claimSpellMovement();
+	}
+
 	/** Player STG power exposed to data-driven spells. Non-player casters have no power resource. */
 	default double casterPower() {
 		return 0;

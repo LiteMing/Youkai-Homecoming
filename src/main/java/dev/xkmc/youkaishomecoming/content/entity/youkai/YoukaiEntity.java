@@ -6,6 +6,8 @@ import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.l2serial.serialization.codec.TagCodec;
 import dev.xkmc.l2serial.util.Wrappers;
@@ -421,6 +423,55 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	// combat
 
+	@Nullable
+	public YoukaiFlightGoal flightGoal() { return null; }
+
+	@Nullable
+	public YoukaiFlyCompanionGoal<?> companionFlightGoal() { return null; }
+
+	/** Ownership includes a suspended flight Goal, so other movement writers cannot fill the gap. */
+	public boolean isFlightControlled() {
+		return flightGoal() != null && flightGoal().ownsMovement()
+				|| companionFlightGoal() != null && companionFlightGoal().ownsMovement();
+	}
+
+	public boolean hasAvailableCompanionFlight() {
+		return companionFlightGoal() != null && companionFlightGoal().available();
+	}
+
+	public void stopFlightGoal() { stopMovementGoal(flightGoal()); }
+
+	public void stopCompanionFlightGoal() { stopMovementGoal(companionFlightGoal()); }
+
+	private void stopMovementGoal(@Nullable net.minecraft.world.entity.ai.goal.Goal goal) {
+		if (goal == null) return;
+		for (var wrapped : goalSelector.getAvailableGoals()) {
+			if (wrapped.getGoal() == goal && wrapped.isRunning()) {
+				wrapped.stop();
+				return;
+			}
+		}
+		goal.stop();
+	}
+
+	private boolean spellMovementClaimed;
+	private long spellMovementTick;
+
+	@Override
+	public void claimSpellMovement() {
+		spellMovementClaimed = true;
+		spellMovementTick = level().getGameTime();
+	}
+
+	public boolean isSpellMovementControlled() {
+		return spellMovementClaimed && spellMovementTick == level().getGameTime();
+	}
+
+	/** Flight consumes dodge advice; it remains the sole velocity writer. */
+	public Vec3 suggestFlightDodge(Vec3 preferred) { return dodgePilot.suggest(this, preferred); }
+
+	public void resetFlightDodge() { dodgePilot.reset(); }
+
 	public void aiStep() {
 		if (isBeaten()) {
 			clearVanillaDefeatState();
@@ -433,7 +484,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 				validateData();
 			}
 			boolean beaten = hasEffect(YHEffects.BEATEN.get());
-			if (!beaten && !this.onGround() && this.getDeltaMovement().y < 0.0D) {
+			if (!beaten && !isFlightControlled() && !this.onGround() && this.getDeltaMovement().y < 0.0D) {
 				double fall = getTarget() != null ? 0.6 : 0.8;
 				this.setDeltaMovement(this.getDeltaMovement().multiply(1.0D, fall, 1.0D));
 			}
@@ -474,7 +525,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if ((tickCount & 15) == 0) {
 				syncSpellState();
 			}
-			if (!hasEffect(YHEffects.BEATEN.get())) {
+			if (!hasEffect(YHEffects.BEATEN.get()) && !isFlightControlled() && !isSpellMovementControlled()) {
 				dodgePilot.tick(this);
 			}
 		}
@@ -718,7 +769,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	protected void customServerAiStep() {
 		LivingEntity target = this.getTarget();
-		if (target != null && this.canAttack(target) && moveControl == flyCtrl) {
+		if (!isFlightControlled() && !isSpellMovementControlled() && target != null && this.canAttack(target) && moveControl == flyCtrl) {
 			boolean tooHigh = tooHigh();
 			int expectedHeight = tooHigh ? 0 : ATTEMPT_ABOVE;
 			double low = -0.5;
@@ -1117,6 +1168,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void remove(RemovalReason reason) {
+		if (flightGoal() != null) flightGoal().removed();
+		if (companionFlightGoal() != null) stopCompanionFlightGoal();
 		clearTemporarySpellCircle();
 		if (reason == RemovalReason.KILLED) {
 			stopSpellsAndClearDanmaku();
@@ -1319,6 +1372,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void tick() {
+		if (!level().isClientSide()) {
+			if (flightGoal() != null) flightGoal().checkLifecycle();
+			if (companionFlightGoal() != null) companionFlightGoal().checkLifecycle();
+		}
 		super.tick();
 		if (!level().isClientSide()) {
 			YsmPresentationRuntime.tick(this);

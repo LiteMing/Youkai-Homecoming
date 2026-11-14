@@ -38,6 +38,7 @@ public record TeleportRandomAction(
 
 	@Override
 	public void execute(SpellContext ctx) {
+		if (!ctx.holder().allowsSpellMovement()) return;
 		LivingEntity mob = ctx.self();
 		Vec3 target = ctx.holder().target();
 		if (target == null) return;
@@ -49,6 +50,7 @@ public record TeleportRandomAction(
 			Vec3 dir = new Vec3(r.nextGaussian(), dy, r.nextGaussian()).normalize();
 			double dist = Math.min(maxDistance, mob.position().distanceTo(target) * (minDistanceFactor + r.nextDouble() * distanceVariance));
 			mob.setPos(target.add(dir.scale(dist)));
+			ctx.holder().claimSpellMovement();
 			return;
 		}
 

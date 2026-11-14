@@ -119,7 +119,7 @@ public class ReimuSpell extends ActualSpellCard {
 		if (dst.y < holder.self().level().getMinBuildHeight()) {
 			dst = new Vec3(dst.x, target.y, dst.z);
 		}
-		if (!teleport(holder.self(), dst)) return;
+		if (holder.allowsSpellMovement() && !teleport(holder.self(), dst)) return;
 		if (speed < 0.5) return;
 		Intercept ans = new Intercept();
 		ans.vec = target;
@@ -217,6 +217,8 @@ public class ReimuSpell extends ActualSpellCard {
 			mob.teleportTo(old.x(), old.y(), old.z());
 			return false;
 		}
+		if (mob instanceof CardHolder holder) holder.claimSpellMovement();
+		mob.setDeltaMovement(Vec3.ZERO);
 		mob.level().broadcastEntityEvent(mob, EntityEvent.TELEPORT);
 		mob.level().gameEvent(GameEvent.TELEPORT, mob.position(), GameEvent.Context.of(mob));
 		if (!mob.isSilent()) {

@@ -2,31 +2,34 @@ package dev.xkmc.fastprojectileapi.spellcircle;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.Util;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
 @OnlyIn(Dist.CLIENT)
-public class SpellRenderState extends RenderStateShard {
+public class SpellRenderState extends RenderType {
+
+	private static final java.util.function.Function<ResourceLocation, RenderType> SPELL = Util.memoize(id -> create(
+			"yh_spell_circle_unlit", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 256, false, false,
+			CompositeState.builder()
+					.setShaderState(new ShaderStateShard(SpellCircleShader::get))
+					.setTextureState(new TextureStateShard(id, false, false))
+					.setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+					.setDepthTestState(LEQUAL_DEPTH_TEST)
+					.setWriteMaskState(COLOR_WRITE)
+					.setCullState(NO_CULL)
+					.createCompositeState(false)));
 
 	public static RenderType getSpell(ResourceLocation id) {
-		return RenderType.create(
-				"spell_blend",
-				DefaultVertexFormat.POSITION_COLOR_TEX,
-				VertexFormat.Mode.QUADS, 256, true, true,
-				RenderType.CompositeState.builder()
-						.setShaderState(RenderStateShard.POSITION_COLOR_TEX_SHADER)
-						.setTextureState(new TextureStateShard(id, false, false))
-						.setCullState(NO_CULL)
-						.setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-						.createCompositeState(false)
-		);
+		// Unlike vanilla entityTranslucentEmissive, this shader never mixes directional light.
+		// World circles run outside Oculus's world shader override; previews use it directly.
+		return SPELL.apply(id);
 	}
 
 	private SpellRenderState(String str, Runnable a, Runnable b) {
-		super(str, a, b);
+		super(str, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 256, false, false, a, b);
 	}
 
 }

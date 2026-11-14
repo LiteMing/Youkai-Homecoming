@@ -264,10 +264,10 @@ public class YoukaisHomecoming {
 				FairySpellCards.registerSpells();
 			}
 
-			// 注册 Boss 区块强加载的验证回调，在世界重载时清理不再有效的 tickets
+			// 战斗和显式航线共用临时实体租约，重启后统一清理旧 tickets
 			ForgeChunkManager.setForcedChunkLoadingCallback(MODID, (level, ticketHelper) -> {
 				// 世界加载时重新验证所有实体 tickets
-				// 由于 Boss 的 forcedChunkPos 是内存状态（非持久化），重载后需要重新进入战斗才会重新强加载
+				// 区块租约仅存在于内存，重载后由新的战斗或显式航线重新申请
 				// 所以这里直接清除所有旧的 entity tickets
 				ticketHelper.getEntityTickets().forEach((uuid, chunks) -> {
 					ticketHelper.removeAllTickets(uuid);

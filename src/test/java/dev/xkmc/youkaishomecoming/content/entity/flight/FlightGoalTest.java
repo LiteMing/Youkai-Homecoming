@@ -25,6 +25,17 @@ import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiTargetContainer;
 import dev.xkmc.youkaishomecoming.content.spell.SpellTestBootstrap;
+import dev.xkmc.youkaishomecoming.content.spell.game.MarisaSpell;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterData;
+import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
+import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemLaserEntity;
+import dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuColor;
+import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
+import net.minecraft.world.item.DyeColor;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -46,10 +57,21 @@ import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.sensing.Sensing;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.PathNavigationRegion;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
+import net.minecraft.world.level.pathfinder.FlyNodeEvaluator;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -57,6 +79,8 @@ import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /** Real Goal ticks and request lifecycle, with terrain/target fixtures; no Minecraft process. */
@@ -68,6 +92,13 @@ public final class FlightGoalTest {
 		if (SpellTestBootstrap.enter(FlightGoalTest.class, args)) return;
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		// Native node evaluation consults Forge's air-fluid type; replay its real deferred supplier.
+		Field fluids = net.minecraftforge.common.ForgeMod.class.getDeclaredField("VANILLA_FLUID_TYPES");
+		fluids.setAccessible(true);
+		Field entries = net.minecraftforge.registries.DeferredRegister.class.getDeclaredField("entries");
+		entries.setAccessible(true);
+		var factory = (java.util.function.Supplier<?>) ((java.util.Map<?, ?>) entries.get(fluids.get(null))).get(net.minecraftforge.common.ForgeMod.EMPTY_TYPE);
+		set(net.minecraftforge.registries.RegistryObject.class, net.minecraftforge.common.ForgeMod.EMPTY_TYPE, "value", factory.get());
 		var config = CommentedConfig.inMemory();
 		YHModConfig.COMMON_SPEC.correct(config);
 		YHModConfig.COMMON_SPEC.setConfig(config);
@@ -127,6 +158,14 @@ public final class FlightGoalTest {
 		goal.removed();
 		check("removal clears request", status(goal, "route_status").equals("REMOVED"));
 		testAutomaticCombat(level);
+		testMasterSparkMovement(level);
+		testMirrorSparkLifecycle(level);
+		testFacing(level);
+		testMovingPursuit(level);
+		testPlayerChaseSpacing(level);
+		testObstacleDetour(level);
+		testRearOpeningBox(level);
+		testChunkLeases(level);
 		testActiveNoAi(level);
 		testCompanionCombat(level);
 		check("certification seed reproduces the shared flight trajectory", certificationFlight(level).equals(certificationFlight(level)));
@@ -165,6 +204,139 @@ public final class FlightGoalTest {
 		check("existing melee cooldown and attack are retained", near.meleeAttacks > 0);
 	}
 
+	private static void testMasterSparkMovement(TestLevel level) throws Exception {
+		for (float health : new float[]{48, 20, 4}) {
+			TestActor actor = actor(level, Vec3.ZERO);
+			actor.health = health;
+			actor.enemy = actor(level, new Vec3(32, 0, 0));
+			YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+			set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+			goal.start();
+			goal.tick();
+			check("flight moves before Master Spark", actor.velocity.lengthSqr() > 0);
+			var spark = new MarisaSpell.MasterSpark(new Vec3(1, 0, 0));
+			Field direction = MarisaSpell.MasterSpark.class.getDeclaredField("target");
+			direction.setAccessible(true);
+			boolean finished = false;
+			int ticks = 0;
+			while (!finished && ticks < 160) {
+				advance(actor);
+				if (ticks == 21) position(actor.enemy, new Vec3(0, 0, 32));
+				Vec3 before = (Vec3) direction.get(spark);
+				// Include residual flight/knockback velocity: the spell must stop it every tick.
+				actor.velocity = new Vec3(.8, .1, 0);
+				finished = spark.tick(actor, null);
+				goal.tick();
+				check("Master Spark holds still through charge and emission", actor.velocity.equals(Vec3.ZERO)
+						&& actor.isSpellMovementControlled() && status(goal, "movement_status").equals("YIELDING_SPELL"));
+				check("Master Spark keeps its existing slow aim independently of flight look", before.distanceTo((Vec3) direction.get(spark)) <= .020000001);
+				if (actor.mirrorShooter != null && !actor.mirrorShooter.isRemoved()) {
+					actor.mirrorShooter.stepOrbit();
+					check("mirror stays on its configured boss-centered orbit", Math.abs(actor.mirrorShooter.center().distanceTo(actor.center())
+							- YHModConfig.COMMON.marisaMirrorOrbitRadius.get()) < 1.0e-6);
+				}
+				ticks++;
+			}
+			check("Master Spark keeps its phase duration", finished && ticks == (health <= 4.8f ? 151 : 101));
+			check("Master Spark still emits its warning laser", actor.lasers == 1);
+			int bulletsPerTick = health == 4 ? 20 : 30;
+			check("main spark keeps its original forward output without same-origin reverse fire", actor.bullets == (ticks - 21) * bulletsPerTick);
+			if (health == 4) check("ultimate spark emission trace is unchanged", Long.toUnsignedString(actor.emissionHash, 16).equals("bbef212eddce9182"));
+			if (health == 20) {
+				check("double spark creates exactly one real shooter", actor.shooterSpawns == 1);
+				check("mirror emits a complete standard spark", actor.mirrorShooter.output.lasers == 1 && actor.mirrorBullets == 80 * 30);
+				check("mirror bullets use root dispatch instead of the shooter world-entity path", actor.mirrorShooter.output.bullets == 0);
+				check("mirror inherits the root caster damage", actor.mirrorShooter.getDamage(YHDanmaku.Bullet.STAR) == actor.getDamage(YHDanmaku.Bullet.STAR));
+				check("normal end drains and removes the mirror", actor.mirrorShooter.isRemoved()
+						&& actor.mirrorShooter.getDanmakuDeathMode() == DanmakuDeathMode.DRAIN);
+			} else check("normal and ultimate phases never spawn a mirror", actor.shooterSpawns == 0);
+			advance(actor);
+			goal.tick();
+			check("flight resumes the tick after Master Spark finishes", !actor.isSpellMovementControlled()
+					&& status(goal, "movement_status").equals("ACTIVE") && actor.velocity.lengthSqr() > 0);
+			// Cancellation uses the same expiring claim; it must not leave a persistent freeze.
+			advance(actor);
+			new MarisaSpell.MasterSpark(new Vec3(1, 0, 0)).tick(actor, null);
+			goal.tick();
+			check("new spark can claim movement again", actor.velocity.equals(Vec3.ZERO));
+			advance(actor);
+			goal.tick();
+			check("interrupted spark releases flight without cleanup flags", !actor.isSpellMovementControlled() && actor.velocity.lengthSqr() > 0);
+			goal.stop();
+		}
+	}
+
+	private static void testMirrorSparkLifecycle(TestLevel level) throws Exception {
+		TestActor actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(32, 0, 0));
+		var spark = new MarisaSpell.MasterSpark(new Vec3(1, 0, 0));
+		for (int i = 0; i < 25; i++) { advance(actor); spark.tick(actor, null); }
+		actor.health = 20;
+		advance(actor);
+		spark.tick(actor, null);
+		TestMirrorShooter mirror = actor.mirrorShooter;
+		check("crossing half health creates one mirror with a fresh warning", actor.shooterSpawns == 1
+				&& mirror.output.lasers == 1 && mirror.output.bullets == 0 && mirror.invulnerable);
+		var owner = new MoverInfo.OwnerInfo(actor.center(), actor.forward());
+		for (int age : new int[]{0, 1, 10, 20}) {
+			Vec3 bottom = ((MarisaSpell.MirrorOrbitMover) mirror.mover).pos(new MoverInfo(age, mirror.position(), Vec3.ZERO, mirror, owner));
+			Vec3 warning = ((dev.xkmc.youkaishomecoming.content.spell.mover.TargetPosMover) mirror.warning.mover)
+					.pos(new MoverInfo(age, mirror.center(), Vec3.ZERO, mirror, owner));
+			check("late warning and shooter share orbit phase and emitter height", warning.distanceTo(bottom.add(0, mirror.getBbHeight() / 2, 0)) < 1.0e-8);
+		}
+		Field aim = MarisaSpell.MasterSpark.class.getDeclaredField("mirrorDirection");
+		Field goal = MarisaSpell.MasterSpark.class.getDeclaredField("mirrorGoalDirection");
+		aim.setAccessible(true); goal.setAccessible(true);
+		for (int i = 0; i < 24; i++) {
+			Vec3 before = (Vec3) aim.get(spark), desired = (Vec3) goal.get(spark);
+			advance(actor);
+			spark.tick(actor, null);
+			double change = Math.acos(Math.max(-1, Math.min(1, ((Vec3) aim.get(spark)).dot(before))));
+			check("random mirror aim never snaps beyond its angular speed", Math.abs(change) <= YHModConfig.COMMON.marisaMirrorAimSpeed.get() + 1.0e-10);
+			if (Math.acos(Math.max(-1, Math.min(1, desired.dot(before)))) > YHModConfig.COMMON.marisaMirrorAimSpeed.get())
+				check("unreached random heading is retained instead of rerolled each tick", goal.get(spark).equals(desired));
+			mirror.stepOrbit();
+		}
+		goal.set(spark, aim.get(spark));
+		advance(actor); spark.tick(actor, null);
+		check("reaching a random heading selects the next destination smoothly", !aim.get(spark).equals(goal.get(spark)));
+		position(actor, new Vec3(10, 5, -3));
+		mirror.stepOrbit();
+		check("mirror orbit follows a displaced boss", Math.abs(mirror.center().distanceTo(actor.center()) - YHModConfig.COMMON.marisaMirrorOrbitRadius.get()) < 1.0e-6);
+		int output = actor.mirrorBullets;
+		mirror.serverAiStep();
+		check("shooter cannot keep emitting independently after parent stops", actor.mirrorBullets == output);
+		var tag = dev.xkmc.l2serial.serialization.codec.TagCodec.toTag(new CompoundTag(), spark);
+		var restored = new MarisaSpell.MasterSpark();
+		dev.xkmc.l2serial.serialization.codec.TagCodec.fromTag((CompoundTag) tag, MarisaSpell.MasterSpark.class, restored, field -> true);
+		advance(actor); restored.tick(actor, null);
+		check("restored parent resolves its existing shooter without a duplicate", actor.shooterSpawns == 1 && actor.mirrorBullets > output);
+		var card = new MarisaSpell();
+		set(dev.xkmc.youkaishomecoming.content.spell.spellcard.ActualSpellCard.class, card, "tickers", new java.util.ArrayList<>(List.of(restored)));
+		card.reset();
+		check("card reset clears and removes its mirror", mirror.isRemoved() && mirror.getDanmakuDeathMode() == DanmakuDeathMode.CLEAR);
+		// Crossing into ultimate stops the mirror immediately and keeps prior shots draining.
+		var phase = new MarisaSpell.MasterSpark(new Vec3(1, 0, 0));
+		advance(actor); phase.tick(actor, null);
+		var phaseMirror = actor.mirrorShooter;
+		actor.health = 4;
+		advance(actor); phase.tick(actor, null);
+		check("ultimate transition stops the double spark emitter", phaseMirror.isRemoved() && phaseMirror.getDanmakuDeathMode() == DanmakuDeathMode.DRAIN);
+		actor.health = 20;
+		int spawns = actor.shooterSpawns;
+		advance(actor); phase.tick(actor, null);
+		check("removed mirror cannot respawn inside the same cast", actor.shooterSpawns == spawns);
+		var unavailable = actor(level, Vec3.ZERO);
+		unavailable.health = 20; unavailable.enemy = actor.enemy;
+		level.loaded = false;
+		var blocked = new MarisaSpell.MasterSpark(new Vec3(1, 0, 0));
+		advance(unavailable); blocked.tick(unavailable, null);
+		check("unloaded orbit origin never adds a shooter to the world", unavailable.shooterSpawns == 0);
+		level.loaded = true;
+		advance(unavailable); blocked.tick(unavailable, null);
+		check("unavailable spawn is not retried every tick", unavailable.shooterSpawns == 0);
+	}
+
 	private static void testActiveNoAi(TestLevel level) throws Exception {
 		TestActor actor = actor(level, Vec3.ZERO);
 		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
@@ -174,12 +346,309 @@ public final class FlightGoalTest {
 		actor.wrappedFlight().start();
 		goal.tick();
 		check("wrapper starts actual flying movement", actor.wrappedFlight().isRunning() && actor.noGravity && actor.velocity.length() > 0);
+		check("active flight owns friction as well as acceleration", actor.shouldDiscardFriction());
 		actor.noAi = true;
 		goal.checkLifecycle();
 		check("active NoAI stops wrapper without selector tick", !actor.wrappedFlight().isRunning());
 		check("active NoAI restores gravity and stops drift", !actor.noGravity && actor.velocity.lengthSqr() == 0);
+		check("NoAI restores vanilla friction", !actor.shouldDiscardFriction());
 		actor.noAi = false;
 		check("active NoAI does not restart old route", !goal.canUse() && status(goal, "route_status").equals("INTERRUPTED"));
+	}
+
+	private static void testFacing(TestLevel level) throws Exception {
+		TestActor actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(200, 0, 0));
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		goal.start();
+		BodyRotationControl body = new BodyRotationControl(actor);
+		for (int i = 0; i < 12; i++) {
+			advance(actor); goal.tick(); actor.look.tick(); body.clientTick();
+		}
+		check("far lock rotates the body toward target outside attack range", Math.abs(actor.yBodyRot + 90) < .01);
+		check("far lock rotates head and root with body after vanilla controllers", Math.abs(actor.yHeadRot - actor.yBodyRot) < .01
+				&& Math.abs(actor.getYRot() - actor.yBodyRot) < .01);
+		actor.xo = actor.getX(); actor.zo = actor.getZ() - 1;
+		body.clientTick();
+		check("sideways movement cannot turn body away from locked target", Math.abs(actor.yBodyRot + 90) < .01 && Math.abs(actor.yHeadRot + 90) < .01);
+		actor.enemy = null;
+		check("script target-facing route accepts missing combat target", goal.activate("facing",
+				new FlightRouteRequest(Level.OVERWORLD.location(), List.of(new Vec3(0, 10, 80)), SETTINGS)));
+		actor.velocity = Vec3.ZERO;
+		for (int i = 0; i < 16; i++) {
+			advance(actor); goal.tick(); actor.look.tick(); body.clientTick();
+		}
+		float travelYaw = (float) Math.toDegrees(Math.atan2(-actor.velocity.x, actor.velocity.z));
+		check("target-facing script falls back to actual travel yaw", Math.abs(actor.yBodyRot - travelYaw) < .01 && Math.abs(actor.yHeadRot - travelYaw) < .01);
+		check("travel fallback also looks along vertical movement", actor.getXRot() < 0);
+		goal.cancel("facing"); goal.stop();
+	}
+
+	private static void testMovingPursuit(TestLevel level) throws Exception {
+		TestActor actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(60, 0, 0));
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		goal.start();
+		double initial = actor.distanceTo(actor.enemy), peak = 0;
+		for (int i = 0; i < 260; i++) {
+			// Server player delta may stay zero even while client-reported positions change.
+			position(actor.enemy, actor.enemy.position().add(2.2, 0, 0));
+			advance(actor); goal.tick();
+			peak = Math.max(peak, actor.velocity.length());
+			check("pursuit command stays within its dedicated cap", actor.velocity.length() <= YHModConfig.COMMON.flightCombatMaxSpeed.get() + 1e-8);
+			travel(actor);
+		}
+		check("pursuit exceeds rocket-like target speed with real travel drag policy", peak > 2.2);
+		check("observed-motion pursuit closes the gap", actor.distanceTo(actor.enemy) < initial - 15);
+		check("ordinary combat never enables noPhysics", !actor.noPhysics);
+		actor.claimSpellMovement();
+		check("spell override restores original friction semantics", !actor.shouldDiscardFriction());
+		advance(actor); goal.stop();
+		check("goal release restores original friction semantics", !actor.shouldDiscardFriction());
+	}
+
+	private static void testPlayerChaseSpacing(TestLevel level) throws Exception {
+		FlightSettings authoredDefaults = FlightSettings.defaults();
+		for (boolean boost : new boolean[]{false, true}) {
+			TestActor actor = actor(level, Vec3.ZERO);
+			actor.enemy = actor(level, new Vec3(-48, 0, 0));
+			YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+			set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+			goal.start();
+			double minimum = 48, lateMinimum = 48, peak = 0;
+			for (int i = 0; i < 600; i++) {
+				Vec3 before = actor.position().subtract(actor.enemy.position());
+				double speed = boost && i >= 100 && i < 180 ? 2.8 : 2.2;
+				position(actor.enemy, actor.enemy.position().add(before.normalize().scale(speed)));
+				Vec3 velocity = actor.velocity;
+				advance(actor); goal.tick();
+				check("automatic combat respects its acceleration budget", actor.velocity.subtract(velocity).length() <= YHModConfig.COMMON.flightCombatMaxAcceleration.get() + 1e-8);
+				check("chased boss respects its speed cap", actor.velocity.length() <= YHModConfig.COMMON.flightCombatMaxSpeed.get() + 1e-8);
+				travel(actor);
+				Vec3 after = actor.position().subtract(actor.enemy.position());
+				Vec3 change = after.subtract(before);
+				double t = change.lengthSqr() < 1e-12 ? 0 : Math.max(0, Math.min(1, -before.dot(change) / change.lengthSqr()));
+				double separation = before.add(change.scale(t)).length();
+				minimum = Math.min(minimum, separation);
+				if (i >= 100) lateMinimum = Math.min(lateMinimum, separation);
+				peak = Math.max(peak, actor.velocity.length());
+			}
+			System.out.println("Player chases boss: boost=" + boost + ", sweptMinimum=" + minimum + ", lateMinimum=" + lateMinimum + ", peakSpeed=" + peak + ", final=" + actor.distanceTo(actor.enemy));
+			check("chased boss remains at least 24 blocks away in open air", minimum >= 24);
+			check("chased boss settles near its combat spacing instead of escaping forever", actor.distanceTo(actor.enemy) >= 24 && actor.distanceTo(actor.enemy) < 48);
+			check("combat defaults never rewrite authored-route or certification settings", FlightSettings.defaults().equals(authoredDefaults));
+			goal.stop();
+		}
+	}
+
+	private static void testObstacleDetour(TestLevel level) throws Exception {
+		TestActor actor = actor(level, new Vec3(.5, 0, .5));
+		actor.enemy = actor(level, new Vec3(60, 0, .5));
+		level.wall = new AABB(4, -20, -4, 5, 8, 5);
+		actor.nav.detour = List.of(new Node(0, 0, 0), new Node(2, 0, 6), new Node(6, 0, 6), new Node(12, 0, 0));
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		goal.start();
+		boolean usedDetour = false;
+		for (int i = 0; i < 500 && actor.getX() < 7; i++) {
+			advance(actor); goal.tick();
+			usedDetour |= status(goal, "movement_status").equals("AVOIDING_TERRAIN");
+			check("detour output never crosses wall", !actor.getBoundingBox().expandTowards(actor.velocity).intersects(level.wall));
+			travel(actor);
+		}
+		check("ordinary combat requests a native flying detour", actor.nav.pathCalls > 0 && usedDetour);
+		check("detour actually passes the wall instead of waiting at its corner", actor.getX() >= 7);
+		check("obstacle avoidance never turns on noPhysics", !actor.noPhysics);
+		check("combat detours do not invent explicit route receipts", status(goal, "route_status").equals("NONE"));
+		goal.stop();
+		level.wall = null;
+		level.blocked = true;
+		TestActor trapped = actor(level, Vec3.ZERO);
+		trapped.enemy = actor(level, new Vec3(60, 0, 0));
+		YoukaiFlightGoal failed = new YoukaiFlightGoal(trapped);
+		set(GeneralYoukaiEntity.class, trapped, "flightGoal", failed);
+		failed.start();
+		for (int i = 0; i < 30; i++) { advance(trapped); failed.tick(); }
+		check("failed obstacle searches obey retry budget", trapped.nav.pathCalls <= 3);
+		check("fully blocked actor holds safely", trapped.velocity.lengthSqr() == 0);
+		failed.stop(); level.blocked = false;
+	}
+
+	private static void travel(TestActor actor) throws Exception {
+		Vec3 previous = actor.position();
+		position(actor, previous.add(actor.velocity));
+		actor.xo = previous.x; actor.zo = previous.z;
+		// Same post-movement coefficients as real LivingEntity.travel in ordinary air.
+		if (!actor.shouldDiscardFriction()) actor.velocity = actor.velocity.multiply(.91, .98, .91);
+	}
+
+	/** Runs the Minecraft FlyNodeEvaluator + PathFinder, never a pre-authored detour. */
+	private static void testRearOpeningBox(TestLevel level) throws Exception {
+		int originalBudget = YHModConfig.COMMON.flightCombatSearchNodes.get();
+		try {
+			runRearOpeningBox(level, originalBudget, 0);
+			runRearOpeningBox(level, 32, .1);
+		} finally {
+			YHModConfig.COMMON.flightCombatSearchNodes.set(originalBudget);
+			level.solids = null;
+		}
+	}
+
+	private static void runRearOpeningBox(TestLevel level, int initialBudget, double playerSpeed) throws Exception {
+		YHModConfig.COMMON.flightCombatSearchNodes.set(initialBudget);
+		level.solids = new HashSet<>();
+		for (BlockPos pos : BlockPos.betweenClosed(-6, 0, -5, 6, 6, 5)) {
+			boolean shell = pos.getX() == -6 || pos.getX() == 6 || Math.abs(pos.getZ()) == 5 || pos.getY() == 0 || pos.getY() == 6;
+			boolean rearDoor = pos.getX() == -6 && Math.abs(pos.getZ()) <= 1 && pos.getY() >= 1 && pos.getY() <= 4;
+			if (shell && !rearDoor) level.solids.add(pos.immutable());
+		}
+		TestActor actor = actor(level, new Vec3(2.5, 2, .5));
+		actor.followRange = 128; // The production Boss FOLLOW_RANGE, including its native path-length bound.
+		actor.enemy = actor(level, new Vec3(44, 2, .5));
+		NativeNavigation navigation = allocate(NativeNavigation.class);
+		navigation.actor = actor;
+		navigation.region = allocate(NativeRegion.class);
+		navigation.region.terrain = level;
+		actor.nav = navigation;
+		set(YoukaiEntity.class, actor, "fltNav", navigation);
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		goal.start();
+		boolean exitedRear = false, wentAway = false;
+		int ticks = 0;
+		for (; ticks < 2400 && actor.getX() < 9; ticks++) {
+			position(actor.enemy, actor.enemy.position().add(playerSpeed, 0, 0));
+			advance(actor); goal.tick();
+			check("native box detour respects the complete actor body", level.noCollision(actor, actor.getBoundingBox().expandTowards(actor.velocity)));
+			travel(actor);
+			wentAway |= actor.getX() < -1;
+			exitedRear |= actor.getX() < -6.4 && Math.abs(actor.getZ()) < 1.8;
+		}
+		System.out.println("Rear-opening box: initialBudget=" + initialBudget + ", playerSpeed=" + playerSpeed + ", ticks=" + ticks + ", searches=" + navigation.pathCalls + ", reachedPaths=" + navigation.reachedPaths + ", maxBudget=" + navigation.maxBudget + ", end=" + actor.position());
+		check("native box search actually ran", navigation.pathCalls > 0);
+		check("boss first retreats away from the front-side player", wentAway);
+		check("boss escapes only through the rear opening", exitedRear);
+		check("boss returns around the box toward the player", actor.getX() >= 9);
+		check("rear-opening escape never enables noPhysics", !actor.noPhysics);
+		check("native searches obey configured maximum", navigation.maxBudget <= YHModConfig.COMMON.flightCombatSearchMaxNodes.get());
+		if (initialBudget == 32) check("partial paths grow the bounded search budget", navigation.maxBudget > initialBudget);
+		goal.stop();
+		level.solids = null;
+	}
+
+	private static void testChunkLeases(TestLevel level) throws Exception {
+		int originalGrace = YHModConfig.COMMON.actorChunkCombatGraceTicks.get();
+		YHModConfig.COMMON.actorChunkCombatGraceTicks.set(3);
+		try {
+			TestActor actor = actor(level, new Vec3(.5, 2, .5));
+			actor.enemy = actor(level, new Vec3(40, 2, .5));
+			TestTickets tickets = new TestTickets();
+			actor.chunks = new ActorChunkLease(actor, tickets);
+			YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+			set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+			var route = new FlightRouteRequest(Level.OVERWORLD.location(), List.of(new Vec3(-80, 2, .5)), SETTINGS);
+			check("explicit route requests the shared chunk lease", goal.activate("scene", route));
+			tickLeases(actor, tickets, 16);
+			var status = actor.chunks.status("scene");
+			check("combat and script demands share one ready ticket set", status.get("state").getAsString().equals("READY") && status.get("combat").getAsBoolean() && status.get("route_held_chunks").getAsInt() > 0);
+			advance(actor); actor.claimSpellMovement(); actor.chunks.tick();
+			check("spell movement overrides never revoke combat retention", actor.chunks.status("scene").get("combat").getAsBoolean() && !tickets.held.isEmpty());
+			int heldTogether = tickets.held.size();
+			check("script cancellation remains owner-specific", goal.cancel("scene"));
+			tickLeases(actor, tickets, 1);
+			check("cancel script keeps combat tickets", !tickets.held.isEmpty() && tickets.held.size() <= heldTogether && actor.chunks.status("scene").get("route_requested_chunks").getAsInt() == 0);
+			check("script can reacquire while combat still owns its demand", goal.activate("scene", route));
+			actor.enemy = null;
+			tickLeases(actor, tickets, 2);
+			check("combat grace retains demand temporarily", actor.chunks.status("scene").get("combat").getAsBoolean());
+			tickLeases(actor, tickets, 2);
+			check("combat expiry cannot drop the active script lease", !actor.chunks.status("scene").get("combat").getAsBoolean() && !tickets.held.isEmpty());
+			goal.cancel("scene"); tickLeases(actor, tickets, 1);
+			check("last owner cancellation releases all physical tickets", tickets.held.isEmpty());
+			goal.activate("scene", route); tickLeases(actor, tickets, 3);
+			actor.noAi = true; goal.checkLifecycle(); actor.chunks.tick();
+			check("NoAI releases pending route and held chunks", tickets.held.isEmpty() && !goal.hasRoute());
+			actor.noAi = false;
+			tickLeases(actor, tickets, 1);
+			check("NoAI recovery never resurrects old chunk ownership", tickets.held.isEmpty());
+
+			actor.chunks.requestRoute("handoff", new Vec3(40, 2, .5));
+			tickLeases(actor, tickets, 16);
+			Set<TestTickets.Ticket> previous = Set.copyOf(tickets.held);
+			int handoffStart = tickets.events.size();
+			position(actor, new Vec3(160.5, 2, .5));
+			actor.chunks.requestRoute("handoff", new Vec3(200, 2, .5));
+			tickets.ready = false;
+			tickLeases(actor, tickets, 1);
+			check("unready handoff preserves old coverage", tickets.held.containsAll(previous));
+			tickets.ready = true;
+			tickLeases(actor, tickets, 16);
+			List<String> handoffEvents = tickets.events.subList(handoffStart, tickets.events.size());
+			check("handoff acquires new core before releasing the old core", handoffEvents.indexOf("add:10,0") >= 0 && handoffEvents.indexOf("add:10,0") < handoffEvents.indexOf("remove:0,0"));
+			check("handoff eventually releases all obsolete tickets", tickets.held.stream().noneMatch(previous::contains));
+
+			TestLevel other = allocate(TestLevel.class);
+			set(Level.class, other, "dimension", Level.NETHER);
+			other.border = new WorldBorder(); other.loaded = true;
+			actor.testLevel = other;
+			actor.chunks.tick();
+			check("dimension change releases tickets from their original world", tickets.held.isEmpty() && tickets.removedWorlds.get(tickets.removedWorlds.size() - 1) == level);
+			actor.testLevel = level;
+			actor.chunks.close();
+
+			TestActor failed = actor(level, new Vec3(.5, 2, .5));
+			TestTickets rejecting = new TestTickets(); rejecting.reject = true;
+			failed.chunks = new ActorChunkLease(failed, rejecting);
+			failed.chunks.requestRoute("failure", new Vec3(30, 2, .5));
+			tickLeases(failed, rejecting, 1);
+			check("unconfirmed ticket additions never become phantom held chunks", rejecting.held.isEmpty() && failed.chunks.status("failure").get("held_chunks").getAsInt() == 0 && failed.chunks.status("failure").get("state").getAsString().equals("ACQUIRE_UNCONFIRMED"));
+			rejecting.reject = false;
+			tickLeases(failed, rejecting, 16);
+			check("transient ticket acquisition failure can recover", failed.chunks.status("failure").get("state").getAsString().equals("READY"));
+			failed.chunks.close();
+			check("entity removal cleanup releases every held ticket", rejecting.held.isEmpty());
+			int originalCap = YHModConfig.COMMON.actorChunkMaxHeld.get();
+			int originalRadius = YHModConfig.COMMON.actorChunkRadius.get();
+			int originalReserve = YHModConfig.COMMON.actorChunkHandoffReserve.get();
+			try {
+				YHModConfig.COMMON.actorChunkMaxHeld.set(4);
+				YHModConfig.COMMON.actorChunkRadius.set(2);
+				YHModConfig.COMMON.actorChunkHandoffReserve.set(4);
+				failed.chunks.requestRoute("bounded", new Vec3(40, 2, .5));
+				tickLeases(failed, rejecting, 8);
+				check("oversized demand has an explicit budget-limited owner receipt", failed.chunks.status("bounded").get("route_state").getAsString().equals("BUDGET_LIMITED") && rejecting.held.size() == 4);
+				rejecting.ready = false;
+				for (int step = 1; step <= 4; step++) {
+					position(failed, new Vec3(160 * step + .5, 2, .5));
+					failed.chunks.requestRoute("bounded", failed.position().add(40, 0, 0));
+					tickLeases(failed, rejecting, 1);
+				}
+				rejecting.ready = true;
+				tickLeases(failed, rejecting, 8);
+				check("repeated displacement cannot deadlock a full handoff reserve", rejecting.held.size() == 4 && rejecting.held.stream().allMatch(ticket -> ticket.chunk().x >= 39));
+				failed.chunks.close();
+			} finally {
+				YHModConfig.COMMON.actorChunkMaxHeld.set(originalCap);
+				YHModConfig.COMMON.actorChunkRadius.set(originalRadius);
+				YHModConfig.COMMON.actorChunkHandoffReserve.set(originalReserve);
+			}
+		} finally {
+			YHModConfig.COMMON.actorChunkCombatGraceTicks.set(originalGrace);
+		}
+	}
+
+	private static void tickLeases(TestActor actor, TestTickets tickets, int count) {
+		for (int i = 0; i < count; i++) {
+			int calls = tickets.addCalls;
+			advance(actor); actor.chunks.tick();
+			check("chunk acquisitions per actor tick stay bounded", tickets.addCalls - calls <= YHModConfig.COMMON.actorChunkNewPerTick.get());
+			check("steady plus handoff chunk budget is never exceeded", tickets.held.size() <= YHModConfig.COMMON.actorChunkMaxHeld.get() + YHModConfig.COMMON.actorChunkHandoffReserve.get());
+			int once = tickets.addCalls;
+			actor.chunks.tick();
+			check("multiple calls in one world tick cannot spend the budget twice", tickets.addCalls == once);
+		}
 	}
 
 	private static void testSpellMovementOverrides(TestActor actor, YoukaiFlightGoal goal) throws Exception {
@@ -298,6 +767,7 @@ public final class FlightGoalTest {
 		actor.setUUID(UUID.randomUUID());
 		position(actor, Vec3.ZERO);
 		set(Entity.class, actor, "dimensions", EntityDimensions.fixed(.6f, 1.8f));
+		set(Entity.class, actor, "passengers", com.google.common.collect.ImmutableList.of());
 		set(Mob.class, actor, "goalSelector", new GoalSelector(() -> InactiveProfiler.INSTANCE));
 		set(YoukaiEntity.class, actor, "targets", new EmptyTargets(actor));
 		var player = allocate(TestPlayer.class);
@@ -365,10 +835,15 @@ public final class FlightGoalTest {
 		actor.velocity = Vec3.ZERO;
 		actor.random = RandomSource.create(1234);
 		actor.data = new CompoundTag();
+		actor.followRange = 48;
+		actor.health = 48;
+		actor.emissionHash = 0xcbf29ce484222325L;
+		set(Entity.class, actor, "passengers", com.google.common.collect.ImmutableList.of());
 		actor.setUUID(UUID.randomUUID());
 		position(actor, position);
 		set(Entity.class, actor, "dimensions", EntityDimensions.fixed(.6f, 1.8f));
 		actor.nav = allocate(TestNavigation.class);
+		set(YoukaiEntity.class, actor, "fltNav", actor.nav);
 		actor.control = new MoveControl(actor);
 		actor.sensing = new TestSensing(actor);
 		actor.look = new LookControl(actor);
@@ -379,6 +854,7 @@ public final class FlightGoalTest {
 
 	private static void position(Entity actor, Vec3 point) throws Exception {
 		set(Entity.class, actor, "position", point);
+		set(Entity.class, actor, "blockPosition", BlockPos.containing(point));
 		actor.setBoundingBox(new AABB(point.x - .3, point.y, point.z - .3, point.x + .3, point.y + 1.8, point.z + .3));
 	}
 
@@ -389,30 +865,82 @@ public final class FlightGoalTest {
 
 	private static final class TestLevel extends ServerLevel {
 		boolean blocked;
+		AABB wall;
+		Set<BlockPos> solids;
 		boolean loaded = true;
 		WorldBorder border;
 		TestPlayer player;
+		TestMirrorShooter mirror;
 		long gameTime;
 		private TestLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
 		@Override public boolean hasChunk(int x, int z) { return loaded; }
 		@Override public long getGameTime() { return gameTime; }
 		@Override public boolean hasChunkAt(BlockPos pos) { return loaded; }
 		@Override public Player getPlayerByUUID(UUID id) { return player != null && player.getUUID().equals(id) ? player : null; }
+		@Override public Entity getEntity(UUID id) { return mirror != null && mirror.getUUID().equals(id) ? mirror : null; }
 		@Override public void broadcastEntityEvent(Entity entity, byte event) {}
 		@Override public void gameEvent(GameEvent event, Vec3 position, GameEvent.Context context) {}
 		@Override public boolean isPositionEntityTicking(BlockPos pos) { return loaded; }
-		@Override public boolean noCollision(Entity entity, AABB box) { return !blocked; }
+		@Override public boolean noCollision(Entity entity, AABB box) {
+			if (blocked || wall != null && box.intersects(wall)) return false;
+			if (solids != null) for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ)))
+				if (solids.contains(pos) && box.intersects(new AABB(pos))) return false;
+			return true;
+		}
+		@Override public BlockState getBlockState(BlockPos pos) { return solids != null && solids.contains(pos) ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(); }
 		@Override public int getMinBuildHeight() { return -64; }
 		@Override public int getHeight() { return 384; }
 		@Override public WorldBorder getWorldBorder() { return border; }
 	}
 
-	private static final class TestNavigation extends GroundPathNavigation {
+	private static class TestNavigation extends GroundPathNavigation {
 		int moveCalls;
+		int pathCalls;
+		List<Node> detour;
 		private TestNavigation() { super(null, null); }
 		@Override public void stop() {}
 		@Override public boolean isDone() { return true; }
 		@Override public boolean moveTo(double x, double y, double z, double speed) { moveCalls++; return true; }
+		@Override public void setCanFloat(boolean value) {}
+		@Override public void setMaxVisitedNodesMultiplier(float value) {}
+		@Override public void resetMaxVisitedNodesMultiplier() {}
+		@Override public Path createPath(java.util.Set<BlockPos> targets, int accuracy) {
+			pathCalls++;
+			return detour == null ? null : new Path(detour, targets.iterator().next(), true);
+		}
+	}
+
+	private static final class NativeNavigation extends TestNavigation {
+		TestActor actor;
+		NativeRegion region;
+		float multiplier;
+		int reachedPaths;
+		int maxBudget;
+		@Override public void setMaxVisitedNodesMultiplier(float value) { multiplier = value; }
+		@Override public void resetMaxVisitedNodesMultiplier() { multiplier = 1; }
+		@Override public Path createPath(Set<BlockPos> targets, int accuracy) {
+			pathCalls++;
+			maxBudget = Math.max(maxBudget, (int)(actor.followRange * 16 * multiplier));
+			FlyNodeEvaluator evaluator = new FlyNodeEvaluator();
+			evaluator.setCanPassDoors(true);
+			evaluator.setCanFloat(true);
+			Path path = new PathFinder(evaluator, (int) actor.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE) * 16)
+					.findPath(region, actor, targets, (float) actor.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE), accuracy, multiplier);
+			if (path != null && path.canReach()) reachedPaths++;
+			if (pathCalls <= 5) System.out.println("Native box search: budget=" + (int)(actor.followRange * 16 * multiplier) + ", reachable=" + (path != null && path.canReach()) + ", nodes=" + (path == null ? 0 : path.getNodeCount()));
+			return path;
+		}
+	}
+
+	private static final class NativeRegion extends PathNavigationRegion {
+		TestLevel terrain;
+		private NativeRegion() { super(null, null, null); }
+		@Override public BlockState getBlockState(BlockPos pos) { return terrain.getBlockState(pos); }
+		@Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
+		@Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
+		@Override public int getMinBuildHeight() { return terrain.getMinBuildHeight(); }
+		@Override public int getHeight() { return terrain.getHeight(); }
+		@Override public net.minecraft.util.profiling.ProfilerFiller getProfiler() { return InactiveProfiler.INSTANCE; }
 	}
 
 	private static final class TestSensing extends Sensing {
@@ -437,10 +965,53 @@ public final class FlightGoalTest {
 		CompoundTag data;
 		int meleeAttacks;
 		int runtimeReads;
+		int lasers, bullets, mirrorBullets;
+		float health;
+		long emissionHash;
+		int shooterSpawns;
+		TestMirrorShooter mirrorShooter;
+		double followRange;
+		ActorChunkLease chunks;
 		boolean beaten, noAi, noGravity;
 		private TestActor() { super(null, null); }
 		@Override public Level level() { return testLevel; }
+		@Override public ActorChunkLease actorChunkLeases() { return chunks; }
 		@Override public boolean isAlive() { return true; }
+		@Override public float getHealth() { return health; }
+		@Override public ItemDanmakuEntity prepareDanmaku(int life, Vec3 velocity, YHDanmaku.Bullet type, DanmakuColor color) {
+			recordEmission(life, velocity.x, velocity.y, velocity.z, type.ordinal(), color.argb());
+			try { var bullet = allocate(TestBullet.class); bullet.recorder = this; return bullet; } catch (Exception error) { throw new RuntimeException(error); }
+		}
+		@Override public ItemLaserEntity prepareLaser(int life, Vec3 pos, Vec3 direction, float length, YHDanmaku.Laser type, DyeColor color) {
+			recordEmission(-life, pos.x, pos.y, pos.z, direction.x, direction.y, direction.z, length, type.ordinal(), color.ordinal());
+			try { return allocate(ItemLaserEntity.class); } catch (Exception error) { throw new RuntimeException(error); }
+		}
+		void recordEmission(double... values) {
+			for (double value : values) { emissionHash ^= Double.doubleToLongBits(value); emissionHash *= 0x100000001b3L; }
+		}
+		@Override public void shoot(Entity projectile) {
+			if (projectile instanceof ItemLaserEntity) lasers++;
+			else if (projectile instanceof TestBullet bullet && bullet.recorder != this) mirrorBullets++;
+			else if (projectile instanceof ItemDanmakuEntity) bullets++;
+			else if (projectile instanceof ShooterEntity) shooterSpawns++;
+		}
+		@Override public ShooterEntity prepareShooter(ShooterData data, SpellCard spell) {
+			try {
+				var shooter = allocate(TestMirrorShooter.class);
+				shooter.owner = this;
+				shooter.output = actor(testLevel, Vec3.ZERO);
+				shooter.velocity = Vec3.ZERO;
+				shooter.setUUID(UUID.randomUUID());
+				set(Entity.class, shooter, "dimensions", EntityDimensions.fixed(.5f, .5f));
+				FlightGoalTest.position(shooter, Vec3.ZERO);
+				set(ShooterEntity.class, shooter, "data", data);
+				set(ShooterEntity.class, shooter, "spellCard", spell);
+				set(ShooterEntity.class, shooter, "inheritedBulletDamage", new float[YHDanmaku.Bullet.values().length]);
+				set(ShooterEntity.class, shooter, "inheritedLaserDamage", new float[YHDanmaku.Laser.values().length]);
+				mirrorShooter = testLevel.mirror = shooter;
+				return shooter;
+			} catch (Exception error) { throw new RuntimeException(error); }
+		}
 		@Override public boolean isBeaten() { return beaten; }
 		@Override public boolean isNoAi() { return noAi; }
 		@Override public boolean isNoGravity() { return noGravity; }
@@ -456,7 +1027,10 @@ public final class FlightGoalTest {
 		@Override public RandomSource getRandom() { return random; }
 		@Override public boolean doHurtTarget(Entity entity) { meleeAttacks++; return true; }
 		@Override public void setAggressive(boolean value) {}
-		@Override public double getAttributeValue(Attribute attribute) { return 48; }
+		@Override public double getAttributeValue(Attribute attribute) { return attribute == net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE ? followRange : 48; }
+		@Override public void onPathfindingStart() {}
+		@Override public void onPathfindingDone() {}
+		@Override public float getPathfindingMalus(BlockPathTypes type) { return type.getMalus(); }
 		@Override public PathNavigation getNavigation() { return nav; }
 		@Override public MoveControl getMoveControl() { return control; }
 		@Override public Sensing getSensing() { return sensing; }
@@ -475,6 +1049,68 @@ public final class FlightGoalTest {
 		void selectorTick() { goalSelector.tick(); }
 		boolean anyGoalRunning() { return goalSelector.getAvailableGoals().stream().anyMatch(WrappedGoal::isRunning); }
 		WrappedGoal wrappedFlight() { return goalSelector.getAvailableGoals().iterator().next(); }
+	}
+
+	private static final class TestBullet extends ItemDanmakuEntity {
+		TestActor recorder;
+		private TestBullet() { super(null, null); }
+		@Override public void setPos(double x, double y, double z) { if (recorder != null) recorder.recordEmission(x, y, z); }
+	}
+
+	private static final class TestMirrorShooter extends ShooterEntity {
+		TestActor owner, output;
+		Vec3 velocity;
+		ItemLaserEntity warning;
+		boolean invulnerable;
+		private TestMirrorShooter() { super(null, null); }
+		@Override public Level level() { return owner.level(); }
+		@Override public Entity getOwner() { return owner; }
+		@Override public boolean isAlive() { return !isRemoved(); }
+		@Override public RandomSource getRandom() { return output.random; }
+		@Override public void setInvulnerable(boolean value) { invulnerable = value; }
+		@Override public void setPos(double x, double y, double z) {
+			try { FlightGoalTest.position(this, new Vec3(x, y, z)); } catch (Exception error) { throw new RuntimeException(error); }
+		}
+		@Override public Vec3 getDeltaMovement() { return velocity; }
+		@Override public void setDeltaMovement(Vec3 value) { velocity = value; }
+		@Override public ItemDanmakuEntity prepareDanmaku(int life, Vec3 velocity, YHDanmaku.Bullet type, DanmakuColor color) {
+			return output.prepareDanmaku(life, velocity, type, color);
+		}
+		@Override public ItemLaserEntity prepareLaser(int life, Vec3 pos, Vec3 direction, float length, YHDanmaku.Laser type, DyeColor color) {
+			return output.prepareLaser(life, pos, direction, length, type, color);
+		}
+		@Override public void shoot(Entity projectile) { if (projectile instanceof ItemLaserEntity laser) warning = laser; output.shoot(projectile); }
+		@Override public void remove(RemovalReason reason) {
+			try { set(Entity.class, this, "removalReason", reason); } catch (Exception error) { throw new RuntimeException(error); }
+		}
+		void stepOrbit() {
+			var move = mover.move(new MoverInfo(++tickCount, position(), velocity, this,
+					new MoverInfo.OwnerInfo(owner.center(), owner.forward())));
+			check("orbit movement cannot overwrite mirror aim", move.rot().equals(rot()));
+			setPos(position().add(move.vec()));
+			velocity = move.vec();
+		}
+	}
+
+	private static final class TestTickets implements ActorChunkLease.Tickets {
+		record Ticket(ServerLevel level, net.minecraft.world.level.ChunkPos chunk) {}
+		Set<Ticket> held = new HashSet<>();
+		List<String> events = new java.util.ArrayList<>();
+		List<ServerLevel> removedWorlds = new java.util.ArrayList<>();
+		int addCalls;
+		boolean ready = true, reject;
+		@Override public boolean add(ServerLevel level, YoukaiEntity actor, net.minecraft.world.level.ChunkPos chunk) {
+			addCalls++;
+			if (reject) return false;
+			check("shared owners do not duplicate physical ticket additions", held.add(new Ticket(level, chunk)));
+			events.add("add:" + chunk.x + "," + chunk.z);
+			return true;
+		}
+		@Override public void remove(ServerLevel level, YoukaiEntity actor, net.minecraft.world.level.ChunkPos chunk) {
+			check("released ticket belongs to the correct world and actor controller", held.remove(new Ticket(level, chunk)));
+			events.add("remove:" + chunk.x + "," + chunk.z); removedWorlds.add(level);
+		}
+		@Override public boolean ready(ServerLevel level, net.minecraft.world.level.ChunkPos chunk) { return ready && held.contains(new Ticket(level, chunk)); }
 	}
 
 	private static final class TestPlayer extends ServerPlayer {

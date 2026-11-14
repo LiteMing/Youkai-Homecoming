@@ -84,6 +84,11 @@ public final class FlightPath {
 
 	/** Curvature and stopping distance limit speed before a sharp turn or route end. */
 	public double speedLimit(double distance, double horizon, double acceleration, double maximum, boolean reverse) {
+		return speedLimit(distance, horizon, acceleration, maximum, reverse, 0);
+	}
+
+	/** Moving-target pursuit joins a moving endpoint instead of braking to a stationary stop. */
+	public double speedLimit(double distance, double horizon, double acceleration, double maximum, boolean reverse, double terminalSpeed) {
 		double limit = maximum;
 		double lower = reverse ? Math.max(0, distance - horizon) : distance;
 		double upper = reverse ? distance : Math.min(length(), distance + horizon);
@@ -92,7 +97,7 @@ public final class FlightPath {
 			double curveSpeedSquared = sample.curvature < 1.0e-10 ? maximum * maximum : acceleration / sample.curvature;
 			limit = Math.min(limit, Math.sqrt(curveSpeedSquared + 2 * acceleration * Math.abs(sample.distance - distance)));
 		}
-		return Math.min(limit, Math.sqrt(2 * acceleration * (reverse ? distance : length() - distance)));
+		return Math.min(limit, Math.sqrt(terminalSpeed * terminalSpeed + 2 * acceleration * (reverse ? distance : length() - distance)));
 	}
 
 	private int indexAt(double distance) {

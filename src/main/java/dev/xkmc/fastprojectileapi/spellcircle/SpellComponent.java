@@ -267,7 +267,8 @@ public class SpellComponent {
 		@OnlyIn(Dist.CLIENT)
 		private static void vertex(RenderHandle handle, float a, float r, float z, int col, float u, float v) {
 			int alp = (int) ((col >> 24 & 0xff) * handle.alpha);
-			handle.builder.vertex(handle.matrix.last().pose(),
+			PoseStack.Pose pose = handle.matrix.last();
+			handle.builder.vertex(pose.pose(),
 							r * (float) Math.cos(a),
 							r * (float) Math.sin(a),
 							z).color(
@@ -275,6 +276,9 @@ public class SpellComponent {
 							col >> 8 & 0xff,
 							col & 0xff,
 							alp).uv(u, v)
+					.overlayCoords(OverlayTexture.NO_OVERLAY)
+					.uv2(handle.light)
+					.normal(pose.normal(), 0, 0, 1)
 					.endVertex();
 		}
 

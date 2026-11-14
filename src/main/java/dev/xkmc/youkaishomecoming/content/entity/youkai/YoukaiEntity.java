@@ -427,12 +427,23 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public YoukaiFlightGoal flightGoal() { return null; }
 
 	@Nullable
+	public dev.xkmc.youkaishomecoming.content.entity.flight.ActorChunkLease actorChunkLeases() { return null; }
+
+	@Nullable
 	public YoukaiFlyCompanionGoal<?> companionFlightGoal() { return null; }
 
 	/** Ownership includes a suspended flight Goal, so other movement writers cannot fill the gap. */
 	public boolean isFlightControlled() {
 		return flightGoal() != null && flightGoal().ownsMovement()
 				|| companionFlightGoal() != null && companionFlightGoal().ownsMovement();
+	}
+
+	@Override
+	public boolean shouldDiscardFriction() {
+		// Flight commands already integrate acceleration. Applying vanilla drag afterwards
+		// imposes a hidden terminal speed (0.05 / 0.09), regardless of the configured cap.
+		return flightGoal() != null && flightGoal().ownsMovement() && !isSpellMovementControlled()
+				|| super.shouldDiscardFriction();
 	}
 
 	public boolean hasAvailableCompanionFlight() {
@@ -1169,6 +1180,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	public void remove(RemovalReason reason) {
 		if (flightGoal() != null) flightGoal().removed();
+		if (actorChunkLeases() != null) actorChunkLeases().close();
 		if (companionFlightGoal() != null) stopCompanionFlightGoal();
 		clearTemporarySpellCircle();
 		if (reason == RemovalReason.KILLED) {
@@ -1375,6 +1387,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 		if (!level().isClientSide()) {
 			if (flightGoal() != null) flightGoal().checkLifecycle();
 			if (companionFlightGoal() != null) companionFlightGoal().checkLifecycle();
+			if (flightGoal() != null) flightGoal().refreshChunkLease();
+			if (actorChunkLeases() != null) actorChunkLeases().tick();
 		}
 		super.tick();
 		if (!level().isClientSide()) {

@@ -1,18 +1,30 @@
 package dev.xkmc.youkaishomecoming.content.spell.game;
 
 import dev.xkmc.l2serial.serialization.SerialClass;
+import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
 import dev.xkmc.youkaishomecoming.content.spell.mover.AttachedMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.TargetPosMover;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ProjectileHealthEntity;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterData;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.ActualSpellCard;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.Ticker;
+import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
+import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.Mob;
+
+import java.util.UUID;
 
 @SerialClass
 public class MarisaSpell extends ActualSpellCard {
@@ -101,6 +113,14 @@ public class MarisaSpell extends ActualSpellCard {
 			}
 		}
 	}
+	@Override
+	public void reset() {
+		for (var ticker : getTickers()) {
+			if (ticker instanceof MasterSpark spark) spark.stopMirror(DanmakuDeathMode.CLEAR);
+		}
+		super.reset();
+	}
+
 	@SerialClass
 	public static class DashStarSpell extends Ticker<MarisaSpell> {
 
@@ -293,6 +313,12 @@ public class MarisaSpell extends ActualSpellCard {
 
 		@SerialClass.SerialField
 		private Vec3 target;
+		@SerialClass.SerialField private UUID mirrorId;
+		@SerialClass.SerialField private boolean mirrorCreated;
+		@SerialClass.SerialField private int mirrorTicks;
+		@SerialClass.SerialField private Vec3 mirrorDirection, mirrorGoalDirection;
+		private transient ShooterEntity mirror;
+		private transient ServerLevel mirrorLevel;
 
 		public MasterSpark() {
 
@@ -304,7 +330,15 @@ public class MarisaSpell extends ActualSpellCard {
 
 		@Override
 		public boolean tick(CardHolder holder, MarisaSpell card) {
-			if (target == null) return true;
+			if (target == null) {
+				stopMirror(DanmakuDeathMode.CLEAR);
+				return true;
+			}
+			// Charge and fire from a fixed position; ordinary flight resumes when this ticker ends.
+			if (holder.allowsSpellMovement()) {
+				holder.claimSpellMovement();
+				holder.self().setDeltaMovement(Vec3.ZERO);
+			}
 			var cen = holder.center();
 			boolean isPhase3 = holder.self().getHealth() <= holder.self().getMaxHealth() * 0.1;
 			double speedMultiplier = isPhase3 ? 0.5 : 1.0; // 阶段3速度减半
@@ -318,90 +352,179 @@ public class MarisaSpell extends ActualSpellCard {
 				holder.shoot(e);
 			}
 
-			// 在tick > 20时发射弹幕
+			// The main/ultimate spark retains its original target tracking and output.
 			boolean isLowHealth = false;
 			if (tick > 20) {
 				var tar = holder.target();
 				if (tar != null) {
-					// 调整target方向
 					double maxMove = 0.02;
 					var db = tar.subtract(cen).normalize();
 					double dist = target.distanceTo(db);
 					double perc = dist < maxMove ? 1 : maxMove / dist;
 					target = target.lerp(db, perc);
 				}
-
-				var rand = holder.random();
-				var o = DanmakuHelper.getOrientation(target);
-
-				// 判断Boss是否半血且不低于10%
-				boolean isHalfHealth = holder.self().getHealth() <= holder.self().getMaxHealth() / 2;
 				isLowHealth = holder.self().getHealth() <= holder.self().getMaxHealth() / 10;
-
-				// 发射星星弹幕
-				for (int i = 0; i < 20; i++) {
-					var pos = cen.add(target.scale(i * 1.4 + 2));
-					var repos = cen.add(target.scale(-i * 1.4 - 2));
-					double x = rand.nextDouble() * 30 - 15;
-					double y = rand.nextDouble() * 30 - 15;
-					var vec = o.rotateDegrees(x, y);
-					var vec2 = o.rotateDegrees(2 * x, 2 * y);
-					var v = (rand.nextDouble() + 2) * speedMultiplier; // 应用速度乘数
-					// 如果低血量，释放究极火花
-					if (!isLowHealth) {
-						// 发射正向弹幕
-						var e = holder.prepareDanmaku(40, vec.scale(v),
-								YHDanmaku.Bullet.STAR, DyeColor.WHITE);
-						e.setPos(pos);
-						holder.shoot(e);
-					} else {// 发射正向弹幕
-						var e = holder.prepareDanmaku(40, vec2.scale(0.5 * v),
-								YHDanmaku.Bullet.STAR, DyeColor.WHITE);
-						e.setPos(pos);
-						holder.shoot(e);
-					}
-					// 如果半血，发射反向弹幕
-					if (isHalfHealth && !isLowHealth) {
-						var reverseVec = vec.scale(-1); // 反向
-						var reverseE = holder.prepareDanmaku(40, reverseVec.scale(v),
-								YHDanmaku.Bullet.STAR, DyeColor.WHITE);
-						reverseE.setPos(repos);
-						holder.shoot(reverseE);
-					}
-				}
-
-				// 发射火花弹幕
-				for (int i = 0; i < 10; i++) {
-					double x = rand.nextDouble() * 120 - 60;
-					double y = rand.nextDouble() * 120 - 60;
-					var vec = o.rotateDegrees(x, y);
-					var v = (rand.nextDouble() * 0.3 + 0.6) * speedMultiplier; // 应用速度乘数
-					// 如果低血量，释放究极火花
-					if (!isLowHealth) {
-						// 发射正向弹幕
-						var e = holder.prepareDanmaku(40, vec.scale(v),
-								YHDanmaku.Bullet.SPARK, DyeColor.YELLOW);
-						e.setPos(cen);
-						holder.shoot(e);
-					}
-					// 如果半血，发射反向弹幕
-					 if (isHalfHealth && !isLowHealth) {
-						var reverseVec = vec.scale(-1); // 反向
-						var reverseE = holder.prepareDanmaku(40, reverseVec.scale(v),
-								YHDanmaku.Bullet.SPARK, DyeColor.YELLOW);
-						reverseE.setPos(cen);
-						holder.shoot(reverseE);
-					}
-				}
+				emitSpark(holder, holder, target, isLowHealth, speedMultiplier);
 			}
-			if (!isLowHealth) {
-				super.tick(holder, card);
-				return tick > 100;
-			}else {super.tick(holder, card);
-				return tick > 150;}
+
+			boolean doubleSpark = holder.self().getHealth() <= holder.self().getMaxHealth() / 2
+					&& holder.self().getHealth() > holder.self().getMaxHealth() / 10;
+			if (doubleSpark) tickMirror(holder);
+			else stopMirror(DanmakuDeathMode.DRAIN);
+
+			super.tick(holder, card);
+			boolean finished = tick > (isLowHealth ? 150 : 100);
+			if (finished) stopMirror(DanmakuDeathMode.DRAIN);
+			return finished;
 		}
 
+		private void tickMirror(CardHolder holder) {
+			if (!(holder.self().level() instanceof ServerLevel level)) return;
+			mirrorLevel = level;
+			if (!mirrorCreated) {
+				mirrorCreated = true; // A destroyed/unavailable emitter must not respawn every tick.
+				var config = YHModConfig.COMMON;
+				var data = new ShooterData(ShooterData.EMPTY.health(), 0, Math.max(1, 101 - tick),
+						ShooterData.DEFAULT_CIRCLE, false);
+				var entity = holder.prepareShooter(data, new SpellCard());
+				double phase = Math.atan2(-target.z, -target.x);
+				double speed = config.marisaMirrorOrbitSpeed.get() * (entity.random().nextBoolean() ? 1 : -1);
+				var orbit = new MirrorOrbitMover(config.marisaMirrorOrbitRadius.get(), speed, phase, -entity.getBbHeight() / 2);
+				Vec3 spawn = orbit.at(holder.center(), 0);
+				if (!ProjectileHealthEntity.canOccupyPosition(level, spawn)) return;
+				entity.inheritDamageFrom(holder);
+				entity.setInvulnerable(true);
+				entity.setDanmakuDeathMode(DanmakuDeathMode.DRAIN);
+				entity.setPos(spawn);
+				entity.mover = orbit;
+				Vec3 initialAim = target.scale(-1).normalize();
+				mirrorDirection = initialAim;
+				mirrorGoalDirection = randomDirection(entity);
+				faceMirror(entity);
+				holder.shoot(entity);
+				mirror = entity;
+				mirrorId = entity.getUUID();
+				var warning = entity.prepareLaser(1, entity.center(), initialAim, 80, YHDanmaku.Laser.LASER, DyeColor.YELLOW);
+				warning.setupTime(20, 1, 1, 1);
+				// A shooter's projectiles retain the root caster as owner. Reuse the orbit,
+				// not AttachedMover, so the warning stays at the emitter rather than the boss.
+				warning.mover = new MirrorOrbitMover(orbit.radius, orbit.speed, orbit.phase + orbit.speed * entity.tickCount, 0);
+				entity.shoot(warning);
+			}
+			ShooterEntity entity = resolveMirror();
+			if (entity == null || entity.isRemoved()) return;
+			if (mirrorTicks > 20) {
+				double maxTurn = YHModConfig.COMMON.marisaMirrorAimSpeed.get();
+				double dot = Math.max(-1, Math.min(1, mirrorDirection.dot(mirrorGoalDirection)));
+				if (Math.acos(dot) <= maxTurn) {
+					mirrorDirection = mirrorGoalDirection;
+					mirrorGoalDirection = randomDirection(entity);
+				} else {
+					Vec3 tangent = mirrorGoalDirection.subtract(mirrorDirection.scale(dot));
+					if (tangent.lengthSqr() < 1.0e-12) {
+						Vec3 axis = Math.abs(mirrorDirection.y) < .9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+						tangent = mirrorDirection.cross(axis);
+					}
+					mirrorDirection = mirrorDirection.scale(Math.cos(maxTurn))
+							.add(tangent.normalize().scale(Math.sin(maxTurn))).normalize();
+				}
+				// Keep harmful output in the root caster's virtual/erase/death pipeline.
+				emitSpark(entity, holder, faceMirror(entity), false, 1.0);
+			}
+			mirrorTicks++;
+		}
+
+		private Vec3 randomDirection(ShooterEntity entity) {
+			double y = entity.random().nextDouble() * 2 - 1;
+			double angle = entity.random().nextDouble() * Math.PI * 2;
+			double horizontal = Math.sqrt(Math.max(0, 1 - y * y));
+			return new Vec3(Math.cos(angle) * horizontal, y, Math.sin(angle) * horizontal);
+		}
+
+		private Vec3 faceMirror(ShooterEntity entity) {
+			float yaw = mirrorDirection.horizontalDistanceSqr() < 1.0e-12 ? entity.getYRot()
+					: (float) Math.toDegrees(Math.atan2(-mirrorDirection.x, mirrorDirection.z));
+			float pitch = (float) -Math.toDegrees(Math.atan2(mirrorDirection.y, mirrorDirection.horizontalDistance()));
+			entity.setYRot(yaw);
+			entity.setYHeadRot(yaw);
+			entity.setYBodyRot(yaw);
+			entity.setXRot(pitch);
+			return mirrorDirection;
+		}
+
+		private ShooterEntity resolveMirror() {
+			if (mirror == null && mirrorId != null && mirrorLevel != null
+					&& mirrorLevel.getEntity(mirrorId) instanceof ShooterEntity entity) mirror = entity;
+			return mirror;
+		}
+
+		private void stopMirror(DanmakuDeathMode mode) {
+			ShooterEntity entity = resolveMirror();
+			if (entity != null && !entity.isRemoved()) {
+				entity.setDanmakuDeathMode(mode);
+				entity.discard();
+			}
+			mirror = null;
+		}
+
+		private static void emitSpark(CardHolder holder, CardHolder output, Vec3 direction, boolean ultimate, double speedMultiplier) {
+			var cen = holder.center();
+			var rand = holder.random();
+			var o = DanmakuHelper.getOrientation(direction);
+			for (int i = 0; i < 20; i++) {
+				var pos = cen.add(direction.scale(i * 1.4 + 2));
+				double x = rand.nextDouble() * 30 - 15;
+				double y = rand.nextDouble() * 30 - 15;
+				var vec = o.rotateDegrees(x, y);
+				var vec2 = o.rotateDegrees(2 * x, 2 * y);
+				var v = (rand.nextDouble() + 2) * speedMultiplier;
+				var e = holder.prepareDanmaku(40, ultimate ? vec2.scale(0.5 * v) : vec.scale(v),
+						YHDanmaku.Bullet.STAR, DyeColor.WHITE);
+				e.setPos(pos);
+				output.shoot(e);
+			}
+			for (int i = 0; i < 10; i++) {
+				double x = rand.nextDouble() * 120 - 60;
+				double y = rand.nextDouble() * 120 - 60;
+				var vec = o.rotateDegrees(x, y);
+				var v = (rand.nextDouble() * 0.3 + 0.6) * speedMultiplier;
+				if (!ultimate) {
+					var e = holder.prepareDanmaku(40, vec.scale(v), YHDanmaku.Bullet.SPARK, DyeColor.YELLOW);
+					e.setPos(cen);
+					output.shoot(e);
+				}
+			}
+		}
 	}
 
+	/** The mirror orbits the live root caster; its independent aim is never replaced by travel facing. */
+	@SerialClass
+	public static class MirrorOrbitMover extends TargetPosMover {
+		@SerialClass.SerialField private double radius, speed, phase, height;
 
+		public MirrorOrbitMover() {}
+
+		public MirrorOrbitMover(double radius, double speed, double phase, double height) {
+			this.radius = radius;
+			this.speed = speed;
+			this.phase = phase;
+			this.height = height;
+		}
+
+		private Vec3 at(Vec3 center, int tick) {
+			double angle = phase + speed * tick;
+			return center.add(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+		}
+
+		@Override
+		public Vec3 pos(MoverInfo info) {
+			Vec3 center = info.ownerInfo() == null ? null : info.ownerInfo().ownerPos();
+			return center == null ? info.prevPos() : at(center, info.tick());
+		}
+
+		@Override
+		public ProjectileMovement move(MoverInfo info) {
+			return new ProjectileMovement(pos(info).subtract(info.prevPos()), info.self().rot());
+		}
+	}
 }

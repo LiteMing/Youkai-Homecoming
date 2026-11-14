@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.content.entity.youkai;
 
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
+import dev.xkmc.youkaishomecoming.content.entity.flight.ActorChunkLease;
 
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
@@ -33,9 +34,16 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 
 	private int tickAggressive;
 	private YoukaiFlightGoal flightGoal;
+	private ActorChunkLease chunkLease;
 	private YoukaiFlyCompanionGoal<GeneralYoukaiEntity> companionGoal;
 
 	public YoukaiFlightGoal flightGoal() { return flightGoal; }
+
+	@Override
+	public ActorChunkLease actorChunkLeases() {
+		if (chunkLease == null) chunkLease = new ActorChunkLease(this);
+		return chunkLease;
+	}
 
 	@Override
 	public YoukaiFlyCompanionGoal<?> companionFlightGoal() { return companionGoal; }

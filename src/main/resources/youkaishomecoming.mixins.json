@@ -24,6 +24,7 @@
 		"effect.VillagerMixin"
 	],
 	"client": [
+		"client.OculusSpellCircleCompositeMixin",
 		"client.PvpDuelGlowMixin",
 		"SpellAiClientCommandMixin",
 		"CriterionGridMixin",

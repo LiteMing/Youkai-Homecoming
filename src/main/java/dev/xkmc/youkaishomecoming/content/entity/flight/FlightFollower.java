@@ -23,8 +23,14 @@ public final class FlightFollower {
 
 	/** A spell can move the body without completing authored flight waypoints. */
 	public void rebase(Vec3 position) { previousPosition = position; }
+	public Vec3 lookAheadPosition(double blocks) { return path.sample(Math.min(path.length(), distance + Math.max(0, blocks))).position(); }
 
 	public Vec3 desiredVelocity(Vec3 position, Vec3 velocity, FlightSettings settings, @Nullable Vec3 enemy) {
+		return desiredVelocity(position, velocity, settings, enemy, Vec3.ZERO);
+	}
+
+	/** Automatic pursuit can feed forward observed target motion; authored routes keep zero feed-forward. */
+	public Vec3 desiredVelocity(Vec3 position, Vec3 velocity, FlightSettings settings, @Nullable Vec3 enemy, Vec3 enemyVelocity) {
 		// Actual swept movement, not a curve parameter, confirms each intermediate waypoint.
 		double after = 0;
 		while (reached < path.size()) {
@@ -41,20 +47,22 @@ public final class FlightFollower {
 		double signedSpeed = settings.cruiseSpeed();
 		if (enemy != null) signedSpeed = pacingSpeed(signedSpeed, settings.targetDistance(), settings.distanceSpeedFactor(),
 				position.subtract(enemy), path.sample(distance).tangent());
+		if (enemy != null) signedSpeed += enemyVelocity.dot(path.sample(distance).tangent());
 		boolean reverse = signedSpeed < 0;
+		double terminalSpeed = reverse ? 0 : Math.min(settings.maxSpeed(), Math.max(0, enemyVelocity.dot(path.sample(path.length()).tangent())));
 		// A foldback shares world coordinates with an earlier segment. Only the commanded
 		// direction may move the geometric cursor; nearest-point ties cannot undo a turn.
 		distance = path.closest(position, reverse ? Math.max(0, distance - window) : distance,
 				reverse ? distance : Math.min(path.end(reached), distance + window));
 		double horizon = settings.lookAhead() + velocity.lengthSqr() / (2 * settings.maxAcceleration());
-		double limit = path.speedLimit(distance, horizon, settings.maxAcceleration(), settings.maxSpeed(), reverse);
+		double limit = path.speedLimit(distance, horizon, settings.maxAcceleration(), settings.maxSpeed(), reverse, terminalSpeed);
 		Vec3 target = path.sample(reverse ? Math.max(0, distance - settings.lookAhead())
 				: Math.min(path.end(reached), distance + settings.lookAhead())).position();
 		Vec3 delta = target.subtract(position);
 		// At the final endpoint, or after overshooting a mandatory waypoint, converge from the real pose.
 		if (delta.lengthSqr() < 1.0e-8 && !reverse) delta = path.waypoint(reached).subtract(position);
 		boolean endpoint = !reverse && reached == path.size() - 1 || reverse && distance < settings.lookAhead();
-		if (endpoint) limit = Math.min(limit, Math.sqrt(2 * settings.maxAcceleration()
+		if (endpoint) limit = Math.min(limit, Math.sqrt(terminalSpeed * terminalSpeed + 2 * settings.maxAcceleration()
 				* Math.max(0, delta.length() - settings.arrivalRadius() * 0.5)));
 		// Projection can be at the route end while a knockback leaves the body off the path.
 		if (limit < 1.0e-8 && delta.length() > settings.arrivalRadius())

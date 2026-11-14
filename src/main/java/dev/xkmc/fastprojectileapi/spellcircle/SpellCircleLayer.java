@@ -73,6 +73,7 @@ public class SpellCircleLayer<T extends LivingEntity, M extends EntityModel<T>> 
 			alpha = SpellCircleLifeAlpha.compute(playerState);
 			if (!SpellCircleLifeAlpha.shouldRender(alpha)) return;
 		}
+		if (SpellCircleOverlay.defer(pose, light, entity, pTick, front)) return;
 		SpellComponent.RenderHandle handle = new SpellComponent.RenderHandle(pose,
 				buffer,
 				SpellRenderState.getSpell(SPELL_TEXTURE),

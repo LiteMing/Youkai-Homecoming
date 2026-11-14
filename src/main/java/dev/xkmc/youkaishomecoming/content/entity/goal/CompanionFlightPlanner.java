@@ -9,11 +9,12 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 import static dev.xkmc.youkaishomecoming.content.entity.goal.CompanionFlightMath.Point;
 
 /**
- * A cached, bounded flight route used only after direct steering is blocked.
+ * A cached, bounded flight route shared by companion and combat obstacle avoidance.
  * Vanilla's FlyNodeEvaluator supplies the local 3D search; this class limits
  * its target horizon, visited-node budget, and recomputation cadence.
  */
@@ -30,6 +31,10 @@ public final class CompanionFlightPlanner {
 
     public boolean hasRoute() {
         return path != null && !path.isDone();
+    }
+
+    public boolean reachesGoal() {
+        return path != null && path.canReach();
     }
 
     public boolean shouldPlan(Point target, long tick, int replanTicks) {
@@ -67,7 +72,7 @@ public final class CompanionFlightPlanner {
         // this synchronous search, restoring the shared navigation afterwards.
         double followRange = mob.getAttributeValue(Attributes.FOLLOW_RANGE);
         float baselineNodes = (float) Math.max(16.0, Math.max(followRange, 16.0) * 16.0);
-        float multiplier = Math.max(0.05F, Math.min(1.0F, searchNodes / baselineNodes));
+        float multiplier = Math.max(1, searchNodes) / baselineNodes;
         navigation.setMaxVisitedNodesMultiplier(multiplier);
         try {
             path = navigation.createPath(candidates, 1);
@@ -107,6 +112,25 @@ public final class CompanionFlightPlanner {
             return waypoint;
         }
         return null;
+    }
+
+    /** Skip corners only when the caller verifies the whole body sweep, including loaded/ticking chunks. */
+    public Vec3 waypoint(Mob mob, BiPredicate<Vec3, Vec3> clearSegment) {
+        if (!hasRoute()) return null;
+        Vec3 next = path.getNextEntityPos(mob);
+        if (!clearSegment.test(mob.position(), next)) return null;
+        while (path.getNextNodeIndex() + 1 < path.getNodeCount()) {
+            Vec3 candidate = path.getEntityPosAtNode(mob, path.getNextNodeIndex() + 1);
+            if (!clearSegment.test(mob.position(), candidate)) break;
+            path.advance();
+            next = candidate;
+        }
+        // Proximity alone cannot retire a corner: the body may still be inside a narrow doorway.
+        if (path.getNextNodeIndex() + 1 == path.getNodeCount() && mob.position().distanceToSqr(next) <= 0.16) {
+            path.advance();
+            return null;
+        }
+        return next;
     }
 
     private static void addCandidates(Set<BlockPos> candidates, BlockPos center) {

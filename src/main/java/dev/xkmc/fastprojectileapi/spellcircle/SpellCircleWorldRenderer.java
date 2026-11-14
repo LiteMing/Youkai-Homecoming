@@ -8,6 +8,7 @@ import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiRenderer;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterRenderer;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -16,20 +17,86 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+
+import java.util.HashSet;
+import java.util.Set;
 
 @Mod.EventBusSubscriber(value = Dist.CLIENT, modid = YoukaisHomecoming.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class SpellCircleWorldRenderer {
 
+	private static final Set<Player> RENDERED_PLAYERS = new HashSet<>();
+	private static Camera worldCamera;
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+	public static void renderPlayer(RenderPlayerEvent.Pre event) {
+		Camera camera = worldCamera;
+		if (camera == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		Player player = event.getEntity();
+		// Only join the world entity pass, never inventory or editor player previews.
+		if (mc.level == null || player.level() != mc.level
+				|| mc.level.getEntity(player.getId()) != player
+				|| RENDERED_PLAYERS.contains(player)
+				|| isFirstPersonCameraEntity(camera, player)
+				|| !hasRenderableSpellCircle(player, event.getPartialTick())) {
+			return;
+		}
+		// Capture before model transforms/delegation, like the direct youkai renderers.
+		// The common layer defers world circles until the final overlay pass.
+		SpellCircleLayer.renderImpl(event.getPoseStack(), event.getMultiBufferSource(),
+				event.getPackedLight(), player, event.getPartialTick(),
+				mc.getEntityRenderDispatcher().cameraOrientation());
+		RENDERED_PLAYERS.add(player);
+	}
+
 	@SubscribeEvent
 	public static void render(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+			RENDERED_PLAYERS.clear();
+			worldCamera = event.getCamera();
+			SpellCircleOverlay.beginFrame();
+			return;
+		}
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
+			SpellCircleOverlay.captureDepth();
+			return;
+		}
 		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
 			return;
 		}
+		worldCamera = null;
+		try {
+			renderRemaining(event);
+		} finally {
+			RENDERED_PLAYERS.clear();
+			SpellCircleOverlay.endCollection();
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void renderOverlay(RenderLevelStageEvent event) {
+		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) SpellCircleOverlay.render();
+	}
+
+	@SubscribeEvent
+	public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+		worldCamera = null;
+		RENDERED_PLAYERS.clear();
+		SpellCircleOverlay.close();
+	}
+
+	private static void renderRemaining(RenderLevelStageEvent event) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			return;
@@ -41,7 +108,7 @@ public class SpellCircleWorldRenderer {
 		MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
 		boolean rendered = false;
 		for (Entity entity : mc.level.entitiesForRendering()) {
-			if (isFirstPersonCameraEntity(mc, entity)) {
+			if (RENDERED_PLAYERS.contains(entity) || isFirstPersonCameraEntity(event.getCamera(), entity)) {
 				continue;
 			}
 			EntityRenderer<?> renderer = dispatcher.getRenderer(entity);
@@ -69,8 +136,9 @@ public class SpellCircleWorldRenderer {
 		}
 	}
 
-	private static boolean isFirstPersonCameraEntity(Minecraft mc, Entity entity) {
-		return mc.options.getCameraType().isFirstPerson() && entity == mc.getCameraEntity();
+	private static boolean isFirstPersonCameraEntity(Camera camera, Entity entity) {
+		// Camera mods can detach the actual view while keeping the first-person setting.
+		return !camera.isDetached() && entity == camera.getEntity();
 	}
 
 	private static boolean usesDirectSpellCircleRenderer(EntityRenderer<?> renderer) {

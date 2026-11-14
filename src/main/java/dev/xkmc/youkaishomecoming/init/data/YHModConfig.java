@@ -12,6 +12,7 @@ public class YHModConfig {
 
 	public static class Client {
 
+		public final ForgeConfigSpec.BooleanValue shaderEmissionCompatibility;
 		public final ForgeConfigSpec.BooleanValue laserRenderAdditive;
 		public final ForgeConfigSpec.BooleanValue laserRenderInverted;
 		public final ForgeConfigSpec.DoubleValue laserTransparency;
@@ -78,6 +79,9 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue photoOverlayDuration;
 
 		Client(ForgeConfigSpec.Builder builder) {
+			shaderEmissionCompatibility = builder.comment("Export spell-circle, native danmaku and laser emission to compatible shader packs. Disabling keeps normal rendering and skips supplemental emission passes.")
+					.translation("config.youkaishomecoming.client.shaderEmissionCompatibility")
+					.define("shaderEmissionCompatibility", true);
 			laserRenderAdditive = builder.comment("Whether laser rendering uses additive blending (brighter)")
 					.translation("config.youkaishomecoming.client.laserRenderAdditive")
 					.define("laserRenderAdditive", true);
@@ -305,6 +309,12 @@ public class YHModConfig {
 		public final ForgeConfigSpec.DoubleValue flightLookAhead, flightArrivalRadius, flightTargetDistance, flightDistanceSpeedFactor;
 		public final ForgeConfigSpec.DoubleValue flightCombatHeight, flightCombatTurnAngle, flightCombatReplanDistance;
 		public final ForgeConfigSpec.IntValue flightCombatReplanTicks;
+		public final ForgeConfigSpec.DoubleValue flightCombatMaxSpeed;
+		public final ForgeConfigSpec.DoubleValue flightCombatMaxAcceleration, flightCombatTargetDistance, flightCombatDistanceSpeedFactor;
+		public final ForgeConfigSpec.IntValue flightCombatSearchMaxNodes;
+		public final ForgeConfigSpec.IntValue actorChunkRadius, actorChunkMaxHeld, actorChunkHandoffReserve, actorChunkNewPerTick, actorChunkCombatGraceTicks;
+		public final ForgeConfigSpec.DoubleValue actorChunkAheadBlocks, actorChunkCombatRangeFactor;
+		public final ForgeConfigSpec.IntValue flightCombatPredictionTicks, flightCombatSearchNodes, flightCombatPathHorizon, flightCombatObstacleRetryTicks;
         public final ForgeConfigSpec.EnumValue<TargetMode> companionTargetMode;
         public final ForgeConfigSpec.DoubleValue companionOffsetX, companionOffsetY, companionOffsetZ, companionMaxSpeed;
         public final ForgeConfigSpec.IntValue companionUpdateIntervalTicks;
@@ -421,6 +431,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.DoubleValue fairySummonReinforcement;
 
 		public final ForgeConfigSpec.BooleanValue useLegacySpellCards;
+		public final ForgeConfigSpec.DoubleValue marisaMirrorOrbitRadius, marisaMirrorOrbitSpeed, marisaMirrorAimSpeed;
 
 		public final ForgeConfigSpec.BooleanValue smallFairyReplacement;
 		public final ForgeConfigSpec.BooleanValue smallFairyCanBeBeaten;
@@ -492,6 +503,24 @@ public class YHModConfig {
 			flightCombatTurnAngle = builder.translation("config.youkaishomecoming.common.flight_control.combatTurnAngle").defineInRange("combatTurnAngle", 60.0, 5.0, 120.0);
 			flightCombatReplanDistance = builder.translation("config.youkaishomecoming.common.flight_control.combatReplanDistance").defineInRange("combatReplanDistance", 8.0, 1.0, 128.0);
 			flightCombatReplanTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatReplanTicks").defineInRange("combatReplanTicks", 40, 5, 400);
+			flightCombatMaxSpeed = builder.translation("config.youkaishomecoming.common.flight_control.combatMaxSpeed").defineInRange("combatMaxSpeed", 3.2, 0.01, 4.0);
+			flightCombatMaxAcceleration = builder.translation("config.youkaishomecoming.common.flight_control.combatMaxAcceleration").defineInRange("combatMaxAcceleration", 0.2, 0.001, 4.0);
+			flightCombatTargetDistance = builder.translation("config.youkaishomecoming.common.flight_control.combatTargetDistance").defineInRange("combatTargetDistance", 32.0, 0.1, 256.0);
+			flightCombatDistanceSpeedFactor = builder.translation("config.youkaishomecoming.common.flight_control.combatDistanceSpeedFactor").defineInRange("combatDistanceSpeedFactor", 0.12, 0.0, 4.0);
+			flightCombatPredictionTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatPredictionTicks").defineInRange("combatPredictionTicks", 10, 0, 40);
+			flightCombatSearchNodes = builder.translation("config.youkaishomecoming.common.flight_control.combatSearchNodes").defineInRange("combatSearchNodes", 512, 32, 4096);
+			flightCombatSearchMaxNodes = builder.translation("config.youkaishomecoming.common.flight_control.combatSearchMaxNodes").defineInRange("combatSearchMaxNodes", 4096, 32, 32768);
+			flightCombatPathHorizon = builder.translation("config.youkaishomecoming.common.flight_control.combatPathHorizon").defineInRange("combatPathHorizon", 48, 8, 96);
+			flightCombatObstacleRetryTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatObstacleRetryTicks").defineInRange("combatObstacleRetryTicks", 10, 2, 100);
+			builder.pop();
+			builder.translation("config.youkaishomecoming.common.actor_chunks").push("actor_chunks");
+			actorChunkRadius = builder.translation("config.youkaishomecoming.common.actor_chunks.radius").defineInRange("radius", 1, 0, 2);
+			actorChunkAheadBlocks = builder.translation("config.youkaishomecoming.common.actor_chunks.aheadBlocks").defineInRange("aheadBlocks", 24.0, 0.0, 64.0);
+			actorChunkMaxHeld = builder.translation("config.youkaishomecoming.common.actor_chunks.maxHeld").defineInRange("maxHeld", 16, 4, 128);
+			actorChunkHandoffReserve = builder.translation("config.youkaishomecoming.common.actor_chunks.handoffReserve").defineInRange("handoffReserve", 9, 4, 25);
+			actorChunkNewPerTick = builder.translation("config.youkaishomecoming.common.actor_chunks.newPerTick").defineInRange("newPerTick", 2, 1, 16);
+			actorChunkCombatGraceTicks = builder.translation("config.youkaishomecoming.common.actor_chunks.combatGraceTicks").defineInRange("combatGraceTicks", 60, 0, 1200);
+			actorChunkCombatRangeFactor = builder.translation("config.youkaishomecoming.common.actor_chunks.combatRangeFactor").defineInRange("combatRangeFactor", 1.5, 0.1, 4.0);
 			builder.pop();
             builder.translation("config.youkaishomecoming.common.companion_flight").push("companion_flight");
             companionTargetMode = builder.comment("Default target frame. Absolute targets require per-entity coordinates and dimension.")
@@ -921,6 +950,20 @@ public class YHModConfig {
 				fairySummonReinforcement = builder.comment("Chance for fairies to summon other fairies when killed by non-danmaku damage")
 						.translation("config.youkaishomecoming.common.cirno.fairySummonReinforcement")
 						.defineInRange("fairySummonReinforcement", 0.5, 0, 1);
+			}
+			builder.pop();
+
+			builder.translation("config.youkaishomecoming.common.marisa_spell").push("marisa_spell");
+			{
+				marisaMirrorOrbitRadius = builder.comment("Double Spark shooter orbit radius around its caster, in blocks.")
+						.translation("config.youkaishomecoming.common.marisa_spell.mirrorOrbitRadius")
+						.defineInRange("mirrorOrbitRadius", 6.0, 0.5, 32.0);
+				marisaMirrorOrbitSpeed = builder.comment("Double Spark shooter orbit angular speed in radians per tick; orbit direction is chosen once per cast.")
+						.translation("config.youkaishomecoming.common.marisa_spell.mirrorOrbitSpeed")
+						.defineInRange("mirrorOrbitSpeed", 0.02, 0.001, 0.5);
+				marisaMirrorAimSpeed = builder.comment("Maximum 3D aim change in radians per tick. A new random direction is selected only after reaching the previous direction.")
+						.translation("config.youkaishomecoming.common.marisa_spell.mirrorAimSpeed")
+						.defineInRange("mirrorAimSpeed", 0.02, 0.001, 0.5);
 			}
 			builder.pop();
 

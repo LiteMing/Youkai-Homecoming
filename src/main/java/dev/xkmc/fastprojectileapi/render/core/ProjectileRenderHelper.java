@@ -1,6 +1,7 @@
 package dev.xkmc.fastprojectileapi.render.core;
 
 import dev.xkmc.fastprojectileapi.render.type.RenderableProjectileType;
+import dev.xkmc.fastprojectileapi.render.effect.ProjectileEmission;
 import dev.xkmc.fastprojectileapi.render.virtual.ClientDanmakuCache;
 import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
@@ -35,7 +36,7 @@ public class ProjectileRenderHelper {
 	 * which renders in the Screen pass rather than the level render pass.
 	 */
 	public static void flushPreviewQueue(MultiBufferSource.BufferSource buffer) {
-		QUEUE.flush(buffer);
+		QUEUE.flush(buffer, false);
 	}
 
 	public static void setup() {
@@ -68,12 +69,12 @@ public class ProjectileRenderHelper {
 			var buffer = Minecraft.getInstance().renderBuffers().bufferSource();
 			var cache = ClientDanmakuCache.get(level);
 			cache.renderAll(event.getCamera(), event.getFrustum(), event.getPoseStack(), event.getPartialTick(), buffer);
-			QUEUE.flush(buffer);
+			QUEUE.flush(buffer, true);
 			buffer.endLastBatch();
 		}
 		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
 			var buffer = Minecraft.getInstance().renderBuffers().bufferSource();
-			QUEUE.flush(buffer);
+			QUEUE.flush(buffer, true);
 			buffer.endLastBatch();
 			ClientDanmakuCache.get(level).renderHitboxes(event.getCamera(), event.getFrustum(),
 					event.getPoseStack(), event.getPartialTick());
@@ -91,7 +92,15 @@ public class ProjectileRenderHelper {
 			return Wrappers.cast(lists[key.index]);
 		}
 
-		public void flush(MultiBufferSource.BufferSource buffer) {
+		public void flush(MultiBufferSource.BufferSource buffer, boolean world) {
+			if (world && ProjectileEmission.collecting()) {
+				var draws = new ArrayList<ProjectileEmission.Draw>();
+				for (int i = 0; i < lists.length; i++) {
+					if (lists[i] != null && !lists[i].isEmpty())
+						draws.add(new ProjectileEmission.Draw(ProjTypeHolder.HOLDERS.get(i).type, lists[i]));
+				}
+				ProjectileEmission.capture(draws);
+			}
 			int n = lists.length;
 			boolean depthPrepass = false;
 			for (int i = 0; i < n; i++) {

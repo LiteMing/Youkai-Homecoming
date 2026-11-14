@@ -3,6 +3,7 @@ package dev.xkmc.fastprojectileapi.render.core;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.xkmc.fastprojectileapi.compat.oculus.OculusRenderCompat;
+import dev.xkmc.fastprojectileapi.render.effect.ProjectileEmissionMaterials;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
@@ -25,7 +26,7 @@ public abstract class DanmakuRenderStates extends RenderType {
 	protected static final ShaderStateShard DANMAKU_SHADER = new ShaderStateShard(GameRenderer::getPositionTexColorShader);
 	protected static final ShaderStateShard DANMAKU_COLOR_SHADER = new ShaderStateShard(GameRenderer::getPositionColorShader);
 
-	private static RenderType create(String name, ResourceLocation tex, boolean cull, DisplayType type, boolean noDepthWrite, boolean isLaserShell) {
+	private static RenderType create(String name, ResourceLocation tex, boolean cull, DisplayType type, boolean noDepthWrite, boolean isLaserShell, boolean core) {
 		// sortOnUpload=false: skip per-frame quad distance sorting for danmaku.
 		// Sorting 30,000 quads costs ~9% frame time (putSortedQuadIndices).
 		// Danmaku are small particles where depth sort order is visually negligible.
@@ -41,7 +42,7 @@ public abstract class DanmakuRenderStates extends RenderType {
 		// this is acceptable for the laser visual effect.
 		boolean opaque = type == DisplayType.SOLID;
 		boolean noDepthWriteForLaser = isLaserShell || noDepthWrite; // shell or core
-		return create(name,
+		RenderType result = create(name,
 				DefaultVertexFormat.POSITION_TEX_COLOR,
 				VertexFormat.Mode.QUADS,
 				256, true, false,
@@ -57,11 +58,12 @@ public abstract class DanmakuRenderStates extends RenderType {
 						.setDepthTestState(LEQUAL_DEPTH_TEST)
 						.setCullState(cull ? CULL : NO_CULL)
 						.createCompositeState(false));
+		return ProjectileEmissionMaterials.track(result, tex, type, cull, opaque || !noDepthWriteForLaser, false, core);
 	}
 
 	private static RenderType createColor(String name, boolean cull, DisplayType type, boolean noDepthWrite) {
 		boolean opaque = type == DisplayType.SOLID;
-		return create(name,
+		RenderType result = create(name,
 				DefaultVertexFormat.POSITION_COLOR,
 				VertexFormat.Mode.QUADS,
 				256, true, false,
@@ -76,6 +78,7 @@ public abstract class DanmakuRenderStates extends RenderType {
 						.setDepthTestState(LEQUAL_DEPTH_TEST)
 						.setCullState(cull ? CULL : NO_CULL)
 						.createCompositeState(false));
+		return ProjectileEmissionMaterials.track(result, null, type, cull, opaque || !noDepthWrite, false, false);
 	}
 
 	private static RenderType createDepth(String name, ResourceLocation tex, boolean color) {
@@ -88,17 +91,18 @@ public abstract class DanmakuRenderStates extends RenderType {
 		if (!color) {
 			builder.setTextureState(new TextureStateShard(tex, false, false));
 		}
-		return create(name,
+		RenderType result = create(name,
 				color ? DefaultVertexFormat.POSITION_COLOR : DefaultVertexFormat.POSITION_TEX_COLOR,
 				VertexFormat.Mode.QUADS,
 				256, true, false,
 				builder.createCompositeState(false));
+		return ProjectileEmissionMaterials.track(result, color ? null : tex, DisplayType.SOLID, true, true, true, false);
 	}
 
 	private static final BiFunction<ResourceLocation, DisplayType, RenderType> DANMAKU =
-			Util.memoize((rl, type) -> create("danmaku_" + type.getName(), rl, false, type, false, false));
+			Util.memoize((rl, type) -> create("danmaku_" + type.getName(), rl, false, type, false, false, false));
 	private static final BiFunction<ResourceLocation, DisplayType, RenderType> DANMAKU_SPHERE =
-			Util.memoize((rl, type) -> create("danmaku_sphere_" + type.getName(), rl, true, type, true, false));
+			Util.memoize((rl, type) -> create("danmaku_sphere_" + type.getName(), rl, true, type, true, false, false));
 	private static final Function<ResourceLocation, RenderType> DANMAKU_SPHERE_DEPTH =
 			Util.memoize(rl -> createDepth("danmaku_sphere_depth", rl, false));
 	private static final Function<DisplayType, RenderType> DANMAKU_COLOR_SPHERE =
@@ -106,7 +110,7 @@ public abstract class DanmakuRenderStates extends RenderType {
 	private static final RenderType DANMAKU_COLOR_SPHERE_DEPTH =
 			createDepth("danmaku_color_sphere_depth", null, true);
 	private static final BiFunction<ResourceLocation, DisplayType, RenderType> LASER =
-			Util.memoize((rl, type) -> create("laser_" + type.getName(), rl, true, type, false, true));
+			Util.memoize((rl, type) -> create("laser_" + type.getName(), rl, true, type, false, true, false));
 	// Laser inner-core uses a separate RenderType so it can be routed into Oculus's DECAL
 	// bucket — drawn AFTER the GENERAL_TRANSPARENT shell, so the translucent shell never
 	// hides the core under Oculus's batched-entity-rendering pipeline. Vanilla just sees
@@ -114,7 +118,7 @@ public abstract class DanmakuRenderStates extends RenderType {
 	// Both shell and core don't write depth to allow the core to render through the shell.
 	private static final BiFunction<ResourceLocation, DisplayType, RenderType> LASER_CORE =
 			Util.memoize((rl, type) -> {
-				RenderType rt = create("laser_core_" + type.getName(), rl, true, type, true, false);
+				RenderType rt = create("laser_core_" + type.getName(), rl, true, type, true, false, true);
 				OculusRenderCompat.markAsDecal(rt);
 				return rt;
 			});

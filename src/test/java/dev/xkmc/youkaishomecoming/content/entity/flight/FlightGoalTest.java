@@ -166,6 +166,8 @@ public final class FlightGoalTest {
 		testMovingPursuit(level);
 		testPlayerChaseSpacing(level);
 		testObstacleDetour(level);
+		testAuthoredObstacleDetour(level);
+		testBlockedAuthoredWaypoint(level);
 		testRearOpeningBox(level);
 		testChunkLeases(level);
 		testActiveNoAi(level);
@@ -572,19 +574,117 @@ public final class FlightGoalTest {
 		if (!actor.shouldDiscardFriction()) actor.velocity = actor.velocity.multiply(.91, .98, .91);
 	}
 
+	/** Script waypoints remain mandatory while the native search supplies temporary steering. */
+	private static void testAuthoredObstacleDetour(TestLevel level) throws Exception {
+		try {
+			for (int scenario = 0; scenario < 4; scenario++) {
+				boolean combat = scenario == 1;
+				level.solids = new HashSet<>();
+				if (scenario != 3) for (BlockPos block : BlockPos.betweenClosed(6, -4, -5, 8, 10, 5)) level.solids.add(block.immutable());
+				TestActor actor = actor(level, new Vec3(scenario == 2 ? -40.5 : .5, 2, .5));
+				if (scenario == 2) actor.velocity = new Vec3(3.2, 0, 0);
+				actor.followRange = 128;
+				if (combat) actor.enemy = actor(level, new Vec3(-32, 2, .5));
+				NativeNavigation navigation = nativeNavigation(actor, level);
+				YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+				set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+				var settings = new FlightSettings(.8, 3.2, .2, 4, 1, 32, .12, FlightSettings.Facing.TARGET);
+				check("scripted obstacle route accepted", goal.activate("obstacle-route", new FlightRouteRequest(Level.OVERWORLD.location(),
+						List.of(new Vec3(24, 2, .5), new Vec3(40, 2, 12)), settings)));
+				goal.start();
+				boolean avoiding = false, curved = false, yielded = false;
+				int reached = 0, safetyStops = 0, curveTicks = 0;
+				for (int tick = 0; tick < 1200 && goal.hasRoute(); tick++) {
+					advance(actor);
+					if (scenario == 3 && tick == 6) for (BlockPos block : BlockPos.betweenClosed(12, -4, -5, 14, 10, 5)) level.solids.add(block.immutable());
+					if (combat && avoiding && !yielded) {
+						actor.claimSpellMovement(); actor.velocity = Vec3.ZERO;
+						goal.tick();
+						check("spell movement preempts an active script detour", status(goal, "movement_status").equals("YIELDING_SPELL"));
+						yielded = true;
+						continue;
+					}
+					Vec3 before = actor.velocity;
+					goal.tick();
+					var receipt = JsonParser.parseString(goal.statusJson()).getAsJsonObject();
+					avoiding |= receipt.get("avoidance_active").getAsBoolean();
+					curved |= receipt.has("avoidance_curve") && receipt.get("avoidance_curve").getAsBoolean();
+					if (receipt.get("avoidance_curve").getAsBoolean()) curveTicks++;
+					if (status(goal, "movement_status").equals("BLOCKED_TERRAIN")) safetyStops++;
+					int cursor = receipt.get("reached_waypoints").getAsInt();
+					check("temporary detours never skip or rewind authored waypoints", cursor >= reached && cursor <= reached + 1);
+					reached = cursor;
+					check("script detour never clips a solid with the actor body", level.noCollision(actor, actor.getBoundingBox().expandTowards(actor.velocity)));
+					check("script detour respects the speed cap", actor.velocity.length() <= settings.maxSpeed() + 1e-8);
+					check("open detour steering respects acceleration", actor.velocity.distanceTo(before) <= settings.maxAcceleration() + 1e-8
+							|| !status(goal, "movement_status").equals("ACTIVE") && !status(goal, "movement_status").equals("AVOIDING_TERRAIN"));
+					travel(actor);
+				}
+				check("script route actually invokes native obstacle search", navigation.pathCalls > 0 && avoiding);
+				check("open detour uses a collision-checked smooth curve", curved);
+				check("script returns to the route and reaches every waypoint", status(goal, "route_status").equals("COMPLETED") && reached == 2);
+				check("script detour keeps its combat target", !combat || actor.getTarget() == actor.enemy && yielded);
+				check("script detour never enables noPhysics", !actor.noPhysics);
+				check("roomy detours brake and turn without emergency stops", safetyStops == 0);
+				System.out.println("Authored detour: scenario=" + scenario + ", searches=" + navigation.pathCalls + ", curveTicks=" + curveTicks + ", safetyStops=" + safetyStops);
+				check("finished route releases temporary avoidance", !JsonParser.parseString(goal.statusJson()).getAsJsonObject().get("avoidance_active").getAsBoolean());
+				goal.stop();
+			}
+		} finally { level.solids = null; }
+	}
+
+	private static void testBlockedAuthoredWaypoint(TestLevel level) throws Exception {
+		try {
+			level.solids = new HashSet<>();
+			for (BlockPos block : BlockPos.betweenClosed(10, 0, -2, 14, 6, 2)) level.solids.add(block.immutable());
+			TestActor actor = actor(level, new Vec3(.5, 2, .5));
+			actor.followRange = 128;
+			NativeNavigation navigation = nativeNavigation(actor, level);
+			YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+			set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+			goal.activate("blocked-waypoint", new FlightRouteRequest(Level.OVERWORLD.location(),
+					List.of(new Vec3(12, 2, .5), new Vec3(28, 2, .5)), SETTINGS));
+			goal.start();
+			for (int tick = 0; tick < 180; tick++) {
+				advance(actor); goal.tick();
+				check("unreachable mandatory waypoint is never replaced by a nearby search target", status(goal, "reached_waypoints").equals("0") && goal.hasRoute());
+				check("blocked waypoint keeps body collision protection", level.noCollision(actor, actor.getBoundingBox().expandTowards(actor.velocity)));
+				travel(actor);
+			}
+			check("unreachable script search is throttled", navigation.pathCalls > 0 && navigation.pathCalls <= 18);
+			level.solids.clear();
+			for (int tick = 0; tick < 500 && goal.hasRoute(); tick++) { advance(actor); goal.tick(); travel(actor); }
+			check("removing an obstacle resumes the same owned route", status(goal, "owner").equals("blocked-waypoint")
+					&& status(goal, "route_status").equals("COMPLETED") && status(goal, "reached_waypoints").equals("2"));
+			goal.stop();
+		} finally { level.solids = null; }
+	}
+
+	private static NativeNavigation nativeNavigation(TestActor actor, TestLevel level) throws Exception {
+		NativeNavigation navigation = allocate(NativeNavigation.class);
+		navigation.actor = actor;
+		navigation.region = allocate(NativeRegion.class);
+		navigation.region.terrain = level;
+		actor.nav = navigation;
+		set(YoukaiEntity.class, actor, "fltNav", navigation);
+		return navigation;
+	}
+
 	/** Runs the Minecraft FlyNodeEvaluator + PathFinder, never a pre-authored detour. */
 	private static void testRearOpeningBox(TestLevel level) throws Exception {
 		int originalBudget = YHModConfig.COMMON.flightCombatSearchNodes.get();
 		try {
-			runRearOpeningBox(level, originalBudget, 0);
-			runRearOpeningBox(level, 32, .1);
+			runRearOpeningBox(level, originalBudget, 0, false);
+			runRearOpeningBox(level, 32, .1, false);
+			runRearOpeningBox(level, originalBudget, 0, true);
+			runRearOpeningBox(level, 32, .1, true);
 		} finally {
 			YHModConfig.COMMON.flightCombatSearchNodes.set(originalBudget);
 			level.solids = null;
 		}
 	}
 
-	private static void runRearOpeningBox(TestLevel level, int initialBudget, double playerSpeed) throws Exception {
+	private static void runRearOpeningBox(TestLevel level, int initialBudget, double playerSpeed, boolean authored) throws Exception {
 		YHModConfig.COMMON.flightCombatSearchNodes.set(initialBudget);
 		level.solids = new HashSet<>();
 		for (BlockPos pos : BlockPos.betweenClosed(-6, 0, -5, 6, 6, 5)) {
@@ -592,6 +692,7 @@ public final class FlightGoalTest {
 			boolean rearDoor = pos.getX() == -6 && Math.abs(pos.getZ()) <= 1 && pos.getY() >= 1 && pos.getY() <= 4;
 			if (shell && !rearDoor) level.solids.add(pos.immutable());
 		}
+		for (BlockPos pos : BlockPos.betweenClosed(-24, -1, -24, 80, -1, 24)) level.solids.add(pos.immutable());
 		TestActor actor = actor(level, new Vec3(2.5, 2, .5));
 		actor.followRange = 128; // The production Boss FOLLOW_RANGE, including its native path-length bound.
 		actor.enemy = actor(level, new Vec3(44, 2, .5));
@@ -603,6 +704,8 @@ public final class FlightGoalTest {
 		set(YoukaiEntity.class, actor, "fltNav", navigation);
 		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
 		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		if (authored) goal.activate("box-route", new FlightRouteRequest(Level.OVERWORLD.location(),
+				List.of(new Vec3(14, 2, .5), new Vec3(28, 2, .5)), SETTINGS));
 		goal.start();
 		boolean exitedRear = false, wentAway = false;
 		int ticks = 0;
@@ -610,11 +713,12 @@ public final class FlightGoalTest {
 			position(actor.enemy, actor.enemy.position().add(playerSpeed, 0, 0));
 			advance(actor); goal.tick();
 			check("native box detour respects the complete actor body", level.noCollision(actor, actor.getBoundingBox().expandTowards(actor.velocity)));
+			if (authored) check("rear-door detour cannot complete a front-side script waypoint", status(goal, "reached_waypoints").equals("0"));
 			travel(actor);
 			wentAway |= actor.getX() < -1;
 			exitedRear |= actor.getX() < -6.4 && Math.abs(actor.getZ()) < 1.8;
 		}
-		System.out.println("Rear-opening box: initialBudget=" + initialBudget + ", playerSpeed=" + playerSpeed + ", ticks=" + ticks + ", searches=" + navigation.pathCalls + ", reachedPaths=" + navigation.reachedPaths + ", maxBudget=" + navigation.maxBudget + ", end=" + actor.position());
+		System.out.println("Rear-opening box: authored=" + authored + ", initialBudget=" + initialBudget + ", playerSpeed=" + playerSpeed + ", ticks=" + ticks + ", searches=" + navigation.pathCalls + ", reachedPaths=" + navigation.reachedPaths + ", maxBudget=" + navigation.maxBudget + ", end=" + actor.position());
 		check("native box search actually ran", navigation.pathCalls > 0);
 		check("boss first retreats away from the front-side player", wentAway);
 		check("boss escapes only through the rear opening", exitedRear);
@@ -622,6 +726,11 @@ public final class FlightGoalTest {
 		check("rear-opening escape never enables noPhysics", !actor.noPhysics);
 		check("native searches obey configured maximum", navigation.maxBudget <= YHModConfig.COMMON.flightCombatSearchMaxNodes.get());
 		if (initialBudget == 32) check("partial paths grow the bounded search budget", navigation.maxBudget > initialBudget);
+		if (authored) {
+			check("script cancellation releases an active detour", goal.cancel("box-route"));
+			check("cancelled script detour retains its terminal receipt", status(goal, "route_status").equals("CANCELLED")
+					&& !JsonParser.parseString(goal.statusJson()).getAsJsonObject().get("avoidance_active").getAsBoolean());
+		}
 		goal.stop();
 		level.solids = null;
 	}

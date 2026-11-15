@@ -24,6 +24,12 @@ public final class FlightFollower {
 	public int size() { return path.size(); }
 	public boolean completed() { return reached == path.size(); }
 	public double distance() { return distance; }
+	public Vec3 nextWaypoint() { return path.waypoint(Math.min(reached, path.size() - 1)); }
+
+	/** Local steering may rejoin this segment, but never bypass its mandatory endpoint. */
+	public Vec3 guidancePosition(double blocks) {
+		return path.sample(Math.min(path.end(Math.min(reached, path.size() - 1)), distance + Math.max(0, blocks))).position();
+	}
 
 	/** A spell can move the body without completing authored flight waypoints. */
 	public void rebase(Vec3 position) { previousPosition = position; }

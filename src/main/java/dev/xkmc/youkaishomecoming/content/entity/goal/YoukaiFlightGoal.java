@@ -34,6 +34,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 	private boolean running, movementUpdated, wasFlying, hadNoGravity;
 	private boolean spellSuspended;
 	private final CompanionFlightPlanner obstaclePlanner = new CompanionFlightPlanner();
+	@Nullable private FlightFollower obstacleFollower;
+	@Nullable private Vec3 obstacleFocus;
 	private boolean avoidingTerrain;
 	private long lastObstaclePlan = Long.MIN_VALUE / 2;
 	private int obstacleSearchBudget, lastObstacleSearchBudget;
@@ -83,8 +85,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 
 	public void refreshChunkLease() {
 		var chunks = youkai.actorChunkLeases();
-		if (request != null && chunks != null) chunks.requestRoute(owner, follower == null ? request.waypoints().get(0)
-				: follower.lookAheadPosition(YHModConfig.COMMON.actorChunkAheadBlocks.get()));
+		if (request != null && chunks != null) chunks.requestRoute(owner, avoidingTerrain && obstacleFocus != null ? obstacleFocus
+				: follower == null ? request.waypoints().get(0) : follower.lookAheadPosition(YHModConfig.COMMON.actorChunkAheadBlocks.get()));
 	}
 
 	public boolean cancel(String requestedOwner) {
@@ -106,6 +108,7 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 		obj.addProperty("waypoint_count", waypointCount);
 		obj.addProperty("avoidance_path_status", obstaclePathStatus);
 		obj.addProperty("avoidance_active", avoidingTerrain);
+		obj.addProperty("avoidance_curve", obstacleFollower != null);
 		obj.addProperty("avoidance_search_budget", lastObstacleSearchBudget);
 		if (youkai.actorChunkLeases() != null) obj.add("chunk_lease", youkai.actorChunkLeases().status(owner));
 		return obj.toString();
@@ -233,6 +236,11 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 		}
 		if (spellSuspended) {
 			if (follower != null) follower.rebase(youkai.position());
+			// A spell may have teleported the actor; rebuild local steering from the real pose.
+			obstacleFollower = null;
+			obstacleFocus = null;
+			obstaclePlanner.replanNow();
+			lastObstaclePlan = Long.MIN_VALUE / 2;
 			spellSuspended = false;
 		}
 		LivingEntity target = combatTarget();
@@ -243,6 +251,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 			if (avoidingTerrain && clearSegment(youkai.position(), combatDestination(target))) {
 				avoidingTerrain = false;
 				obstaclePlanner.reset();
+				obstacleFollower = null;
+				obstacleFocus = null;
 				follower = null;
 				lastPlanTick = Integer.MIN_VALUE / 2;
 			}
@@ -263,7 +273,7 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 		}
 		if (request == null && checksTerrainCollision() && (avoidingTerrain || follower == null)) {
 			avoidingTerrain = true;
-			Vec3 desired = avoidTerrain(target);
+			Vec3 desired = avoidTerrain(combatDestination(target), target);
 			if (desired == null) { hold("BLOCKED_ROUTE"); return; }
 			move(desired);
 			return;
@@ -281,14 +291,25 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 				return;
 			}
 		}
-		// The pilot supplies advice, never a second entity velocity write or a fixed arena anchor.
-		if (request == null && checksTerrainCollision() && desired.lengthSqr() > 1e-8) {
-			double brakingHorizon = settings.lookAhead() + youkai.getDeltaMovement().lengthSqr() / (2 * settings.maxAcceleration());
-			if (!clearSegment(youkai.position(), youkai.position().add(desired.normalize().scale(brakingHorizon)))) {
+		// Both modes use the same local planner. The authored follower alone owns waypoint receipts.
+		if (checksTerrainCollision()) {
+			String body = blockedReason(youkai.getBoundingBox());
+			if (body != null && !body.equals("BLOCKED_TERRAIN")) { hold(body); return; }
+			String obstruction = obstructionAhead(follower);
+			if (!avoidingTerrain && obstruction != null && !obstruction.equals("BLOCKED_TERRAIN")) { hold(obstruction); return; }
+			if (avoidingTerrain && request != null && obstruction == null) {
+				avoidingTerrain = false;
+				obstaclePlanner.reset();
+				obstacleFollower = null;
+				obstacleFocus = null;
+			}
+			if (!avoidingTerrain && obstruction != null) {
 				avoidingTerrain = true;
-				follower = null;
-				Vec3 detour = avoidTerrain(target);
-				if (detour == null) { hold("BLOCKED_ROUTE"); return; }
+			}
+			if (avoidingTerrain) {
+				Vec3 destination = request == null ? combatDestination(target) : follower.nextWaypoint();
+				Vec3 detour = avoidTerrain(destination, target);
+				if (detour == null) { hold(request == null ? "BLOCKED_ROUTE" : "BLOCKED_TERRAIN"); return; }
 				move(detour);
 				return;
 			}
@@ -302,9 +323,10 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 		Vec3 velocity = constrainVelocity(FlightFollower.accelerate(youkai.getDeltaMovement(), desired, settings.maxAcceleration()));
 		String blocked = blockedReason(youkai.getBoundingBox().expandTowards(velocity));
 		if (blocked != null) {
-			if (request == null && checksTerrainCollision()) {
+			if (checksTerrainCollision() && blocked.equals("BLOCKED_TERRAIN")) {
 				avoidingTerrain = true;
-				follower = null;
+				if (request == null) follower = null;
+				obstacleFollower = null;
 				obstaclePlanner.invalidate(youkai.tickCount);
 			}
 			hold(blocked);
@@ -317,6 +339,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 
 	private void resetPursuit() {
 		obstaclePlanner.reset();
+		obstacleFollower = null;
+		obstacleFocus = null;
 		avoidingTerrain = false;
 		lastObstaclePlan = Long.MIN_VALUE / 2;
 		obstacleSearchBudget = lastObstacleSearchBudget = 0;
@@ -333,7 +357,7 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 				: target.getDeltaMovement();
 		// A teleport is a new observation, not a request for an impossible interception speed.
 		targetVelocity = velocity.length() > YHModConfig.COMMON.flightCombatMaxSpeed.get() ? Vec3.ZERO : velocity;
-		if (!same) { obstaclePlanner.reset(); avoidingTerrain = false; lastObstaclePlan = Long.MIN_VALUE / 2; }
+		if (!same) { obstaclePlanner.reset(); obstacleFollower = null; obstacleFocus = null; avoidingTerrain = false; lastObstaclePlan = Long.MIN_VALUE / 2; }
 		observedTarget = target.getUUID();
 		observedPosition = target.position();
 		observedTick = tick;
@@ -348,9 +372,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 	}
 
 	@Nullable
-	private Vec3 avoidTerrain(LivingEntity target) {
+	private Vec3 avoidTerrain(Vec3 destination, @Nullable LivingEntity target) {
 		var c = YHModConfig.COMMON;
-		Vec3 destination = combatDestination(target);
 		var point = new CompanionFlightMath.Point(destination.x, destination.y, destination.z);
 		if (youkai.tickCount - lastObstaclePlan >= c.flightCombatObstacleRetryTicks.get()
 				&& obstaclePlanner.shouldPlan(point, youkai.tickCount, c.flightCombatObstacleRetryTicks.get())) {
@@ -360,15 +383,51 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 			lastObstacleSearchBudget = obstacleSearchBudget;
 			boolean found = obstaclePlanner.plan(youkai.fltNav, youkai, point, youkai.tickCount, c.flightCombatObstacleRetryTicks.get(),
 					obstacleSearchBudget, c.flightCombatPathHorizon.get());
+			obstacleFollower = null;
+			if (found) {
+				List<Vec3> corners = obstaclePlanner.remainingWaypoints(youkai, this::clearSegment);
+				if (!corners.isEmpty()) {
+					// Native nodes are safe; a spline between them is not necessarily safe.
+					// Shrinking tangents reduces corner cutting without changing those nodes.
+					for (double scale = 1; scale >= 1.0 / 32; scale *= .5) {
+						var curve = new FlightPath(youkai.position(), youkai.getDeltaMovement(), corners, scale);
+						if (!safePath(curve, curve.length())) continue;
+						obstacleFollower = new FlightFollower(curve, youkai.position(), FlightFollower.Pacing.ROUTE);
+						break;
+					}
+				}
+			}
 			obstaclePathStatus = !found ? "NO_PATH" : obstaclePlanner.reachesGoal() ? "REACHABLE" : "PARTIAL";
 			// A partial result is useful, but repeated searches must not keep hitting the same budget ceiling.
 			if (!obstaclePlanner.reachesGoal()) obstacleSearchBudget = Math.min(maximum, obstacleSearchBudget * 2);
 		}
+		if (obstacleFollower != null) {
+			double speed = settings.cruiseSpeed();
+			if (request == null && target != null) {
+				speed = Math.min(settings.maxSpeed(), speed + targetVelocity.length()
+						+ settings.distanceSpeedFactor() * Math.max(0, youkai.distanceTo(target) - settings.targetDistance()));
+			}
+			// A gameplay arrival sphere may be metres wide. It cannot retire a tight detour corner.
+			var local = new FlightSettings(speed, settings.maxSpeed(), settings.maxAcceleration(), settings.lookAhead(),
+					Math.min(settings.arrivalRadius(), youkai.getBbWidth() * .5), settings.targetDistance(),
+					request == null ? 0 : settings.distanceSpeedFactor(), settings.facing());
+			Vec3 desired = obstacleFollower.desiredVelocity(youkai.position(), youkai.getDeltaMovement(), local,
+					request == null || target == null ? null : target.position());
+			if (!obstacleFollower.completed() && obstructionAhead(obstacleFollower) == null) {
+				obstacleFocus = obstacleFollower.lookAheadPosition(c.actorChunkAheadBlocks.get());
+				return desired;
+			}
+			obstacleFollower = null;
+		}
 		Vec3 waypoint = obstaclePlanner.waypoint(youkai, this::clearSegment);
 		if (waypoint == null) { obstaclePlanner.invalidate(youkai.tickCount); return null; }
+		obstacleFocus = waypoint;
 		Vec3 delta = waypoint.subtract(youkai.position());
-		double speed = settings.cruiseSpeed() + targetVelocity.length()
-				+ settings.distanceSpeedFactor() * Math.max(0, youkai.distanceTo(target) - settings.targetDistance());
+		double speed = settings.cruiseSpeed();
+		if (target != null) speed = request == null ? speed + targetVelocity.length()
+				+ settings.distanceSpeedFactor() * Math.max(0, youkai.distanceTo(target) - settings.targetDistance())
+				: Math.max(speed, FlightFollower.pacingSpeed(speed, settings.targetDistance(), settings.distanceSpeedFactor(),
+					youkai.position().subtract(target.position()), delta.normalize()));
 		// Detour turn points are collision-checked straight segments, not a spline cutting a corner.
 		speed = Math.min(Math.min(settings.maxSpeed(), speed), Math.sqrt(2 * settings.maxAcceleration() * delta.length()));
 		return delta.normalize().scale(speed);
@@ -456,13 +515,30 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 	}
 
 	private boolean safePath(FlightPath path) {
-		Vec3 previous = youkai.position();
 		double horizon = Math.min(path.length(), settings.lookAhead() + youkai.getDeltaMovement().lengthSqr() / (2 * settings.maxAcceleration()));
+		return safePath(path, horizon);
+	}
+
+	private boolean safePath(FlightPath path, double horizon) {
+		Vec3 previous = youkai.position();
 		for (double s = Math.min(horizon, Math.max(youkai.getBbWidth(), .5)); ; s = Math.min(horizon, s + Math.max(youkai.getBbWidth(), .5))) {
 			Vec3 next = path.sample(s).position();
 			if (!clearSegment(previous, next)) return false;
 			previous = next;
 			if (s >= horizon) return true;
+		}
+	}
+
+	@Nullable
+	private String obstructionAhead(FlightFollower guide) {
+		double horizon = settings.lookAhead() + youkai.getDeltaMovement().lengthSqr() / (2 * settings.maxAcceleration());
+		Vec3 previous = youkai.position();
+		for (double s = 0; ; s = Math.min(horizon, s + Math.max(youkai.getBbWidth(), .5))) {
+			Vec3 next = guide.guidancePosition(s);
+			String reason = blockedReason(youkai.getBoundingBox().move(previous.subtract(youkai.position())).expandTowards(next.subtract(previous)));
+			if (reason != null) return reason;
+			previous = next;
+			if (s >= horizon) return null;
 		}
 	}
 

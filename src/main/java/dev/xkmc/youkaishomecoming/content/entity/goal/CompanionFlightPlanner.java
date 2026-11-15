@@ -7,7 +7,9 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BiPredicate;
 
@@ -131,6 +133,25 @@ public final class CompanionFlightPlanner {
             return null;
         }
         return next;
+    }
+
+    /** Collision-checked string pulling for a temporary curve; does not advance the native cursor. */
+    public List<Vec3> remainingWaypoints(Mob mob, BiPredicate<Vec3, Vec3> clearSegment) {
+        if (!hasRoute()) return List.of();
+        var result = new ArrayList<Vec3>();
+        Vec3 from = mob.position();
+        for (int index = path.getNextNodeIndex(); index < path.getNodeCount();) {
+            Vec3 next = path.getEntityPosAtNode(mob, index);
+            if (!clearSegment.test(from, next)) return List.of();
+            int farthest = index;
+            while (farthest + 1 < path.getNodeCount()
+                    && clearSegment.test(from, path.getEntityPosAtNode(mob, farthest + 1))) farthest++;
+            next = path.getEntityPosAtNode(mob, farthest);
+            if (from.distanceToSqr(next) > 1.0e-8) result.add(next);
+            from = next;
+            index = farthest + 1;
+        }
+        return List.copyOf(result);
     }
 
     private static void addCandidates(Set<BlockPos> candidates, BlockPos center) {

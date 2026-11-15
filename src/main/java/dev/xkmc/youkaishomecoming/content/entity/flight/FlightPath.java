@@ -16,7 +16,13 @@ public final class FlightPath {
 	public record Sample(double distance, Vec3 position, Vec3 tangent, double curvature) {}
 
 	public FlightPath(Vec3 start, Vec3 velocity, List<Vec3> waypoints) {
+		this(start, velocity, waypoints, 1);
+	}
+
+	/** Local obstacle curves may shorten tangents to stay inside a verified corridor. */
+	public FlightPath(Vec3 start, Vec3 velocity, List<Vec3> waypoints, double tangentScale) {
 		if (waypoints.isEmpty()) throw new IllegalArgumentException("Flight requires waypoints");
+		if (!Double.isFinite(tangentScale) || tangentScale <= 0 || tangentScale > 1) throw new IllegalArgumentException("Invalid tangent scale");
 		var nodes = new ArrayList<Vec3>();
 		nodes.add(start);
 		nodes.addAll(waypoints);
@@ -28,7 +34,7 @@ public final class FlightPath {
 			Vec3 after = i == points.size() - 1 ? before : points.get(i + 1).subtract(points.get(i));
 			Vec3 direction = before.normalize().add(after.normalize()).normalize();
 			if (i == 0 && velocity.lengthSqr() > 1.0e-8) direction = velocity.normalize();
-			tangents.add(direction.scale(Math.min(before.length(), after.length())));
+			tangents.add(direction.scale(Math.min(before.length(), after.length()) * tangentScale));
 		}
 		double distance = 0;
 		Vec3 previous = start;

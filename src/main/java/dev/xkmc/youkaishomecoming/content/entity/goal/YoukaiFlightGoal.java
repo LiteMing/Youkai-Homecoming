@@ -60,7 +60,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 			if (!withinBounds(box)) throw new IllegalArgumentException("Flight waypoint outside world or build bounds");
 		}
 		// Parse, geometry and validation all precede the first state write.
-		var next = new FlightFollower(new FlightPath(youkai.position(), youkai.getDeltaMovement(), route.waypoints()), youkai.position());
+		var next = new FlightFollower(new FlightPath(youkai.position(), youkai.getDeltaMovement(), route.waypoints()),
+				youkai.position(), FlightFollower.Pacing.ROUTE);
 		request = route;
 		owner = requestedOwner;
 		routeLevel = youkai.level();
@@ -252,7 +253,7 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 				plannedTarget = target.getUUID();
 				plannedTargetPosition = target.position();
 				FlightPath path = planCombat(target);
-				follower = path == null ? null : new FlightFollower(path, youkai.position());
+				follower = path == null ? null : new FlightFollower(path, youkai.position(), FlightFollower.Pacing.COMBAT);
 			}
 		}
 		if (request == null && checksTerrainCollision() && (avoidingTerrain || follower == null)) {

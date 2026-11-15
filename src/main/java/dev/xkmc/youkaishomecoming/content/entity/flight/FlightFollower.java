@@ -6,13 +6,17 @@ import org.jetbrains.annotations.Nullable;
 /** Tick-independent path geometry; actual movement determines ordered waypoint receipts. */
 public final class FlightFollower {
 
+	public enum Pacing { ROUTE, COMBAT }
+
 	private final FlightPath path;
+	private final Pacing pacing;
 	private Vec3 previousPosition;
 	private double distance;
 	private int reached;
 
-	public FlightFollower(FlightPath path, Vec3 position) {
+	public FlightFollower(FlightPath path, Vec3 position, Pacing pacing) {
 		this.path = path;
+		this.pacing = pacing;
 		previousPosition = position;
 	}
 
@@ -48,6 +52,10 @@ public final class FlightFollower {
 		if (enemy != null) signedSpeed = pacingSpeed(signedSpeed, settings.targetDistance(), settings.distanceSpeedFactor(),
 				position.subtract(enemy), path.sample(distance).tangent());
 		if (enemy != null) signedSpeed += enemyVelocity.dot(path.sample(distance).tangent());
+		// Authored routes must keep making progress. Distance pacing can return to
+		// cruise, never stop/retrace the route to wait for a player. Curve/arrival
+		// braking and world safety gates still apply below this pacing floor.
+		if (pacing == Pacing.ROUTE) signedSpeed = Math.max(settings.cruiseSpeed(), signedSpeed);
 		boolean reverse = signedSpeed < 0;
 		double terminalSpeed = reverse ? 0 : Math.min(settings.maxSpeed(), Math.max(0, enemyVelocity.dot(path.sample(path.length()).tangent())));
 		// A foldback shares world coordinates with an earlier segment. Only the commanded

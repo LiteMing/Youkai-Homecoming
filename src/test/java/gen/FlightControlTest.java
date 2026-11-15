@@ -21,6 +21,7 @@ public final class FlightControlTest {
 		near("far, approaching accelerates", FlightFollower.pacingSpeed(.3, 16, .1, new Vec3(24, 0, 0), forward.reverse()), 1.1);
 		near("perpendicular travel has no fictitious radial gain", FlightFollower.pacingSpeed(.3, 16, .1, new Vec3(0, 0, 24), forward), .3);
 		near("coincident target is finite", FlightFollower.pacingSpeed(.3, 16, .1, Vec3.ZERO, forward), .3);
+		authoredRoutePacing();
 		FlightPath curve = new FlightPath(Vec3.ZERO, Vec3.ZERO,
 				List.of(new Vec3(30, 0, 0), new Vec3(50, 10, 30), new Vec3(70, 10, 0)));
 		check("path passes authored waypoint", curve.sample(curve.end(0)).position().distanceTo(new Vec3(30, 0, 0)) < 1.0e-8);
@@ -40,7 +41,7 @@ public final class FlightControlTest {
 	}
 
 	private static void simulate(String name, List<Vec3> waypoints, boolean knockback, boolean drag) {
-		FlightFollower follower = new FlightFollower(new FlightPath(Vec3.ZERO, Vec3.ZERO, waypoints), Vec3.ZERO);
+		FlightFollower follower = new FlightFollower(new FlightPath(Vec3.ZERO, Vec3.ZERO, waypoints), Vec3.ZERO, FlightFollower.Pacing.ROUTE);
 		Vec3 position = Vec3.ZERO, velocity = Vec3.ZERO;
 		int oldReached = 0;
 		boolean flewThrough = false;
@@ -66,7 +67,7 @@ public final class FlightControlTest {
 
 	private static void reverseAndResume() {
 		FlightFollower follower = new FlightFollower(new FlightPath(Vec3.ZERO, Vec3.ZERO,
-				List.of(new Vec3(20, 0, 0), new Vec3(60, 0, 0))), Vec3.ZERO);
+				List.of(new Vec3(20, 0, 0), new Vec3(60, 0, 0))), Vec3.ZERO, FlightFollower.Pacing.COMBAT);
 		Vec3 position = Vec3.ZERO, velocity = Vec3.ZERO;
 		for (int i = 0; i < 80; i++) {
 			velocity = FlightFollower.accelerate(velocity, follower.desiredVelocity(position, velocity, SETTINGS, null), .05);
@@ -89,8 +90,26 @@ public final class FlightControlTest {
 		check("forward travel resumes and completes", follower.completed());
 	}
 
+	private static void authoredRoutePacing() {
+		var pacing = new FlightSettings(.3, 2, .1, 4, 1, 16, .1, FlightSettings.Facing.TARGET);
+		near("route near player behind accelerates", routeVelocity(pacing, new Vec3(-8, 0, 0)).x, 1.1);
+		near("route far player ahead accelerates", routeVelocity(pacing, new Vec3(24, 0, 0)).x, 1.1);
+		near("route far player behind keeps cruise", routeVelocity(pacing, new Vec3(-200, 0, 0)).x, pacing.cruiseSpeed());
+		near("route near player ahead keeps cruise", routeVelocity(pacing, new Vec3(8, 0, 0)).x, pacing.cruiseSpeed());
+		near("route at target distance keeps cruise", routeVelocity(pacing, new Vec3(-16, 0, 0)).x, pacing.cruiseSpeed());
+		near("route without target keeps cruise", routeVelocity(pacing, null).x, pacing.cruiseSpeed());
+		near("route perpendicular target keeps cruise", routeVelocity(pacing, new Vec3(0, 0, 200)).x, pacing.cruiseSpeed());
+		near("route pacing obeys speed cap", routeVelocity(pacing, new Vec3(200, 0, 0)).x, pacing.maxSpeed());
+	}
+
+	private static Vec3 routeVelocity(FlightSettings settings, Vec3 enemy) {
+		var follower = new FlightFollower(new FlightPath(Vec3.ZERO, Vec3.ZERO, List.of(new Vec3(200, 0, 0), new Vec3(400, 0, 0))),
+				Vec3.ZERO, FlightFollower.Pacing.ROUTE);
+		return follower.desiredVelocity(Vec3.ZERO, Vec3.ZERO, settings, enemy);
+	}
+
 	private static void check(String name, boolean value) { checks++; if (!value) throw new AssertionError(name); }
-	private static void near(String name, double actual, double expected) { check(name, Math.abs(actual - expected) < 1.0e-8); }
+	private static void near(String name, double actual, double expected) { check(name + ": expected=" + expected + ", actual=" + actual, Math.abs(actual - expected) < 1.0e-8); }
 	private static void reject(String name, Runnable action) {
 		try { action.run(); } catch (IllegalArgumentException expected) { checks++; return; }
 		throw new AssertionError(name);

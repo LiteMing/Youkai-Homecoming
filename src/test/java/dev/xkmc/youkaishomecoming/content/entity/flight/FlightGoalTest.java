@@ -158,6 +158,7 @@ public final class FlightGoalTest {
 		goal.removed();
 		check("removal clears request", status(goal, "route_status").equals("REMOVED"));
 		testAutomaticCombat(level);
+		testAuthoredRoutePacing(level);
 		testMasterSparkMovement(level);
 		testMirrorSparkLifecycle(level);
 		testFacing(level);
@@ -174,6 +175,40 @@ public final class FlightGoalTest {
 		reject("string coordinates", () -> FlightRouteRequest.parse("{\"dimension\":\"minecraft:overworld\",\"waypoints\":[{\"x\":\"20\",\"y\":0,\"z\":0}]}"));
 		check("JSON contract resolves current config defaults", FlightRouteRequest.parse("{\"dimension\":\"minecraft:overworld\",\"waypoints\":[{\"x\":20,\"y\":0,\"z\":0}]}").settings().maxAcceleration() > 0);
 		System.out.println("FlightGoalTest: " + checks + " checks passed");
+	}
+
+	private static void testAuthoredRoutePacing(TestLevel level) throws Exception {
+		var pacing = new FlightSettings(.4, .85, .05, 4, 1, 16, .1, FlightSettings.Facing.TARGET);
+		TestActor actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(-200, 0, 0));
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		check("paced authored route accepted", goal.activate("paced-route", new FlightRouteRequest(Level.OVERWORLD.location(),
+				List.of(new Vec3(20, 0, 0), new Vec3(60, 0, 0)), pacing)));
+		goal.start();
+		goal.tick();
+		check("far player behind cannot stall the route at its entry", actor.velocity.x > 0);
+		int reached = 0;
+		for (int tick = 0; tick < 1000 && goal.hasRoute(); tick++) {
+			advance(actor);
+			if (tick == 35) {
+				position(actor, actor.position().add(0, 8, -9));
+				actor.velocity = actor.velocity.add(.4, .6, -.4);
+			}
+			position(actor, actor.position().add(actor.velocity));
+			// Keep the player behind throughout the approach; signed combat pacing would retreat.
+			position(actor.enemy, actor.position().add(-200, 0, 0));
+			Vec3 before = actor.velocity;
+			goal.tick();
+			int next = JsonParser.parseString(goal.statusJson()).getAsJsonObject().get("reached_waypoints").getAsInt();
+			check("route pacing retains ordered waypoint receipts", next >= reached);
+			reached = next;
+			check("route pacing does not amplify external knockback", actor.velocity.length() <= Math.max(pacing.maxSpeed(), before.length()) + 1e-8);
+			check("route pacing recovers within the acceleration limit", actor.velocity.distanceTo(before) <= pacing.maxAcceleration() + 1e-8);
+		}
+		check("far player does not prevent authored route completion", status(goal, "route_status").equals("COMPLETED") && reached == 2);
+		check("route pacing preserves combat target", actor.getTarget() == actor.enemy);
+		goal.stop();
 	}
 
 	private static void testAutomaticCombat(TestLevel level) throws Exception {

@@ -60,7 +60,12 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 			if (!withinBounds(box)) throw new IllegalArgumentException("Flight waypoint outside world or build bounds");
 		}
 		// Parse, geometry and validation all precede the first state write.
-		var next = new FlightFollower(new FlightPath(youkai.position(), youkai.getDeltaMovement(), route.waypoints()),
+		// Grounded walking/gravity residuals are not an airborne path tangent: a tiny
+		// downward velocity can bend a long entry below the floor and block takeoff.
+		// Preserve actual momentum for move()'s acceleration; only the geometry starts
+		// toward the entry. Airborne route changes retain their existing tangent.
+		Vec3 pathVelocity = youkai.onGround() ? Vec3.ZERO : youkai.getDeltaMovement();
+		var next = new FlightFollower(new FlightPath(youkai.position(), pathVelocity, route.waypoints()),
 				youkai.position(), FlightFollower.Pacing.ROUTE);
 		request = route;
 		owner = requestedOwner;

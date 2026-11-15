@@ -159,6 +159,7 @@ public final class FlightGoalTest {
 		check("removal clears request", status(goal, "route_status").equals("REMOVED"));
 		testAutomaticCombat(level);
 		testAuthoredRoutePacing(level);
+		testGroundedRouteTakeoff(level);
 		testMasterSparkMovement(level);
 		testMirrorSparkLifecycle(level);
 		testFacing(level);
@@ -209,6 +210,58 @@ public final class FlightGoalTest {
 		check("far player does not prevent authored route completion", status(goal, "route_status").equals("COMPLETED") && reached == 2);
 		check("route pacing preserves combat target", actor.getTarget() == actor.enemy);
 		goal.stop();
+	}
+
+	private static void testGroundedRouteTakeoff(TestLevel level) throws Exception {
+		// Live route regression: a walking actor's gravity residual bent the entry below the floor.
+		Vec3 start = new Vec3(2227.369120242576, 41, 1743.5438933149485);
+		Vec3 entry = new Vec3(2883, 189, 1403);
+		var settings = new FlightSettings(.35, 3.2, .2, 4, 1, 32, .12, FlightSettings.Facing.TARGET);
+		try {
+			level.wall = new AABB(2000, 0, 1500, 2500, start.y, 2000);
+			for (Vec3 residual : List.of(new Vec3(-.04320115835238433, -.0784000015258789, -.05232512529780581),
+					new Vec3(0, -.0784000015258789, 0))) {
+				TestActor actor = actor(level, start);
+				set(Entity.class, actor, "onGround", true);
+				actor.velocity = residual;
+				actor.enemy = actor(level, start.add(0, 0, 4));
+				YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+				set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+				check("grounded entry accepted", goal.activate("grounded-entry", new FlightRouteRequest(Level.OVERWORLD.location(),
+						List.of(entry, new Vec3(2881, 192, 2878)), settings)));
+				check("entry construction does not erase physical momentum", actor.velocity.equals(residual));
+				goal.start();
+				for (int tick = 0; tick < 200; tick++) {
+					advance(actor);
+					Vec3 before = actor.velocity;
+					goal.tick();
+					check("grounded takeoff respects acceleration", actor.velocity.distanceTo(before) <= settings.maxAcceleration() + 1e-8);
+					check("grounded takeoff respects the floor", level.noCollision(actor, actor.getBoundingBox().expandTowards(actor.velocity)));
+					position(actor, actor.position().add(actor.velocity));
+					set(Entity.class, actor, "onGround", actor.getY() <= start.y);
+				}
+				check("grounded route climbs instead of holding on the floor", actor.getY() > start.y + 1);
+				check("grounded route approaches its actual entry", actor.position().distanceTo(entry) < start.distanceTo(entry) - 20);
+				check("grounded takeoff retains native combat target", actor.getTarget() == actor.enemy);
+				check("grounded takeoff does not use default chase navigation", actor.nav.moveCalls == 0);
+				goal.cancel("grounded-entry");
+				goal.stop();
+			}
+			level.wall = null;
+			TestActor airborne = actor(level, start);
+			airborne.velocity = new Vec3(-.04320115835238433, -.0784000015258789, -.05232512529780581);
+			YoukaiFlightGoal airborneGoal = new YoukaiFlightGoal(airborne);
+			set(GeneralYoukaiEntity.class, airborne, "flightGoal", airborneGoal);
+			check("airborne route accepted", airborneGoal.activate("airborne-entry", new FlightRouteRequest(Level.OVERWORLD.location(),
+					List.of(entry, new Vec3(2881, 192, 2878)), settings)));
+			airborneGoal.start();
+			airborneGoal.tick();
+			check("airborne route preserves its real initial tangent", airborne.velocity.x < 0 && airborne.velocity.y < 0);
+			airborneGoal.cancel("airborne-entry");
+			airborneGoal.stop();
+		} finally {
+			level.wall = null;
+		}
 	}
 
 	private static void testAutomaticCombat(TestLevel level) throws Exception {

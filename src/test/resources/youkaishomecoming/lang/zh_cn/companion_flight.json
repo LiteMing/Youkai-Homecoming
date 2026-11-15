@@ -1,4 +1,7 @@
 {
+  "commands.youkaishomecoming.flight_trace.invalid": "请选择同一维度内拥有飞行 Goal 的妖怪。",
+  "commands.youkaishomecoming.flight_trace.start": "正在追踪 %s，持续 %s 秒。航线已开启，服务端日志标记为 [YH flight]。",
+  "commands.youkaishomecoming.flight_trace.stop": "已停止追踪 %s 的飞行。",
   "config.youkaishomecoming.common.companion_flight": "伴飞移动",
   "config.youkaishomecoming.common.companion_flight.tooltip": "原生伴飞 Goal 的默认运动配置；单实体脚本配置优先",
   "config.youkaishomecoming.common.companion_flight.targetMode": "目标坐标模式",

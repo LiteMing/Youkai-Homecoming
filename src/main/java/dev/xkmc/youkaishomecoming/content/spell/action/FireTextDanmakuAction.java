@@ -146,6 +146,7 @@ public record FireTextDanmakuAction(
 
 	private void spawn(SpellContext ctx, CardHolder holder, int life, Vec3 pos, Vec3 dir, Vec3 baseDir, float size, String str, String backStr, float rollDeg) {
 		TextDanmakuEntity e = holder.prepareTextDanmaku(life, pos, dir, size, str, textColor);
+		e.setSourceSpellId(ctx.definition().id);
 		e.backText = backStr;
 		e.perChar = perChar;
 		e.roll = rollDeg;

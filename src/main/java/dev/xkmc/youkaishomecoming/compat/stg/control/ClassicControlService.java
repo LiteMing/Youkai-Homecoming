@@ -4,14 +4,19 @@ import dev.xkmc.youkaishomecoming.compat.stg.YHStgApi;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.capability.PvpDuelService;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
@@ -20,12 +25,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Server-owned, memory-only state for classic planar controls. */
+/** Server-owned, memory-only spell focus and classic planar controls. */
 public final class ClassicControlService {
 
 	private static final Set<UUID> ENABLED = new HashSet<>();
 	private static final Set<UUID> HINTED = new HashSet<>();
 	private static final Map<UUID, UUID> SPELL_AIM_TARGETS = new HashMap<>();
+	// Retain the last eligible held-card aim only while spell/non-spell output is running.
+	private static final Map<UUID, UUID> CARD_AIM_TARGETS = new HashMap<>();
 
 	private ClassicControlService() {
 	}
@@ -46,19 +53,64 @@ public final class ClassicControlService {
 	@Nullable
 	public static LivingEntity getSpellAimTarget(@Nullable Player player) {
 		if (!(player instanceof ServerPlayer sp)) return null;
+		LivingEntity explicitTarget = null;
 		UUID id = SPELL_AIM_TARGETS.get(sp.getUUID());
-		if (id == null) return null;
-		if (sp.serverLevel().getEntity(id) instanceof LivingEntity target && canAimAt(sp, target)) return target;
-		SPELL_AIM_TARGETS.remove(sp.getUUID());
-		return null;
+		if (id != null) {
+			if (sp.serverLevel().getEntity(id) instanceof LivingEntity target && canAimAt(sp, target)) {
+				explicitTarget = target;
+			} else {
+				SPELL_AIM_TARGETS.remove(sp.getUUID());
+			}
+		}
+		UUID cardTarget = CARD_AIM_TARGETS.get(sp.getUUID());
+		if (cardTarget != null) {
+			if (SpellContainer.hasActiveSpell(sp)
+					&& sp.serverLevel().getEntity(cardTarget) instanceof LivingEntity target
+					&& isEligibleTarget(sp, target)) return explicitTarget != null ? explicitTarget : target;
+			CARD_AIM_TARGETS.remove(sp.getUUID());
+		}
+		return explicitTarget;
 	}
 
 	private static boolean canAimAt(ServerPlayer player, LivingEntity target) {
-		return isEnabled(player) && player.isAlive() && !player.isSpectator()
-				&& YHStgApi.isInDanmakuSession(player) && !target.isSpectator() && target.isPickable()
-				&& !target.isAlliedTo(player) && GrazeHelper.isValidPlayerSpellTarget(player, target)
+		return isEnabled(player) && YHStgApi.isInDanmakuSession(player) && isEligibleTarget(player, target);
+	}
+
+	private static boolean isEligibleTarget(ServerPlayer player, LivingEntity target) {
+		return isReachableTarget(player, target) && GrazeHelper.isValidPlayerSpellTarget(player, target);
+	}
+
+	private static boolean isReachableTarget(ServerPlayer player, LivingEntity target) {
+		return player.isAlive() && !player.isSpectator() && target != player && target.isAlive()
+				&& target.level() == player.level() && !target.isSpectator() && target.isPickable()
+				&& !(target instanceof DanmakuHostProxy) && !target.isAlliedTo(player) && !player.isAlliedTo(target)
 				&& player.distanceToSqr(target) <= (double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE
 				&& (!(target instanceof Player opponent) || PvpDuelService.canFight(player, opponent));
+	}
+
+	/** Explicit aim is attack intent, including non-hostile mobs, but never grants PvP consent. */
+	@Nullable
+	private static LivingEntity selectAimedTarget(ServerPlayer player) {
+		if (!SpellPermissionService.canCast(player) || !GrazeHelper.canReceiveDanmaku(player)) return null;
+		Vec3 start = player.getEyePosition();
+		Vec3 ray = player.getViewVector(1).scale(GrazeHelper.SPELL_TARGET_RANGE);
+		var hit = ProjectileUtil.getEntityHitResult(player, start, start.add(ray),
+				player.getBoundingBox().expandTowards(ray).inflate(1),
+				entity -> entity instanceof LivingEntity living && !entity.isSpectator()
+						&& !GrazeHelper.isForbiddenSpellAimTarget(player, living),
+				(double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE);
+		if (hit == null || !(hit.getEntity() instanceof LivingEntity target) || !isReachableTarget(player, target)) return null;
+		// A Shooter's owner can make it friendly even when the entity itself has no team.
+		if (target instanceof ShooterEntity && !GrazeHelper.isValidPlayerSpellTarget(player, target)) return null;
+		GrazeCapability.HOLDER.get(player).selectDanmakuTarget(target);
+		return GrazeHelper.isValidPlayerSpellTarget(player, target) ? target : null;
+	}
+
+	/** Follow the same ray used by the held card's client-side highlight. */
+	public static void updateHeldCardAim(ServerPlayer player) {
+		if (!SpellContainer.hasActiveSpell(player)) return;
+		LivingEntity target = selectAimedTarget(player);
+		if (target != null) CARD_AIM_TARGETS.put(player.getUUID(), target.getUUID());
 	}
 
 	public static boolean setEnabled(ServerPlayer player, boolean enabled) {
@@ -99,6 +151,7 @@ public final class ClassicControlService {
 	/** Removes transient state without presenting a toggle message. */
 	public static void reset(ServerPlayer player) {
 		SPELL_AIM_TARGETS.remove(player.getUUID());
+		CARD_AIM_TARGETS.remove(player.getUUID());
 		boolean removed = ENABLED.remove(player.getUUID());
 		HINTED.remove(player.getUUID());
 		if (removed || GrazeCapability.HOLDER.get(player).getActiveNonSpellCardKey() != null) {
@@ -109,6 +162,7 @@ public final class ClassicControlService {
 
 	public static void clearAll() {
 		SPELL_AIM_TARGETS.clear();
+		CARD_AIM_TARGETS.clear();
 		ENABLED.clear();
 		HINTED.clear();
 	}
@@ -130,11 +184,16 @@ public final class ClassicControlService {
 			SpellContainer.clearActiveNonSpell(player);
 			return;
 		}
-		if (!YHStgApi.isInDanmakuSession(player)) return;
+		if (!player.isAlive() || player.isSpectator()) return;
 		switch (action) {
 			case ClassicControlRequestToServer.NON_SPELL_ON -> enableNonSpell(player);
 			case ClassicControlRequestToServer.CAST_NEXT_SPELL -> {
-				if (!YHStgApi.tryManualBomb(player)) {
+				if (!GrazeHelper.forbidDanmaku(player) && !GrazeHelper.findSpellCard(player).isEmpty()) {
+					selectAimedTarget(player);
+				}
+				boolean cast = YHStgApi.isInDanmakuSession(player)
+						? YHStgApi.tryManualBomb(player) : GrazeHelper.castSpell(player);
+				if (!cast) {
 					player.displayClientMessage(YHLangData.CLASSIC_CONTROL_NO_SPELL.get(), true);
 				}
 			}
@@ -151,6 +210,7 @@ public final class ClassicControlService {
 			return;
 		}
 		// This is a held fire state, so item cooldown must not gate or outlive a key edge.
+		selectAimedTarget(player);
 		spell.castSpell(stack, player, !player.getAbilities().instabuild, false);
 	}
 

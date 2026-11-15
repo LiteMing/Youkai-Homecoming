@@ -15,7 +15,6 @@ import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -68,34 +67,30 @@ public final class CertificationActionPlacement {
 			validateList(burst.body(), initializationContext && burst.interval() == 0, path + "/body");
 			return;
 		}
-		for (SpellAction child : deferredChildren(action)) {
-			validateAction(child, false, path + "/event");
+		if (action instanceof DelayAction delay) validateList(delay.body(), false, path + "/body");
+		else if (action instanceof SpawnShooterAction shooter) validateList(shooter.body(), false, path + "/body");
+		else if (action instanceof HoldSourceAction hold) validateList(hold.onRelease(), false, path + "/on_release");
+		else if (action instanceof FireDanmakuAction fire) {
+			hooks(path, fire.onExpiry(), fire.onTrail(), fire.onHitEntity(), fire.onHitBlock());
+		} else if (action instanceof FireLaserAction laser) {
+			hooks(path, laser.onExpiry(), laser.onTrail(), laser.onHitEntity(), laser.onHitBlock());
 		}
 	}
 
-	private static List<SpellAction> deferredChildren(SpellAction action) {
-		if (action instanceof DelayAction delay) return delay.body();
-		if (action instanceof SpawnShooterAction shooter) return shooter.body();
-		if (action instanceof HoldSourceAction hold) return hold.onRelease();
-		if (action instanceof FireDanmakuAction fire) {
-			return hooks(fire.onExpiry(), fire.onTrail(), fire.onHitEntity(), fire.onHitBlock());
-		}
-		if (action instanceof FireLaserAction laser) {
-			return hooks(laser.onExpiry(), laser.onTrail(), laser.onHitEntity(), laser.onHitBlock());
-		}
-		return List.of();
-	}
-
-	@SafeVarargs
-	private static List<SpellAction> hooks(Optional<List<SpellAction>>... hooks) {
-		List<SpellAction> result = new ArrayList<>();
-		for (Optional<List<SpellAction>> hook : hooks) hook.ifPresent(result::addAll);
-		return result;
+	private static void hooks(String path, Optional<List<SpellAction>> expiry, Optional<List<SpellAction>> trail,
+			Optional<List<SpellAction>> hitEntity, Optional<List<SpellAction>> hitBlock) {
+		expiry.ifPresent(actions -> validateList(actions, false, path + "/on_expiry"));
+		trail.ifPresent(actions -> validateList(actions, false, path + "/on_trail"));
+		hitEntity.ifPresent(actions -> validateList(actions, false, path + "/on_hit_entity"));
+		hitBlock.ifPresent(actions -> validateList(actions, false, path + "/on_hit_block"));
 	}
 
 	public static final class PlacementException extends IllegalArgumentException {
+		private final String path;
 		public PlacementException(String path) {
 			super("spell initialization and presentation actions may only execute during on_enter: " + path);
+			this.path = path;
 		}
+		public String path() { return path; }
 	}
 }

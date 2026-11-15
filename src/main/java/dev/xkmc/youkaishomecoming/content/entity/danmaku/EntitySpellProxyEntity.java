@@ -13,6 +13,9 @@ import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEntities;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -30,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -53,6 +57,12 @@ import java.util.UUID;
  */
 public class EntitySpellProxyEntity extends PathfinderMob
 		implements SpellRuntimeHost, EntityCachingUser, DanmakuHostProxy {
+	private static final EntityDataAccessor<Optional<UUID>> PLAYER_HOST =
+			SynchedEntityData.defineId(EntitySpellProxyEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+	@Override
+	public boolean isOwnedBy(@Nullable Player player) {
+		return player != null && entityData.get(PLAYER_HOST).filter(player.getUUID()::equals).isPresent();
+	}
 
 	// ==================== Virtual danmaku infrastructure ====================
 
@@ -68,6 +78,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		if (holder.isEmpty() && (sourceRuntime == null || !sourceRuntime.hasPendingHoldActions())) return null;
 		var proxy = new EntitySpellProxyEntity(YHEntities.ENTITY_SPELL_PROXY.get(), level);
 		proxy.drainingSource = source;
+		proxy.syncPlayerHost(source);
 		if (source instanceof SpellRuntimeHost host) {
 			proxy.setTarget(host.targetEntity());
 			proxy.runtime = host.getSpellRuntime();
@@ -118,6 +129,16 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		this.noPhysics = true;
 	}
 
+	@Override
+	protected void defineSynchedData() {
+		super.defineSynchedData();
+		entityData.define(PLAYER_HOST, Optional.empty());
+	}
+
+	private void syncPlayerHost(@Nullable Entity host) {
+		entityData.set(PLAYER_HOST, host instanceof Player player ? Optional.of(player.getUUID()) : Optional.empty());
+	}
+
 	public static AttributeSupplier.Builder createAttributes() {
 		return PathfinderMob.createMobAttributes()
 				.add(Attributes.MAX_HEALTH, 20.0);
@@ -132,6 +153,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 						  @Nullable LivingEntity target) {
 		this.hostId = host.getUUID();
 		this.hostEntity = host;
+		syncPlayerHost(host);
 		this.maxDuration = duration;
 		this.runtime = new SpellRuntime(definition);
 		this.runtime.reset();
@@ -307,6 +329,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		Entity entity = sl.getEntity(hostId);
 		if (entity != null && entity.isAlive() && !entity.isRemoved()) {
 			hostEntity = entity;
+			syncPlayerHost(entity);
 		}
 	}
 

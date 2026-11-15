@@ -1,0 +1,17 @@
+{
+  "effect.youkaishomecoming.floating": "漂浮",
+  "effect.youkaishomecoming.floating.description": "离地后在地面或障碍附近漂浮。潜行下降，按住跳跃缓降。",
+  "config.youkaishomecoming.common.danmaku_battle.danmakuProtectionDefaultTicks": "弹幕保护节点默认时长",
+  "config.youkaishomecoming.common.danmaku_battle.floatingBaseHeight": "一级漂浮目标距离",
+  "config.youkaishomecoming.common.danmaku_battle.floatingMaxAmplifier": "漂浮等级加成上限",
+  "config.youkaishomecoming.common.danmaku_battle.floatingVerticalDamping": "漂浮竖直阻尼",
+  "config.youkaishomecoming.common.danmaku_battle.floatingAirControl": "漂浮空中操纵系数",
+  "config.youkaishomecoming.common.danmaku_battle.floatingJumpDrag": "漂浮跳跃缓降系数",
+  "config.youkaishomecoming.common.danmaku_battle.danmakuProtectionDefaultTicks.tooltip": "新增保护节点时的初始 tick 时长，不修改已有节点。",
+  "config.youkaishomecoming.common.danmaku_battle.floatingBaseHeight.tooltip": "离地后相对地面或前方障碍的目标距离，单位为格；站在地面不会自动起飞。",
+  "config.youkaishomecoming.common.danmaku_battle.floatingMaxAmplifier.tooltip": "高度缩放上限，从 0（一级效果）起算，每级目标距离翻倍。",
+  "config.youkaishomecoming.common.danmaku_battle.floatingVerticalDamping.tooltip": "接近目标距离时抑制竖直振荡。",
+  "config.youkaishomecoming.common.danmaku_battle.floatingAirControl.tooltip": "漂浮时空中加速度相对于移动速度的最低比例。",
+  "config.youkaishomecoming.common.danmaku_battle.floatingJumpDrag.tooltip": "按住逻辑跳跃键时的下落速度倍率，越小缓降越强。",
+  "youkaishomecoming.spell_editor.danmaku_protection.duration": "保护时长（tick）"
+}

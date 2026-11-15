@@ -70,6 +70,19 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	private BiConsumer<ResourceLocation, Boolean> onPhaseSwitch = null;
 	@Nullable
 	private java.util.function.Supplier<dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime> runtimeSupplier = null;
+	private long danmakuProtectionUntil;
+	private dev.xkmc.youkaishomecoming.content.spell.runtime.SpellProtectionSource protectionSource;
+
+	public void setDanmakuProtection(dev.xkmc.youkaishomecoming.content.spell.runtime.SpellProtectionSource source, int ticks) {
+		if (source == null || !source.isValid()) return;
+		protectionSource = source;
+		danmakuProtectionUntil = ticks <= 0 ? 0 : getYsmPresentationTime() + ticks;
+	}
+
+	public boolean isDanmakuProtected() {
+		return protectionSource != null && protectionSource.isValid()
+				&& getYsmPresentationTime() < danmakuProtectionUntil;
+	}
 
 	public void setRuntimeSupplier(java.util.function.Supplier<dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime> supplier) {
 		this.runtimeSupplier = supplier;
@@ -200,6 +213,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		// and override aiStep() to force serverAiStep() on client (needed for preview).
 		ShooterEntity shooter = new ShooterEntity(YHEntities.SHOOTER.get(), level) {
 			@Override
+			public long getYsmPresentationTime() { return PreviewCardHolder.this.getYsmPresentationTime(); }
+
+			@Override
 			protected boolean isFacingAuthority() {
 				return true;
 			}
@@ -220,6 +236,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 			}
 		};
 		shooter.setup(fakeCaster, targetEntity(), data, spell);
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentation.preview(shooter, java.util.Map.of());
 		return shooter;
 	}
 
@@ -351,6 +368,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 				}
 			} else if (e instanceof ShooterEntity shooter) {
 				if (!tickShooter(shooter)) {
+					forgetShooterPreview(shooter);
 					iterator.remove();
 				}
 			} else {
@@ -678,7 +696,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 														resume != null && resume.isUsable() ? resume.holder() : ctx.holder(),
 												resume != null && resume.isUsable() ? resume.definition() : ctx.definition(),
 												resume != null && resume.isUsable() ? resume.runtime() : ctx.runtime(),
-												ctx.difficulty(), hitCtx, hitCtx.callbackContext().orElse(null));
+												ctx.difficulty(), hitCtx, hitCtx.callbackContext().orElse(null)).withProtectionSource(resume.protectionSource());
 												resumedCtx.executeList(releaseBody);
 											}
 											if (hitCtx.isTerminal()) {
@@ -811,6 +829,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 
 	public void clear() {
 		ysmSignals = YsmPresentationSignals.EMPTY;
+		releaseYsmPreviews();
 		localEntities.clear();
 		pendingEntities.clear();
 		entityHitProjectiles.clear();
@@ -818,6 +837,16 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		safetyTripped = false;
 		targetVelocity = Vec3.ZERO;
 		clearPreviewSpellCircle();
+	}
+
+	public void releaseYsmPreviews() {
+		for (Entity entity : localEntities) if (entity instanceof ShooterEntity shooter) forgetShooterPreview(shooter);
+		for (Entity entity : pendingEntities) if (entity instanceof ShooterEntity shooter) forgetShooterPreview(shooter);
+	}
+
+	private static void forgetShooterPreview(ShooterEntity shooter) {
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentationBridge.forgetPreview(shooter);
+		dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentation.forgetPreview(shooter);
 	}
 
 	public int getTargetHitCount() {

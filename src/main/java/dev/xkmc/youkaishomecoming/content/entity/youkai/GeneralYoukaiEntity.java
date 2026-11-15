@@ -55,16 +55,31 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 
 	protected void registerGoals() {
 		super.registerGoals();
-		flightGoal = new YoukaiFlightGoal(this);
-		companionGoal = new YoukaiFlyCompanionGoal<>(this);
-		goalSelector.addGoal(4, companionGoal);
-		goalSelector.addGoal(5, flightGoal);
+		registerCombatGoals();
 		goalSelector.addGoal(6, new FloatGoal(this));
 		goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8));
 		goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 24));
 		goalSelector.addGoal(8, new RandomLookAroundGoal(this));
 		targetSelector.addGoal(1, new MultiHurtByTargetGoal(this, GeneralYoukaiEntity.class));
 		targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, LivingEntity.class, true, this::wouldAttack));
+	}
+
+	protected void registerCombatGoals() {
+		registerCombatGoals(true);
+	}
+
+	/** Legacy mobs keep their simple attack movement; explicit flight routes remain available. */
+	protected final void registerCombatGoals(boolean automaticCombat) {
+		flightGoal = new YoukaiFlightGoal(this, automaticCombat);
+		companionGoal = new YoukaiFlyCompanionGoal<>(this);
+		if (automaticCombat) {
+			goalSelector.addGoal(4, companionGoal);
+			goalSelector.addGoal(5, flightGoal);
+		} else {
+			goalSelector.addGoal(3, flightGoal);
+			goalSelector.addGoal(4, new YoukaiAttackGoal<>(this));
+			goalSelector.addGoal(5, companionGoal);
+		}
 	}
 
 	protected boolean wouldAttack(LivingEntity entity) {

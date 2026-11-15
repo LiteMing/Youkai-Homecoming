@@ -50,6 +50,7 @@ public class SpellRuntime {
 	private int phaseTick;
 	private int totalTick;
 	private int hitCount;
+	private SpellProtectionSource protectionSource = new SpellProtectionSource(this);
 	/** Server game time, independent of phase ticks and delayed-action queues. */
 	private long casterInvulnerableUntil;
 	/** Server game time; independent from caster protection and the paused action clock. */
@@ -184,6 +185,13 @@ public class SpellRuntime {
 
 	int getActionTick() {
 		return executingOnTick ? totalTick - frozenOnTickTicks : totalTick;
+	}
+
+	public SpellProtectionSource protectionSource() { return protectionSource; }
+
+	private void renewProtectionSource() {
+		if (protectionSource.runtime() == this) protectionSource.invalidate();
+		protectionSource = new SpellProtectionSource(this);
 	}
 
 	public int getHitCount() {
@@ -704,6 +712,7 @@ public class SpellRuntime {
 
 	public void reset() {
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
+		renewProtectionSource();
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -778,6 +787,7 @@ public class SpellRuntime {
 		PhaseDefinition newPhase = definition.getPhase(targetPhase);
 		phaseRevision++;
 		currentPhaseId = targetPhase;
+		if (newPhase == null && protectionSource.runtime() == this) protectionSource.invalidate();
 		phaseTick = 0;
 		enteredCurrentPhase = false;
 		scheduledActions.clear();
@@ -800,6 +810,8 @@ public class SpellRuntime {
 			return;
 		}
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
+		renewProtectionSource();
+		ctx.withProtectionSource(protectionSource);
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -839,7 +851,14 @@ public class SpellRuntime {
 	public void scheduleDelayed(int executeAtTick, List<SpellAction> actions,
 			@Nullable CardHolder callbackHolder,
 			@Nullable ProjectileCallbackContext callbackContext) {
-		scheduledActions.add(new ScheduledAction(executeAtTick, actions, callbackHolder, callbackContext, executingOnTick));
+		scheduleDelayed(executeAtTick, actions, callbackHolder, callbackContext, protectionSource);
+	}
+
+	public void scheduleDelayed(int executeAtTick, List<SpellAction> actions,
+			@Nullable CardHolder callbackHolder, @Nullable ProjectileCallbackContext callbackContext,
+			SpellProtectionSource protectionSource) {
+		scheduledActions.add(new ScheduledAction(executeAtTick, actions, callbackHolder, callbackContext,
+				executingOnTick, protectionSource));
 	}
 
 	/** Schedule a hold release that must survive phase transitions and cast-loop end. */
@@ -855,10 +874,15 @@ public class SpellRuntime {
 	public void schedulePersistentDelayed(int executeAtTick, List<SpellAction> actions,
 			@Nullable CardHolder callbackHolder,
 			@Nullable ProjectileCallbackContext callbackContext) {
-		persistentScheduledActions.add(new ScheduledAction(executeAtTick, actions, callbackHolder, callbackContext, false));
+		persistentScheduledActions.add(new ScheduledAction(executeAtTick, actions, callbackHolder, callbackContext, false, protectionSource));
 	}
 
 	public void startChildRuntime(CardHolder holder, SpellDefinition definition, @Nullable ResourceLocation phaseId, int duration) {
+		startChildRuntime(holder, definition, phaseId, duration, protectionSource);
+	}
+
+	public void startChildRuntime(CardHolder holder, SpellDefinition definition, @Nullable ResourceLocation phaseId,
+			int duration, SpellProtectionSource source) {
 		if (duration <= 0) {
 			return;
 		}
@@ -867,6 +891,7 @@ public class SpellRuntime {
 			return;
 		}
 		SpellRuntime runtime = new SpellRuntime(definition);
+		runtime.protectionSource = source;
 		runtime.permissionLevel = permissionLevel;
 		PhaseDefinition phase = definition.getPhase(targetPhase);
 		if (phase == null) {
@@ -944,10 +969,9 @@ public class SpellRuntime {
 		for (var scheduled : ready) {
 			CardHolder scheduledHolder = scheduled.callbackHolder() == null
 					? ctx.holder() : scheduled.callbackHolder();
-			SpellContext scheduledContext = scheduled.callbackContext() == null
-					&& scheduled.callbackHolder() == null ? ctx
-					: new SpellContext(scheduledHolder, ctx.definition(), this, ctx.difficulty(),
-					ctx.hitContext().orElse(null), scheduled.callbackContext(), ctx.feedback());
+			SpellContext scheduledContext = new SpellContext(scheduledHolder, ctx.definition(), this, ctx.difficulty(),
+					ctx.hitContext().orElse(null), scheduled.callbackContext(), ctx.feedback())
+					.withProtectionSource(scheduled.protectionSource());
 			executeActions(scheduledContext, scheduled.actions(), scheduled.onTick());
 		}
 	}
@@ -957,7 +981,8 @@ public class SpellRuntime {
 	 */
 	private record ScheduledAction(int executeAtTick, List<SpellAction> actions,
 			@Nullable CardHolder callbackHolder,
-			@Nullable ProjectileCallbackContext callbackContext, boolean onTick) {
+			@Nullable ProjectileCallbackContext callbackContext, boolean onTick,
+			SpellProtectionSource protectionSource) {
 	}
 
 	private record ChildRuntime(SpellRuntime runtime, int remainingTicks) {
@@ -1033,6 +1058,7 @@ public class SpellRuntime {
 	 * Only restores if the phase ID is still valid in the current definition.
 	 */
 	public void loadFromTag(net.minecraft.nbt.CompoundTag tag) {
+		renewProtectionSource();
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
 		frozenOnTickTicks = 0;
@@ -1141,6 +1167,7 @@ public class SpellRuntime {
 	 */
 	public void tickDelayed(@Nullable CardHolder holder) {
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
+		if (protectionSource.runtime() == this) protectionSource.invalidate();
 		if (persistentScheduledActions.isEmpty()) return;
 		float healthRatio = holder == null || holder.self() == null
 				? 1.0f : holder.self().getHealth() / holder.self().getMaxHealth();

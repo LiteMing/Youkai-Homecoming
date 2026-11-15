@@ -26,6 +26,7 @@ import mezz.jei.api.recipe.vanilla.IJeiAnvilRecipe;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.registration.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -80,6 +81,7 @@ public class YHJeiPlugin implements IModPlugin {
 	}
 
 	public void registerRecipes(IRecipeRegistration registration) {
+		registerSpellGuide(registration);
 		var level = Minecraft.getInstance().level;
 		assert level != null;
 		var m = level.getRecipeManager();
@@ -121,6 +123,25 @@ public class YHJeiPlugin implements IModPlugin {
 						List.of(YHDanmaku.EX_SPELL_AURA.asStack()),
 						List.of(auraOutput(boundAuraInput, YHDanmaku.EX_SPELL_AURA.get())),
 						YoukaisHomecoming.loc("spell_aura_ex"))));
+	}
+
+	/** JEI's native information recipes paginate and wrap the localized guide. */
+	private static void registerSpellGuide(IRecipeRegistration registration) {
+		List<ItemStack> bases = java.util.Arrays.stream(
+				dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCardRank.values()).map(rank -> {
+			ItemStack stack = YHDanmaku.DYNAMIC_SPELL.asStack();
+			DynamicSpellItem.setRank(stack, rank);
+			return stack;
+		}).toList();
+		String prefix = "youkaishomecoming.jei.spell_guide.";
+		registration.addItemStackInfo(bases, Component.translatable(prefix + "editing"),
+				Component.translatable(prefix + "diagnostics"));
+		registration.addItemStackInfo(bases, Component.translatable(prefix + "certification"),
+				Component.translatable(prefix + "start_fee"), Component.translatable(prefix + "refund"));
+		registration.addItemStackInfo(bases, Component.translatable(prefix + "issue_fee"),
+				Component.translatable(prefix + "casting"), Component.translatable(prefix + "overrides"));
+		registration.addItemStackInfo(bases, Component.translatable(prefix + "card_face"),
+				Component.translatable(prefix + "card_face_reuse"));
 	}
 
 	private static ItemStack auraOutput(ItemStack input, SpellAuraItem aura) {

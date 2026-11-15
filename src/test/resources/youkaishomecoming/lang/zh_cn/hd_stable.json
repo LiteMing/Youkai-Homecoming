@@ -99,7 +99,7 @@
   "youkaishomecoming.cert.screen.no_quote": "尚未取得报价",
   "youkaishomecoming.cert.screen.summary": "超时：%s tick（1 tick = 0.05 秒）| 符卡血量：%s | 成品时长：%s tick（比例 %s）| 场地：%s",
   "youkaishomecoming.cert.screen.cost": "费用：开始 %s / 使用 %s BOMB 或 %s 级经验 / 发放 %s | 单刻最大生成：%s",
-  "youkaishomecoming.cert.screen.nodes": "节点：普通 %s / 免费 %s / 超额 %s（费用 +%s）| 实验 %s | OP %s",
+  "youkaishomecoming.cert.screen.nodes": "节点：普通 %s / 免费 %s / 超额 %s（基础附加费 +%s 费用单位，另受卡类型倍率影响）| 实验 %s | OP %s",
   "youkaishomecoming.cert.screen.performance": "性能：单刻生成 %s/%s | 峰值存活 %s/%s",
   "youkaishomecoming.cert.screen.performance_work": "总量（均为 tick/次数）：弹幕刻 %s/%s | 钩子执行 %s/%s",
   "youkaishomecoming.cert.screen.budget_scale": "服务器预算 %s：单刻生成 %s | 峰值 %s | 弹幕 tick %s | 钩子 %s",
@@ -354,5 +354,6 @@
   "youkaishomecoming.last_spell.combat_only": "终符只能在弹幕战斗中使用",
   "youkaishomecoming.last_spell.unavailable": "本场终符已使用、仍在冷却，或已有符卡正在释放",
   "youkaishomecoming.tooltip.spell_cost_non_spell": "非符：不消耗 B 或经验",
-  "youkaishomecoming.tooltip.spell_cost_last": "终符：不直接扣费；启用后强制设为 0L / 0B"
+  "youkaishomecoming.tooltip.spell_cost_last": "终符：不直接扣费；启用后强制设为 0L / 0B",
+	"youkaishomecoming.message.flight.status.route": "航路飞行：%s/%s"
 }

@@ -45,6 +45,7 @@ public class GrazeHelper {
 	public static final int SPELL_TARGET_RANGE = 64;
 
 	public static void graze(Player entity, GrazingEntity e) {
+		if (DanmakuProtection.isProtected(entity)) return;
 		var graze = GrazeCapability.HOLDER.get(entity);
 		if (graze.isInvul()) return;
 		if (MinecraftForge.EVENT_BUS.post(new DanmakuGrazeEvent(entity, e)))
@@ -61,10 +62,13 @@ public class GrazeHelper {
 
 	@Nullable
 	public static LivingEntity getAimedSpellTarget(Player player) {
-		if (player.level().isClientSide()) return RayTraceUtil.serverGetTarget(player);
+		if (player.level().isClientSide()) {
+			return dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient.findAimedTarget(player);
+		}
 		var hit = RayTraceUtil.rayTraceEntity(player, SPELL_TARGET_RANGE,
 				e -> e != player && e instanceof LivingEntity && e.isAlive() && e.isPickable()
-						&& !e.isSpectator() && !(e instanceof DanmakuHostProxy));
+						&& !e.isSpectator()
+						&& !(e instanceof LivingEntity living && isForbiddenSpellAimTarget(player, living)));
 		return hit != null && hit.getEntity() instanceof LivingEntity living ? living : null;
 	}
 
@@ -99,13 +103,14 @@ public class GrazeHelper {
 	}
 
 	public static boolean isValidPlayerSpellTarget(Player player, @Nullable LivingEntity target) {
-		if (target == null || target == player || !target.isAlive() || target.level() != player.level()
+		if (isForbiddenSpellAimTarget(player, target)
+				|| target == null || target == player || !target.isAlive() || target.level() != player.level()
 				|| player.isAlliedTo(target)) {
 			return false;
 		}
 		if (target instanceof ShooterEntity shooter) {
 			var owner = shooter.getOwner();
-			return owner != player && (owner == null || !player.isAlliedTo(owner));
+			return owner == null || !player.isAlliedTo(owner);
 		}
 		if (target instanceof YoukaiEntity || target instanceof Player) {
 			return true;
@@ -115,6 +120,14 @@ public class GrazeHelper {
 			return true;
 		}
 		return target instanceof Mob mob && mob.getTarget() == player;
+	}
+
+	public static boolean isForbiddenSpellAimTarget(Player player, @Nullable LivingEntity target) {
+		if (target instanceof DanmakuHostProxy) return true;
+		if (!(target instanceof ShooterEntity shooter)) return false;
+		var owner = shooter.getOwner();
+		if (owner instanceof DanmakuHostProxy proxy) return proxy.isOwnedBy(player);
+		return owner == player;
 	}
 
 	/**

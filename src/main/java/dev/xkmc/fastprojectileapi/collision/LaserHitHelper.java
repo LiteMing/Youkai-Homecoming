@@ -46,7 +46,7 @@ public class LaserHitHelper {
 		e.tickData().candidateCount += list.size();
 		for (EntityInfo x : list) {
 			if (x.entity() == e || e.ignoresEntity(x.entity())) continue;
-			if (e instanceof IYHDanmaku danmaku && !danmaku.canHitDanmakuTarget(x)) continue;
+			if (e instanceof IYHDanmaku danmaku && (x.danmakuProtected() || !danmaku.canHitDanmakuTarget(x))) continue;
 			Vec3 hit = ProjectileHitHelper.checkHit(x, e.alterHitBox(x, radius, 0), src, dst);
 			if (hit != null) hitEntities.add(x.entity());
 			if (graze > 0 && x.entity() instanceof Player pl) {

@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.item;
 
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
@@ -49,6 +50,8 @@ public class RuntimeItemSpell extends ItemSpell {
 
 		if (!(player instanceof net.minecraft.server.level.ServerPlayer sp)) return true;
 		var target = getTarget(sp.serverLevel());
+		var locked = ClassicControlService.getSpellAimTarget(sp);
+		if (locked != null) target = locked;
 		updateTargetPosition(player, target);
 		holder = new PlayerHolder(player, dir, this, target);
 
@@ -83,6 +86,11 @@ public class RuntimeItemSpell extends ItemSpell {
 			danmaku.markErased(false);
 		}
 		cache.clear();
+	}
+
+	/** Retained release callbacks belong to an ended cast, even while this item remains active. */
+	public boolean isActiveRuntime(SpellRuntime candidate) {
+		return runtime == candidate && tickCount < maxDuration;
 	}
 
 	public void switchSpell(SpellDefinition definition, boolean clearScreen) {

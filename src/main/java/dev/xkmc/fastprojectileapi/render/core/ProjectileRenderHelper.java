@@ -7,9 +7,12 @@ import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -58,6 +61,16 @@ public class ProjectileRenderHelper {
 		if (level != event.level || event.phase == TickEvent.Phase.START) return;
 		var cache = ClientDanmakuCache.get(level);
 		cache.tick();
+	}
+
+	@SubscribeEvent
+	public static void levelUnload(LevelEvent.Unload event) {
+		if (event.getLevel() instanceof Level level && level.isClientSide()) ClientDanmakuCache.unload(level);
+	}
+
+	@SubscribeEvent
+	public static void clientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+		ClientDanmakuCache.disconnect();
 	}
 
 	@SubscribeEvent

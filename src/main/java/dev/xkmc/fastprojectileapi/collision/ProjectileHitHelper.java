@@ -45,7 +45,7 @@ public class ProjectileHitHelper {
 		EntityInfo entity = null;
 		for (EntityInfo x : list) {
 			if (x.entity() == e || e.ignoresEntity(x.entity())) continue;
-			if (e instanceof IYHDanmaku danmaku && !danmaku.canHitDanmakuTarget(x)) continue;
+			if (e instanceof IYHDanmaku danmaku && (x.danmakuProtected() || !danmaku.canHitDanmakuTarget(x))) continue;
 			var hpos = checkHit(x, e.alterHitBox(x, radius, 0), src, dst);
 			if (hpos != null) {
 				double d1 = src.distanceToSqr(hpos);

@@ -1,7 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.item.danmaku;
 
-import dev.xkmc.l2library.util.raytrace.IGlowingTarget;
-import dev.xkmc.l2library.util.raytrace.RayTraceUtil;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.spell.item.ItemSpell;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
@@ -27,7 +26,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, ISpellItem {
+public class SpellItem extends ProjectileWeaponItem implements ISpellItem {
 
 	public static final List<SpellItem> LIST = new ArrayList<>();
 
@@ -132,8 +131,8 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 
 	@Override
 	public void inventoryTick(ItemStack stack, Level level, Entity user, int slot, boolean sel) {
-		if (user instanceof Player player && level.isClientSide && sel) {
-			RayTraceUtil.clientUpdateTarget(player, GrazeHelper.SPELL_TARGET_RANGE);
+		if (user instanceof ServerPlayer player && sel && GrazeHelper.isSpellStack(stack)) {
+			ClassicControlService.updateHeldCardAim(player);
 		}
 	}
 
@@ -152,11 +151,6 @@ public class SpellItem extends ProjectileWeaponItem implements IGlowingTarget, I
 	@Override
 	public int getDefaultProjectileRange() {
 		return 40;
-	}
-
-	@Override
-	public int getDistance(ItemStack itemStack) {
-		return GrazeHelper.SPELL_TARGET_RANGE;
 	}
 
 }

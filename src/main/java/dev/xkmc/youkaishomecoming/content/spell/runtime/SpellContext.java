@@ -25,6 +25,7 @@ public class SpellContext {
 	private final SpellRuntimeHost host;
 	private final SpellDefinition definition;
 	private final SpellRuntime runtime;
+	private SpellProtectionSource protectionSource;
 	private final DifficultyModifiers difficulty;
 	@Nullable
 	private final SpellHitContext hitContext;
@@ -51,6 +52,7 @@ public class SpellContext {
 		this.host = holder instanceof SpellRuntimeHost spellHost ? spellHost : null;
 		this.definition = definition;
 		this.runtime = runtime;
+		this.protectionSource = runtime == null ? null : runtime.protectionSource();
 		this.difficulty = difficulty;
 		this.hitContext = hitContext;
 		this.callbackContext = callbackContext;
@@ -78,10 +80,18 @@ public class SpellContext {
 		this.host = holder instanceof SpellRuntimeHost spellHost ? spellHost : null;
 		this.definition = definition;
 		this.runtime = runtime;
+		this.protectionSource = runtime == null ? null : runtime.protectionSource();
 		this.difficulty = difficulty;
 		this.hitContext = hitContext;
 		this.callbackContext = callbackContext;
 		this.feedback = feedback == null ? NoopFeedbackSink.INSTANCE : feedback;
+	}
+
+	public SpellProtectionSource protectionSource() { return protectionSource; }
+
+	public SpellContext withProtectionSource(SpellProtectionSource source) {
+		this.protectionSource = source;
+		return this;
 	}
 
 	public java.util.Optional<SpellHitContext> hitContext() {

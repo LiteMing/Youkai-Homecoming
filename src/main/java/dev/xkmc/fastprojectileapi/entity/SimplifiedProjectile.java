@@ -21,6 +21,16 @@ import java.util.Set;
 import java.util.UUID;
 
 public abstract class SimplifiedProjectile extends SimplifiedEntity implements TraceableEntity, IEntityAdditionalSpawnData, GrazingEntity {
+	private boolean pendingVirtualMotion;
+
+	public void requestVirtualMotionSync() { pendingVirtualMotion = true; }
+
+	public boolean consumeVirtualMotionSync() {
+		boolean pending = pendingVirtualMotion;
+		pendingVirtualMotion = false;
+		return pending;
+	}
+
 
 	@Nullable
 	private UUID ownerUUID;

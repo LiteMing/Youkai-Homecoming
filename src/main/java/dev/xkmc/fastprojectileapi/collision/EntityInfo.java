@@ -21,6 +21,7 @@ public class EntityInfo {
 	private final UUID rootUuid;
 	private final boolean untargetedPlayerSpellTarget;
 	private final boolean canReceiveDanmaku;
+	private final boolean danmakuProtected;
 	private final boolean[] hitTestResults;
 
 	public EntityInfo(LivingEntity owner, Entity entity) {
@@ -31,6 +32,7 @@ public class EntityInfo {
 		Entity root = entity;
 		while (root instanceof PartEntity<?> part) root = part.getParent();
 		this.rootUuid = root.getUUID();
+		this.danmakuProtected = dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection.isProtected(root);
 		this.untargetedPlayerSpellTarget = owner instanceof Player player && root instanceof LivingEntity living
 				&& GrazeHelper.isUntargetedPlayerSpellTarget(player, living);
 		this.canReceiveDanmaku = !(root instanceof Player player) || GrazeHelper.canReceiveDanmaku(player);
@@ -63,6 +65,8 @@ public class EntityInfo {
 	public boolean untargetedPlayerSpellTarget() {
 		return untargetedPlayerSpellTarget;
 	}
+
+	public boolean danmakuProtected() { return danmakuProtected; }
 
 	public boolean canReceiveDanmaku() {
 		return canReceiveDanmaku;

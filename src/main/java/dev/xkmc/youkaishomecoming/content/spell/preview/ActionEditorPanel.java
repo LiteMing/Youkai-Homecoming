@@ -5,7 +5,6 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.HitBehavior;
 import dev.xkmc.youkaishomecoming.compat.ysm.YSMClientCompat;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmModelCatalogBridge;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentationBridge;
-import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderConfig;
 import dev.xkmc.youkaishomecoming.content.spell.action.*;
 import dev.xkmc.youkaishomecoming.content.spell.client.SpellTitleRenderer;
 import dev.xkmc.youkaishomecoming.content.spell.condition.*;
@@ -392,6 +391,11 @@ public class ActionEditorPanel {
 			buildConfineTargetRows(cta);
 		} else if (action instanceof SetEntityNbtAction sefa) {
 			buildSetEntityNbtRows(sefa);
+		} else if (action instanceof SetDanmakuProtectionAction protection) {
+			addNumberRow(Component.translatable("youkaishomecoming.spell_editor.danmaku_protection.duration").getString(), protection.duration(), value ->
+					notifySimple(old -> new SetDanmakuProtectionAction(value)));
+			rows.get(rows.size() - 1).widget().setTooltip(Tooltip.create(Component.translatable(
+					"youkaishomecoming.spell_editor.danmaku_protection.help")));
 		} else if (action instanceof SetInvulnerableAction invulnerable) {
 			addNumberRow(spellInvulnerabilityLabel("duration"), invulnerable.duration(), value ->
 					notifySimple(old -> new SetInvulnerableAction(value)));
@@ -436,7 +440,7 @@ public class ActionEditorPanel {
 			group("Variables", "set_variable", "add_variable"),
 			group("Field", "clear_screen", "erase_enemy_danmaku"),
 			group("Presentation", "play_sound", "camera_shake", "show_spell_title", "show_spell_card", "set_spell_circle", "ysm_render"),
-			group("Spell Flow", "force_phase", "force_spell", "fire_spell", "spellcard_init", "set_invulnerable", "freeze_on_tick"),
+			group("Spell Flow", "force_phase", "force_spell", "fire_spell", "spellcard_init", "set_invulnerable", "set_danmaku_protection", "freeze_on_tick"),
 			group("Movement", "teleport", "teleport_random", "caster_moves", "confine_target"),
 			group("Hit Control", "bounce_source", "continue_source", "expire_source", "discard_source", "hold_source"),
 			group("Privileged", "run_command", "set_entity_nbt", "performance_exempt"));
@@ -598,6 +602,8 @@ public class ActionEditorPanel {
 		case "set_entity_nbt" -> new SetEntityNbtAction(SetEntityNbtAction.Target.CASTER, "{}");
 		case "set_invulnerable" -> new SetInvulnerableAction(NumberProvider.constant(
 				YHModConfig.COMMON.spellDeclarationInvulnerabilityTicks.get()));
+		case "set_danmaku_protection" -> new SetDanmakuProtectionAction(NumberProvider.constant(
+				YHModConfig.COMMON.danmakuProtectionDefaultTicks.get()));
 		case "freeze_on_tick" -> new FreezeOnTickAction(NumberProvider.constant(
 				YHModConfig.COMMON.spellDeclarationInvulnerabilityTicks.get()));
 		case "ysm_render" -> YsmRenderAction.empty();
@@ -939,6 +945,7 @@ public class ActionEditorPanel {
 		addYsmProjectileModelRow(YsmModelCatalogBridge.modelReference(config.model()), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withReference(value))), false));
+		addYsmAnimationRows(config, update -> notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile().map(update))));
 		addFloatRow(ysmLabel("action.ysm_projectile.model_scale"), config.modelScale(), value ->
 				notifyDanmaku(old -> old.withYsmProjectile(old.ysmProjectile()
 					.map(current -> current.withModelScale(value))), false));
@@ -995,6 +1002,7 @@ public class ActionEditorPanel {
 		addYsmProjectileModelRow(YsmModelCatalogBridge.modelReference(config.model()), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withReference(value))), false));
+		addYsmAnimationRows(config, update -> notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile().map(update))));
 		addFloatRow(ysmLabel("action.ysm_projectile.model_scale"), config.modelScale(), value ->
 				notifyLaser(old -> old.withYsmProjectile(old.ysmProjectile()
 						.map(current -> current.withModelScale(value))), false));
@@ -2449,6 +2457,15 @@ public class ActionEditorPanel {
 		completionLabelFunctions.put(editBox, Function.identity());
 	}
 
+	private void addYsmAnimationRows(YsmProjectileConfig config,
+			Consumer<Function<YsmProjectileConfig, YsmProjectileConfig>> update) {
+		addYsmClipRow(config::model, config.clip(), value -> update.accept(current -> current.withClip(value)));
+		EditBox presetBox = addSuggestStringRow(ysmLabel("action.ysm_projectile.preset"), config.preset(),
+				() -> YSMClientCompat.loadedPresetIds(config.model()), value -> update.accept(current -> current.withPreset(value)));
+		catalogTargets.add(presetBox);
+		addTextDisplayRow(ysmLabel("action.ysm_projectile.animation_priority"), ysmLabel("action.ysm_projectile.animation_priority_hint"));
+	}
+
 	private static List<String> ysmClipOptions(String model) {
 		Set<String> options = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 		if (model == null || model.isBlank()) return List.of();
@@ -2705,23 +2722,55 @@ public class ActionEditorPanel {
 		addSectionHeader("Advanced");
 		if (!isSectionCollapsed("Advanced")) {
 			currentDepth++;
-			YsmRenderConfig ysm = ssa.ysm();
-			addYsmModelRow(ysm.model(), v ->
-					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withModel(v)), true));
-			addSuggestStringRow("Texture", ysm.texture(), () -> YSMClientCompat.loadedTextureNames(ysm.model()), v ->
-					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withTexture(v))));
-			addYsmClipRow(() -> {
-				if (SpellInitializationLinks.unwrap(currentAction) instanceof SpawnShooterAction latest) {
-					return latest.ysm().model();
-				}
-				return ysm.model();
-			}, ysm.clip(),
-				v -> notifySimple(old -> ((SpawnShooterAction) old).withYsm(
-						((SpawnShooterAction) old).ysm().withClip(v)), false));
-			addIntRow(ysmLabel("action.duration"), ysm.duration(), v ->
-				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withDuration(v))));
-			addStringOptionRow("Expire Fields", ysmClearTargets(), ysmClearTargetLabels(), normalizeYsmClearTarget(ysm.clearTarget(), "changed"), v ->
-					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm().withClearTarget(v))));
+			YsmProjectileConfig config = ssa.ysm();
+			if (!config.enabled()) {
+				addButtonRow(ysmLabel("action.ysm_projectile.enable"), () -> {
+					String model = ysmPreviewModel.get();
+					if (model.isBlank()) model = YsmModelCatalogBridge.modelIds().stream().findFirst().orElse("");
+					String selectedModel = model;
+					notifySimple(old -> ((SpawnShooterAction) old).withYsm(new YsmProjectileConfig(
+							YsmProjectileConfig.ModelSource.FIXED, selectedModel, 1.0f, 8,
+							YsmProjectileConfig.Fallback.YH, false)), true);
+				});
+				currentDepth--;
+				return;
+			}
+			addYsmProjectileModelRow(YsmModelCatalogBridge.modelReference(config.model()), value ->
+					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withReference(value))));
+			addYsmAnimationRows(config, update -> notifySimple(old -> ((SpawnShooterAction) old)
+					.withYsm(update.apply(((SpawnShooterAction) old).ysm()))));
+			addFloatRow(ysmLabel("action.ysm_projectile.model_scale"), config.modelScale(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withModelScale(value)), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.offset_forward"), config.offsetForward(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withOffsets(value, ((SpawnShooterAction) old).ysm().offsetRight(), ((SpawnShooterAction) old).ysm().offsetUp())), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.offset_right"), config.offsetRight(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withOffsets(((SpawnShooterAction) old).ysm().offsetForward(), value, ((SpawnShooterAction) old).ysm().offsetUp())), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.offset_up"), config.offsetUp(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withOffsets(((SpawnShooterAction) old).ysm().offsetForward(), ((SpawnShooterAction) old).ysm().offsetRight(), value)), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.pitch_offset"), config.pitchOffset(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withPitchOffset(value)), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.yaw_offset"), config.yawOffset(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withYawOffset(value)), false));
+			addFloatRow(ysmLabel("action.ysm_projectile.tilt_offset"), config.tiltOffset(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withTiltOffset(value)), false));
+			addIntRow(ysmLabel("action.ysm_projectile.max_instances"), config.maxInstances(), value ->
+				notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withMaxInstances(value)), false));
+			addBoolRow(ysmLabel("action.ysm_projectile.acknowledge_cost"), config.acknowledgeCost(), value ->
+					notifySimple(old -> ((SpawnShooterAction) old).withYsm(((SpawnShooterAction) old).ysm()
+							.withAcknowledgeCost(value))));
+			addTextDisplayRow(ysmLabel("action.ysm_projectile.fallback"), ysmLabel("action.ysm_projectile.fallback_yh"));
+			addTextDisplayRow(ysmLabel("action.ysm_projectile.model_source"), ysmLabel("action.ysm_projectile.source_fixed"));
+			addButtonRow(ysmLabel("action.ysm_projectile.remove"), () ->
+					notifySimple(old -> ((SpawnShooterAction) old).withYsm(YsmProjectileConfig.EMPTY)));
 			currentDepth--;
 		}
 	}
@@ -2729,7 +2778,7 @@ public class ActionEditorPanel {
 	// --- Shared Origin/Mover row builders ---
 
 	// Top-level mover types (includes "none" for removal and special types like attached)
-	private static final String[] MOVER_TYPES = {"none", "acceleration", "deceleration", "rotate", "polar", "composite", "layered", "zero", "bezier", "multi_bezier", "spline", "formula", "orbital", "translate", "homing", "attached", "attached_free_rot", "fixed_dir"};
+	private static final String[] MOVER_TYPES = {"none", "acceleration", "deceleration", "rotate", "polar", "composite", "layered", "zero", "bezier", "multi_bezier", "spline", "formula", "orbital", "translate", "homing", "tracing", "attached", "attached_free_rot", "fixed_dir"};
 	private static final String[] TRANSLATE_AIM_MODES = {"none", "target", "caster_to_target", "forward", "velocity", "fixed"};
 	private static final String[] TRANSLATE_SPACE_MODES = {"world", "local"};
 
@@ -3359,6 +3408,8 @@ public class ActionEditorPanel {
 					onParamChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), v, t.speed(), t.aim(), t.space())));
 				}
 			}, EvaluationTiming.MIXED);
+		} else if (cfg instanceof MoverConfigs.TracingConfig tracing) {
+			addNumberRow("Speed", tracing.speed(), v -> onParamChanged.accept(Optional.of(new MoverConfigs.TracingConfig(v))), EvaluationTiming.SNAPSHOT);
 		} else if (cfg instanceof MoverConfigs.HomingMoverConfig homing) {
 			addNumberRow("Speed", homing.speed(), v -> {
 				var cur = getCurrentMover();
@@ -3421,6 +3472,7 @@ public class ActionEditorPanel {
 		if (cfg instanceof MoverConfigs.FormulaMoverConfig) return "formula";
 		if (cfg instanceof MoverConfigs.OrbitalMoverConfig) return "orbital";
 		if (cfg instanceof MoverConfigs.TranslateMoverConfig) return "translate";
+		if (cfg instanceof MoverConfigs.TracingConfig) return "tracing";
 		if (cfg instanceof MoverConfigs.HomingMoverConfig) return "homing";
 		if (cfg instanceof MoverConfigs.AttachedMoverConfig) return "attached";
 		if (cfg instanceof MoverConfigs.AttachedFreeRotMoverConfig) return "attached_free_rot";
@@ -3457,6 +3509,7 @@ public class ActionEditorPanel {
 					"0", "3 * sin_rad(tick * 0.15)", "3 * cos_rad(tick * 0.15)", 0.3));
 			case "orbital" -> Optional.of(new MoverConfigs.OrbitalMoverConfig(5.0, "3 * sin_rad(tick * 0.05)", "0"));
 			case "translate" -> Optional.of(new MoverConfigs.TranslateMoverConfig("0", "0", "0", 0.3, "target"));
+			case "tracing" -> Optional.of(new MoverConfigs.TracingConfig(NumberProvider.constant(0.45)));
 			case "homing" -> Optional.of(new MoverConfigs.HomingMoverConfig(0.45, 6.0, 8));
 			case "attached" -> Optional.of(new MoverConfigs.AttachedMoverConfig());
 			case "attached_free_rot" -> Optional.of(new MoverConfigs.AttachedFreeRotMoverConfig());

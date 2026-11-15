@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 
+import dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection;
 import dev.xkmc.fastprojectileapi.entity.BaseLaser;
 import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
@@ -60,12 +61,19 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 	private double callbackSourceSize = 1.0, callbackSourceSpread = 0.0, callbackSourceLifetime = 0.0;
 	@SerialClass.SerialField
 	private int callbackSourceColor = 0xffffffff;
+	@SerialClass.SerialField
+	private String sourceSpellId = "";
+
+	/** Presentation provenance only; never used for combat or permission decisions. */
+	public void setSourceSpellId(net.minecraft.resources.ResourceLocation id) { sourceSpellId = id.toString(); }
+	@Override public String sourceSpellId() { return sourceSpellId; }
 
 	/** Optional client-side YSM presentation snapshot; physics remains laser-owned. */
 	@SerialClass.SerialField
 	private boolean ysmProjectileEnabled = false;
 	@SerialClass.SerialField
 	private String ysmProjectileModel = "";
+	private String ysmProjectileClip = "", ysmProjectilePreset = "";
 	@SerialClass.SerialField
 	private float ysmProjectileModelScale = 1;
 	@SerialClass.SerialField
@@ -247,6 +255,7 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		if (config == null || !config.enabled()) {
 			ysmProjectileEnabled = false;
 			ysmProjectileModel = "";
+			ysmProjectileClip = ysmProjectilePreset = "";
 			ysmProjectileModelScale = 1;
 			ysmProjectileMaxInstances = 0;
 			ysmProjectileAcknowledgeCost = false;
@@ -261,6 +270,8 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		}
 		ysmProjectileEnabled = true;
 		ysmProjectileModel = config.model();
+		ysmProjectileClip = config.clip();
+		ysmProjectilePreset = config.preset();
 		ysmProjectileModelScale = config.modelScale();
 		ysmProjectileMaxInstances = config.maxInstances();
 		ysmProjectileAcknowledgeCost = config.acknowledgeCost();
@@ -273,8 +284,10 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		ysmProjectileTint = tint;
 	}
 
-	public boolean hasYsmProjectile() { return ysmProjectileEnabled && !ysmProjectileModel.isBlank() && ysmProjectileMaxInstances > 0; }
+	public boolean hasYsmProjectile() { return ysmProjectileEnabled && !ysmProjectileModel.isBlank() && ysmProjectileMaxInstances >= 0; }
 	public String ysmProjectileModel() { return ysmProjectileModel; }
+	public String ysmProjectileClip() { return ysmProjectileClip; }
+	public String ysmProjectilePreset() { return ysmProjectilePreset; }
 	public float ysmProjectileModelScale() { return ysmProjectileModelScale; }
 	public int ysmProjectileMaxInstances() { return ysmProjectileMaxInstances; }
 	public boolean ysmProjectileAcknowledgeCost() { return ysmProjectileAcknowledgeCost; }
@@ -522,6 +535,7 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		SpellHitContext firstEntityHitContext = null;
 		LaserGeometry geometry = laserGeometry(blockHit);
 		for (var e : hitEntities) {
+			if (DanmakuProtection.isProtected(e)) continue;
 			hurtTarget(new EntityHitResult(e));
 			hitEntity = true;
 			if (!level().isClientSide()) {

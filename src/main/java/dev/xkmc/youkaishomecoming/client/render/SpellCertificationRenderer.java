@@ -27,7 +27,7 @@ public final class SpellCertificationRenderer extends EntityRenderer<SpellCertif
 		pose.translate(0, entity.getBbHeight() / 2, 0);
 		pose.mulPose(Axis.YP.rotationDegrees(180 - yaw));
 		pose.scale(0.6f, 0.6f, 0.6f);
-		SpellCardItemRenderer.INSTANCE.renderPresentation(entity.displayCard(), pose, buffer, 1);
+		SpellCardItemRenderer.INSTANCE.renderWorldPresentation(entity, entity.displayCard(), pose, buffer, 1);
 		pose.popPose();
 	}
 

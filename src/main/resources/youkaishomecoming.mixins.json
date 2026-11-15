@@ -18,6 +18,8 @@
 		"api.ServerLevelAccessor",
 		"effect.EntityMixin",
 		"effect.LivingEntityMixin",
+		"effect.FloatingMovementMixin",
+		"effect.FloatingConnectionMixin",
 		"effect.PhantomSpawnerMixin",
 		"effect.PlayerBeatenElytraMixin",
 		"effect.RandomizableContainerBlockEntityMixin",

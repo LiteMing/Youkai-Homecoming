@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 
+import dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection;
 import dev.xkmc.fastprojectileapi.entity.BaseProjectile;
 import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
@@ -47,6 +48,12 @@ public class YHBaseDanmakuEntity extends BaseProjectile implements IYHDanmaku {
 	private double callbackSourceSize = 1.0, callbackSourceSpread = 0.0, callbackSourceLifetime = 0.0;
 	@SerialClass.SerialField
 	private int callbackSourceColor = 0xffffffff;
+	@SerialClass.SerialField
+	private String sourceSpellId = "";
+
+	/** Presentation provenance only; never used for combat or permission decisions. */
+	public void setSourceSpellId(net.minecraft.resources.ResourceLocation id) { sourceSpellId = id.toString(); }
+	@Override public String sourceSpellId() { return sourceSpellId; }
 
 	public void setBypassWall(boolean bypass) { this.bypassWall = bypass; }
 	public void setBypassEntity(boolean bypass) { this.bypassEntity = bypass; }
@@ -273,7 +280,7 @@ public class YHBaseDanmakuEntity extends BaseProjectile implements IYHDanmaku {
 													ProjectileCallbackContext.fromHit(hitCtx,
 															 hitCtx.hitType() == SpellHitContext.HitType.BLOCK
 																	? ProjectileCallbackContext.Kind.HIT_BLOCK
-																	: ProjectileCallbackContext.Kind.HIT_ENTITY, null));
+																	: ProjectileCallbackContext.Kind.HIT_ENTITY, null)).withProtectionSource(resume.protectionSource());
 											resumedCtx.executeList(body);
 										}
 										if (hitCtx.isTerminal()) {
@@ -360,6 +367,7 @@ public class YHBaseDanmakuEntity extends BaseProjectile implements IYHDanmaku {
 			return;
 		if (result.getEntity() instanceof DanmakuHostProxy)
 			return;
+		if (DanmakuProtection.isProtected(result.getEntity())) return;
 		super.onHitEntity(result);
 		hurtTarget(result);
 

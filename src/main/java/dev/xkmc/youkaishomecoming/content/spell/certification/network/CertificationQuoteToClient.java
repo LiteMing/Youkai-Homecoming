@@ -12,6 +12,12 @@ import net.minecraftforge.network.NetworkEvent;
  */
 @SerialClass
 public class CertificationQuoteToClient extends SerialPacketBase {
+	@SerialClass.SerialField public String spellId = "";
+	@SerialClass.SerialField public long requestId;
+	@SerialClass.SerialField public net.minecraft.nbt.CompoundTag details = new net.minecraft.nbt.CompoundTag();
+	@SerialClass.SerialField public net.minecraft.nbt.CompoundTag payments = new net.minecraft.nbt.CompoundTag();
+	@SerialClass.SerialField public double refundRatio;
+
 
 	@SerialClass.SerialField
 	public String quoteId = "";
@@ -87,15 +93,44 @@ public class CertificationQuoteToClient extends SerialPacketBase {
 		this.freeNodeCount = quote.draftBudget().freeNodeCount();
 		this.experimentalNodes = quote.nodeSummary().experimentalNodes();
 		this.operatorOnlyNodes = quote.nodeSummary().operatorOnlyNodes();
-		this.maxSpawnBudget = quote.maxSpawnPerTickBudget();
-		this.maxPeakBudget = quote.draftBudget().maxPeakAlive();
-		this.maxProjectileTicksBudget = quote.draftBudget().maxProjectileTicks();
-		this.maxHookExecutionsBudget = quote.draftBudget().maxHookExecutions();
+		var limits = dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisLimits.certification();
+		this.maxSpawnBudget = Math.min(quote.maxSpawnPerTickBudget(), limits.maxSpawnPerTick());
+		this.maxPeakBudget = Math.min(quote.draftBudget().maxPeakAlive(), limits.maxPeakAlive());
+		this.maxProjectileTicksBudget = Math.min(quote.draftBudget().maxProjectileTicks(), limits.maxProjectileTicks());
+		this.maxHookExecutionsBudget = Math.min(quote.draftBudget().maxHookExecutions(), limits.maxHookExecutions());
 		this.capabilities = quote.analysis().requiredCapabilities().toString();
+	}
+
+	public CertificationQuoteToClient(net.minecraft.server.level.ServerPlayer player, String spellId, long requestId,
+			CertificationQuote quote, dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Report warnings) {
+		this(quote);
+		this.spellId = spellId;
+		this.requestId = requestId;
+		this.details = CertificationQuoteErrorToClient.encode(warnings);
+		this.refundRatio = dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON.certificationRefundOnFailure.get();
+		payment(player, "start", quote.startCostUnits(), dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext.CERTIFICATION_START);
+		if (quote.issueCostUnits() > 0) payment(player, "issue", quote.issueCostUnits(), dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext.CERTIFICATION_ISSUE);
+		payments.putBoolean("last_spell", quote.healthPlan().rootDefinition().itemForm.cardType()
+				== dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType.LAST_SPELL);
+		payment(player, "cast_stg", dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost.certifiedUnitsForContext(
+				quote.castCostUnits(), quote.healthPlan().rootDefinition().itemForm.cardType(),
+				dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext.SPELL_CAST_STG), dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext.SPELL_CAST_STG);
+		payment(player, "cast_non_stg", quote.castCostUnits(), dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext.SPELL_CAST_NON_STG);
+	}
+
+	private void payment(net.minecraft.server.level.ServerPlayer player, String key, long cost,
+			dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext context) {
+		var quote = dev.xkmc.youkaishomecoming.content.spell.payment.SpellPaymentRouter.quote(player, cost, context);
+		var tag = new net.minecraft.nbt.CompoundTag();
+		tag.putString("provider", quote.provider().id().toString());
+		tag.putLong("amount", quote.amount());
+		tag.putString("description", quote.description());
+		payments.put(key, tag);
 	}
 
 	@Override
 	public void handle(NetworkEvent.Context context) {
-		CertificationClientHandler.acceptQuote(this);
+		context.enqueueWork(() -> CertificationClientHandler.acceptQuote(this));
+		context.setPacketHandled(true);
 	}
 }

@@ -7,7 +7,6 @@ import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellValidator;
-import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellLimiterBypass;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisException;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCardRank;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
@@ -25,6 +24,9 @@ import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -40,6 +42,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
+import java.util.Optional;
 
 /**
  * A lightweight invisible proxy entity that acts as a danmaku emitter on behalf of a player.
@@ -54,6 +57,8 @@ import java.util.UUID;
  */
 public class DanmakuProxyEntity extends PathfinderMob
 		implements SpellRuntimeHost, EntityCachingUser, DanmakuHostProxy {
+	private static final EntityDataAccessor<Optional<UUID>> OWNER_PLAYER =
+			SynchedEntityData.defineId(DanmakuProxyEntity.class, EntityDataSerializers.OPTIONAL_UUID);
 
 	// ==================== Virtual danmaku infrastructure ====================
 
@@ -117,6 +122,12 @@ public class DanmakuProxyEntity extends PathfinderMob
 		this.noPhysics = true;
 	}
 
+	@Override
+	protected void defineSynchedData() {
+		super.defineSynchedData();
+		entityData.define(OWNER_PLAYER, Optional.empty());
+	}
+
 	public static AttributeSupplier.Builder createAttributes() {
 		return PathfinderMob.createMobAttributes()
 				.add(Attributes.MAX_HEALTH, 20.0);
@@ -154,6 +165,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 						 @Nullable LivingEntity target, @Nullable SpellHealthPlan healthPlan,
 						 @Nullable Integer durationOverride, boolean certifiedCard, int permissionLevel) {
 		this.ownerPlayerId = player.getUUID();
+		this.entityData.set(OWNER_PLAYER, Optional.of(player.getUUID()));
 		this.ownerPlayer = player;
 		this.maxDuration = duration;
 		this.runtime = healthPlan == null ? new SpellRuntime(definition)
@@ -300,13 +312,13 @@ public class DanmakuProxyEntity extends PathfinderMob
 		validatedNonSpellPower = Double.NaN;
 		validatedNonSpellPermission = -1;
 		structurallyValidatedNonSpellDefinition = null;
-		nonSpellLimiterBypassActive = NonSpellLimiterBypass.isEnabled(ownerPlayer);
+		nonSpellLimiterBypassActive = SpellPermissionService.bypassesNonSpellLimiter(ownerPlayer);
 	}
 
 	private boolean refreshNonSpellBudget() {
 		if (nonSpellRank == null) return true;
 		if (runtime == null || ownerPlayer == null) return false;
-		boolean bypass = NonSpellLimiterBypass.isEnabled(ownerPlayer);
+		boolean bypass = SpellPermissionService.bypassesNonSpellLimiter(ownerPlayer);
 		if (bypass != nonSpellLimiterBypassActive) {
 			nonSpellLimiterBypassActive = bypass;
 			// Force a fresh validation when an administrator turns the switch off.
@@ -320,7 +332,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 				|| permission != validatedNonSpellPermission)) {
 			try {
 				// Definition switches always recheck the non-spell lifecycle invariant.
-				// The developer bypass only skips performance and spawn limits.
+				// Permission 4 only skips performance and spawn limits.
 				if (bypass) {
 					NonSpellValidator.validateStructure(activeDefinition);
 				} else {
@@ -522,7 +534,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 
 	@Override
 	public boolean isOwnedBy(@Nullable Player player) {
-		return player != null && ownerPlayerId != null && ownerPlayerId.equals(player.getUUID());
+		return player != null && entityData.get(OWNER_PLAYER).filter(player.getUUID()::equals).isPresent();
 	}
 
 	@Override
@@ -732,6 +744,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 		super.readAdditionalSaveData(tag);
 		if (tag.hasUUID("OwnerPlayer")) {
 			ownerPlayerId = tag.getUUID("OwnerPlayer");
+			entityData.set(OWNER_PLAYER, Optional.of(ownerPlayerId));
 		}
 		// Runtime is not persisted — proxy will be cleaned up after server restart
 		// since shouldBeSaved() returns false, this is just a safety fallback

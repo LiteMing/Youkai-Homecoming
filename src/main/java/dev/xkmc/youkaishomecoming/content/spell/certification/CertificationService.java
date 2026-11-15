@@ -11,6 +11,8 @@ import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisException;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapabilityPolicies;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftBudget;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftContext;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCardRank;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHash;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
@@ -51,16 +53,20 @@ public final class CertificationService {
 	// ------------------------------------------------------------ quote
 
 	public static CertificationQuote quote(ServerPlayer player, SpellDefinition definition) {
-		return quote(player, definition, false);
+		return quote(player, definition, false, ItemStack.EMPTY);
 	}
 
 	/** OP-only /yhdev quote: keeps certification limits but permits operator actions. */
 	public static CertificationQuote quoteOperatorTest(ServerPlayer player, SpellDefinition definition) {
-		return quote(player, definition, true);
+		return quote(player, definition, true, ItemStack.EMPTY);
+	}
+
+	public static CertificationQuote quoteDraft(ServerPlayer player, SpellDefinition definition, ItemStack draft) {
+		return quote(player, definition, false, draft);
 	}
 
 	private static CertificationQuote quote(ServerPlayer player, SpellDefinition definition,
-									 boolean operatorTest) {
+									 boolean operatorTest, ItemStack draft) {
 		if (definition.itemForm.cardType() == SpellCardType.NON_SPELL) {
 			throw new SpellAnalysisException("Non-spells do not enter certification");
 		}
@@ -85,11 +91,11 @@ public final class CertificationService {
 			analysis = analyzePlan(healthPlan, true, java.util.Set.of());
 			budget = operatorBudget(nodes);
 		} else {
-			budget = draftBudget(player, definition);
+			budget = draft.isEmpty() ? draftBudget(player, definition) : DynamicSpellItem.getDraftBudget(draft);
 			if (budget == null) throw new SpellAnalysisException("Certification rejected: matching draft budget missing");
 			analysis = analyzeSurvivalPlan(healthPlan, budget, nodes);
 		}
-		SpellCardRank rank = operatorTest ? null : draftRank(player, definition);
+		SpellCardRank rank = operatorTest ? null : draft.isEmpty() ? draftRank(player, definition) : DynamicSpellItem.getRank(draft);
 		if (!operatorTest && rank == null) {
 			throw new SpellAnalysisException("Certification rejected: matching draft rank missing");
 		}
@@ -117,34 +123,14 @@ public final class CertificationService {
 
 	@Nullable
 	private static SpellDraftBudget draftBudget(ServerPlayer player, SpellDefinition definition) {
-		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-			ItemStack stack = player.getInventory().getItem(slot);
-			if (stack.getItem() instanceof dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem
-					&& !dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.isComplete(stack)
-					&& !CertifiedSpellValidator.isCertified(stack)) {
-				ResourceLocation bound = dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getSpellId(stack);
-				if (bound != null && definition.id != null && definition.id.equals(bound)) {
-					return dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getDraftBudget(stack);
-				}
-			}
-		}
-		return null;
+		ItemStack stack = findUnfinishedDraft(player, definition.id);
+		return stack.isEmpty() ? null : DynamicSpellItem.getDraftBudget(stack);
 	}
 
 	@Nullable
 	private static SpellCardRank draftRank(ServerPlayer player, SpellDefinition definition) {
-		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-			ItemStack stack = player.getInventory().getItem(slot);
-			if (stack.getItem() instanceof dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem
-					&& !dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.isComplete(stack)
-					&& !CertifiedSpellValidator.isCertified(stack)) {
-				ResourceLocation bound = dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getSpellId(stack);
-				if (bound != null && definition.id != null && definition.id.equals(bound)) {
-					return dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getRank(stack);
-				}
-			}
-		}
-		return null;
+		ItemStack stack = findUnfinishedDraft(player, definition.id);
+		return stack.isEmpty() ? null : DynamicSpellItem.getRank(stack);
 	}
 
 	private static SpellDraftBudget operatorBudget(SpecialNodeCounter.Summary nodes) {
@@ -164,18 +150,7 @@ public final class CertificationService {
 	}
 
 	public static ItemStack findUnfinishedDraft(ServerPlayer player, @Nullable ResourceLocation definitionId) {
-		if (definitionId == null) return ItemStack.EMPTY;
-		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-			ItemStack stack = player.getInventory().getItem(slot);
-			if (stack.getItem() instanceof dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem
-					&& definitionId.equals(
-					dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getSpellId(stack))
-					&& !dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.isComplete(stack)
-					&& !dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator.isCertified(stack)) {
-				return stack;
-			}
-		}
-		return ItemStack.EMPTY;
+		return SpellDraftContext.findDraft(player, definitionId);
 	}
 
 	public static int clampDuration(int requested) {
@@ -363,18 +338,11 @@ public final class CertificationService {
 	@Nullable
 	private static ItemStack consumeDraft(ServerPlayer player, ResourceLocation definitionId,
 			SpellDraftBudget expectedBudget) {
-		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-			ItemStack stack = player.getInventory().getItem(slot);
-			if (stack.getItem() instanceof dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem
-					&& definitionId != null && definitionId.equals(
-					dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getSpellId(stack))
-					&& !dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.isComplete(stack)
-					&& !dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator.isCertified(stack)
-					&& expectedBudget.equals(dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.getDraftBudget(stack))) {
-				ItemStack copy = stack.copy();
-				stack.shrink(1);
-				return copy;
-			}
+		ItemStack stack = findUnfinishedDraft(player, definitionId);
+		if (!stack.isEmpty() && expectedBudget.equals(DynamicSpellItem.getDraftBudget(stack))) {
+			ItemStack copy = stack.copyWithCount(1);
+			stack.shrink(1);
+			return copy;
 		}
 		return null;
 	}

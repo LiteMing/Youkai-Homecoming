@@ -127,9 +127,40 @@ public final class CertificationClientHandler {
 
 	@Nullable
 	private static CertificationQuoteToClient pendingQuote;
+	private static final java.util.concurrent.atomic.AtomicLong QUOTE_REQUEST_IDS = new java.util.concurrent.atomic.AtomicLong();
+	private static String quoteSpellId = "";
+	private static long quoteRequestId;
+	private static boolean quoteWaiting;
+	private static java.util.List<net.minecraft.network.chat.Component> quoteErrors = java.util.List.of();
+
+	public static long beginQuoteRequest(String spellId) {
+		clearPendingQuote();
+		quoteSpellId = spellId;
+		quoteRequestId = QUOTE_REQUEST_IDS.incrementAndGet();
+		quoteWaiting = true;
+		return quoteRequestId;
+	}
+
+	private static boolean matches(String spellId, long requestId) {
+		return requestId == quoteRequestId && spellId.equals(quoteSpellId);
+	}
+
+	public static void acceptQuoteError(CertificationQuoteErrorToClient error) {
+		if (!quoteWaiting || !matches(error.spellId, error.requestId)) return;
+		pendingQuote = null;
+		quoteWaiting = false;
+		quoteErrors = CertificationQuoteErrorToClient.decode(error.details);
+	}
+
+	public static java.util.List<net.minecraft.network.chat.Component> quoteErrors() { return quoteErrors; }
+	public static boolean quoteWaiting() { return quoteWaiting; }
+
 
 	public static void acceptQuote(CertificationQuoteToClient quote) {
+		if (!quoteWaiting || !matches(quote.spellId, quote.requestId)) return;
 		pendingQuote = quote;
+		quoteWaiting = false;
+		quoteErrors = java.util.List.of();
 	}
 
 	@Nullable
@@ -139,6 +170,10 @@ public final class CertificationClientHandler {
 
 	public static void clearPendingQuote() {
 		pendingQuote = null;
+		quoteSpellId = "";
+		quoteRequestId = QUOTE_REQUEST_IDS.incrementAndGet();
+		quoteWaiting = false;
+		quoteErrors = java.util.List.of();
 	}
 
 	// ------------------------------------------------------------ reward

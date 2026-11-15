@@ -35,6 +35,7 @@ public final class YoukaiDodgePilot {
 	private Vec3 heldOffset = Vec3.ZERO;
 
 	public YoukaiDodgePilot() {
+		pilot.debugView().enabled = false;
 		registry.register(new MoverExactProvider());
 		registry.register(new BallisticProvider());
 		registry.register(observed);
@@ -143,11 +144,20 @@ public final class YoukaiDodgePilot {
 				^ config.youkaiAutoDodgePredictHorizon.get();
 		if (fingerprint == profileFingerprint) return;
 		profileFingerprint = fingerprint;
+		boolean debug = pilot.debugView().enabled;
 		pilot = new DodgePilot(PilotProfile.SERVER_BUDGET.withMotion(
 				config.youkaiAutoDodgeHighSpeed.get(),
 				config.youkaiAutoDodgeLowSpeed.get(),
 				config.youkaiAutoDodgeThreatTopK.get(),
 				config.youkaiAutoDodgePredictHorizon.get()));
+		pilot.debugView().enabled = debug;
+	}
+
+	public dev.xkmc.youkaishomecoming.content.spell.pilot.debug.PilotDebugView debug(boolean enabled) {
+		var view = pilot.debugView();
+		if (view.enabled && !enabled) view.clear();
+		view.enabled = enabled;
+		return view;
 	}
 
 	private static boolean isProjectile(Entity entity) {

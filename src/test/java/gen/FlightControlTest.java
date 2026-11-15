@@ -14,6 +14,11 @@ public final class FlightControlTest {
 	private static final FlightSettings SETTINGS = new FlightSettings(.4, .85, .05, 4, 1, 16, 0, FlightSettings.Facing.TRAVEL);
 
 	public static void main(String[] args) {
+		guidanceDirection();
+		if (Boolean.getBoolean("yh.test.flightObstacleOnly")) {
+			System.out.println("FlightControlTest obstacle direction: " + checks + " checks passed");
+			return;
+		}
 		Vec3 forward = new Vec3(1, 0, 0);
 		near("near, flying away accelerates", FlightFollower.pacingSpeed(.3, 16, .1, new Vec3(8, 0, 0), forward), 1.1);
 		near("near, flying toward target can reverse", FlightFollower.pacingSpeed(.3, 16, .1, new Vec3(8, 0, 0), forward.reverse()), -.5);
@@ -38,6 +43,26 @@ public final class FlightControlTest {
 		reject("overlapping mandatory waypoints", () -> new FlightRouteRequest(new net.minecraft.resources.ResourceLocation("minecraft:overworld"),
 				List.of(Vec3.ZERO, new Vec3(1, 0, 0)), SETTINGS));
 		System.out.println("FlightControlTest: " + checks + " checks passed");
+	}
+
+	private static void guidanceDirection() {
+		var path = new FlightPath(Vec3.ZERO, Vec3.ZERO, List.of(new Vec3(40, 0, 0), new Vec3(80, 0, 0)));
+		var combat = new FlightFollower(path, Vec3.ZERO, FlightFollower.Pacing.COMBAT);
+		Vec3 position = Vec3.ZERO;
+		for (int i = 0; i < 5; i++) {
+			position = position.add(2, 0, 0);
+			combat.desiredVelocity(position, Vec3.ZERO, SETTINGS, null);
+		}
+		var pacing = new FlightSettings(.4, .85, .05, 4, 1, 16, .1, FlightSettings.Facing.TRAVEL);
+		Vec3 reverse = combat.desiredVelocity(position, Vec3.ZERO, pacing, new Vec3(-100, 0, 0));
+		check("combat actually commands retreat", reverse.x < 0);
+		check("obstacle guidance follows retreat behind the actor", combat.guidancePosition(4).x < position.x);
+		near("retreat guidance stops at the path start", combat.guidancePosition(1000).x, 0);
+		combat.desiredVelocity(position, Vec3.ZERO, SETTINGS, null);
+		check("obstacle guidance returns forward after combat pacing resumes", combat.guidancePosition(4).x > position.x);
+		var route = new FlightFollower(path, Vec3.ZERO, FlightFollower.Pacing.ROUTE);
+		route.desiredVelocity(position, Vec3.ZERO, pacing, new Vec3(-100, 0, 0));
+		check("authored routes keep forward obstacle guidance", route.guidancePosition(4).x > route.guidancePosition(0).x);
 	}
 
 	private static void simulate(String name, List<Vec3> waypoints, boolean knockback, boolean drag) {

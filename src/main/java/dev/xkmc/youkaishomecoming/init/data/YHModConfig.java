@@ -13,6 +13,7 @@ public class YHModConfig {
 	public static class Client {
 
 		public final ForgeConfigSpec.BooleanValue shaderEmissionCompatibility;
+		public final ForgeConfigSpec.BooleanValue spellTargetHighlightEnabled;
 		public final ForgeConfigSpec.BooleanValue laserRenderAdditive;
 		public final ForgeConfigSpec.BooleanValue laserRenderInverted;
 		public final ForgeConfigSpec.DoubleValue laserTransparency;
@@ -43,6 +44,8 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue spellTitleGradientEnd;
 		public final ForgeConfigSpec.EnumValue<GradientDirection> spellTitleGradientDirection;
 		public final ForgeConfigSpec.BooleanValue combatStatusHudEnabled;
+		public final ForgeConfigSpec.BooleanValue combatControlNoticesEnabled;
+		public final ForgeConfigSpec.BooleanValue combatStatusControlMode, combatStatusAutoDodge, combatStatusRoute;
 		public final ForgeConfigSpec.IntValue combatStatusHudXAnchor;
 		public final ForgeConfigSpec.IntValue combatStatusHudXOffset;
 		public final ForgeConfigSpec.IntValue combatStatusHudYAnchor;
@@ -59,6 +62,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.ConfigValue<String> classicControlDescendKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlFocusKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlToggleKey;
+		public final ForgeConfigSpec.BooleanValue classicControlSpellKeysOnlyInClassic;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlNonSpellKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlNextSpellKey;
 		public final ForgeConfigSpec.ConfigValue<String> danmakuCombatModifierKey;
@@ -79,6 +83,9 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue photoOverlayDuration;
 
 		Client(ForgeConfigSpec.Builder builder) {
+			spellTargetHighlightEnabled = builder.comment("Highlight the aimed living target while a usable spell/non-spell is carried in either hand, inventory or Curios, or spell output is active. Client-only; does not change targeting or PvP consent.")
+					.translation("config.youkaishomecoming.client.spellTargetHighlightEnabled")
+					.define("spellTargetHighlightEnabled", true);
 			shaderEmissionCompatibility = builder.comment("Export spell-circle, native danmaku and laser emission to compatible shader packs. Disabling keeps normal rendering and skips supplemental emission passes.")
 					.translation("config.youkaishomecoming.client.shaderEmissionCompatibility")
 					.define("shaderEmissionCompatibility", true);
@@ -185,6 +192,12 @@ public class YHModConfig {
 					combatStatusHudEnabled = builder.comment("Show Auto Dodge and control mode status on the HUD.")
 							.translation("config.youkaishomecoming.client.hud.combat_status.enabled")
 							.define("enabled", true);
+					combatControlNoticesEnabled = builder.comment("Show routine STG and classic/modern mode notices. Does not hide errors or duel invitations.")
+							.translation("config.youkaishomecoming.client.hud.combat_status.controlNotices")
+							.define("controlNotices", false);
+					combatStatusControlMode = builder.translation("config.youkaishomecoming.client.hud.combat_status.controlMode").define("controlMode", true);
+					combatStatusAutoDodge = builder.translation("config.youkaishomecoming.client.hud.combat_status.autoDodge").define("autoDodge", true);
+					combatStatusRoute = builder.translation("config.youkaishomecoming.client.hud.combat_status.route").define("route", true);
 					combatStatusHudXAnchor = builder.comment("Horizontal anchor: -1 left, 0 center, 1 right.")
 							.translation("config.youkaishomecoming.client.hud.combat_status.xAnchor")
 							.defineInRange("xAnchor", -1, -1, 1);
@@ -249,10 +262,13 @@ public class YHModConfig {
 				classicControlToggleKey = builder.comment("Serialized Minecraft keyboard key combined with the focus key to toggle classic controls.")
 						.translation("config.youkaishomecoming.client.classicControlToggleKey")
 						.define("classicControlToggleKey", "key.keyboard.space");
-				classicControlNonSpellKey = builder.comment("Serialized Minecraft keyboard key used to hold-fire a non-spell in classic controls.")
+				classicControlSpellKeysOnlyInClassic = builder.comment("Restrict the configured non-spell and next-spell keys (default Z/X) to classic controls. When false, they also work outside classic controls and danmaku combat.")
+						.translation("config.youkaishomecoming.client.classicControlSpellKeysOnlyInClassic")
+						.define("classicControlSpellKeysOnlyInClassic", false);
+				classicControlNonSpellKey = builder.comment("Serialized Minecraft keyboard key used to hold-fire a non-spell. Subject to classicControlSpellKeysOnlyInClassic.")
 						.translation("config.youkaishomecoming.client.classicControlNonSpellKey")
 						.define("classicControlNonSpellKey", "key.keyboard.z");
-				classicControlNextSpellKey = builder.comment("Serialized Minecraft keyboard key used to cast the next spell in classic controls.")
+				classicControlNextSpellKey = builder.comment("Serialized Minecraft keyboard key used to cast the next spell. Subject to classicControlSpellKeysOnlyInClassic.")
 						.translation("config.youkaishomecoming.client.classicControlNextSpellKey")
 						.define("classicControlNextSpellKey", "key.keyboard.x");
 			}
@@ -306,11 +322,15 @@ public class YHModConfig {
 
 	public static class Common {
 		public final ForgeConfigSpec.DoubleValue flightCruiseSpeed, flightMaxSpeed, flightMaxAcceleration;
+		public final ForgeConfigSpec.IntValue playerFlightControlTimeoutTicks;
 		public final ForgeConfigSpec.DoubleValue flightLookAhead, flightArrivalRadius, flightTargetDistance, flightDistanceSpeedFactor;
 		public final ForgeConfigSpec.DoubleValue flightCombatHeight, flightCombatTurnAngle, flightCombatReplanDistance;
 		public final ForgeConfigSpec.IntValue flightCombatReplanTicks;
 		public final ForgeConfigSpec.DoubleValue flightCombatMaxSpeed;
 		public final ForgeConfigSpec.DoubleValue flightCombatMaxAcceleration, flightCombatTargetDistance, flightCombatDistanceSpeedFactor;
+		public final ForgeConfigSpec.DoubleValue flightCombatClearance;
+		public final ForgeConfigSpec.DoubleValue flightAvoidanceClearance, flightAvoidanceMaxOffset, flightAvoidanceWallRun, flightAvoidanceVerticalCost;
+		public final ForgeConfigSpec.IntValue flightAvoidanceCandidates, flightAvoidanceQueriesPerTick, flightAvoidanceWorldBudget, flightAvoidanceQueryLimit;
 		public final ForgeConfigSpec.IntValue flightCombatSearchMaxNodes;
 		public final ForgeConfigSpec.IntValue actorChunkRadius, actorChunkMaxHeld, actorChunkHandoffReserve, actorChunkNewPerTick, actorChunkCombatGraceTicks;
 		public final ForgeConfigSpec.DoubleValue actorChunkAheadBlocks, actorChunkCombatRangeFactor;
@@ -451,6 +471,13 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue missInvulTime;
 		public final ForgeConfigSpec.IntValue spellHealthInvulTime;
 		public final ForgeConfigSpec.IntValue spellDeclarationInvulnerabilityTicks;
+		public final ForgeConfigSpec.IntValue danmakuProtectionDefaultTicks;
+		public final ForgeConfigSpec.IntValue floatingMaxAmplifier;
+		public final ForgeConfigSpec.DoubleValue floatingBaseHeight;
+		public final ForgeConfigSpec.DoubleValue floatingVerticalDamping;
+		public final ForgeConfigSpec.DoubleValue floatingAirControl;
+		public final ForgeConfigSpec.DoubleValue floatingJumpDrag;
+
 		public final ForgeConfigSpec.DoubleValue maxPowerLossOnMiss;
 		public final ForgeConfigSpec.IntValue initialResource;
 		public final ForgeConfigSpec.IntValue initialPower;
@@ -493,6 +520,9 @@ public class YHModConfig {
 		Common(ForgeConfigSpec.Builder builder) {
 			builder.translation("config.youkaishomecoming.common.flight_control").push("flight_control");
 			flightCruiseSpeed = builder.translation("config.youkaishomecoming.common.flight_control.cruiseSpeed").defineInRange("cruiseSpeed", 0.35, 0.01, 4.0);
+			playerFlightControlTimeoutTicks = builder.comment("Client motion lease for server-authorized player routes; expires if route packets stop.")
+					.translation("config.youkaishomecoming.common.flight_control.playerControlTimeoutTicks")
+					.defineInRange("playerControlTimeoutTicks", 20, 5, 200);
 			flightMaxSpeed = builder.translation("config.youkaishomecoming.common.flight_control.maxSpeed").defineInRange("maxSpeed", 0.85, 0.01, 4.0);
 			flightMaxAcceleration = builder.translation("config.youkaishomecoming.common.flight_control.maxAcceleration").defineInRange("maxAcceleration", 0.05, 0.001, 4.0);
 			flightLookAhead = builder.translation("config.youkaishomecoming.common.flight_control.lookAhead").defineInRange("lookAhead", 4.0, 0.1, 128.0);
@@ -507,11 +537,20 @@ public class YHModConfig {
 			flightCombatMaxAcceleration = builder.translation("config.youkaishomecoming.common.flight_control.combatMaxAcceleration").defineInRange("combatMaxAcceleration", 0.2, 0.001, 4.0);
 			flightCombatTargetDistance = builder.translation("config.youkaishomecoming.common.flight_control.combatTargetDistance").defineInRange("combatTargetDistance", 32.0, 0.1, 256.0);
 			flightCombatDistanceSpeedFactor = builder.translation("config.youkaishomecoming.common.flight_control.combatDistanceSpeedFactor").defineInRange("combatDistanceSpeedFactor", 0.12, 0.0, 4.0);
+			flightCombatClearance = builder.translation("config.youkaishomecoming.common.flight_control.combatClearance").defineInRange("combatClearance", 2.0, 0.0, 8.0);
 			flightCombatPredictionTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatPredictionTicks").defineInRange("combatPredictionTicks", 10, 0, 40);
 			flightCombatSearchNodes = builder.translation("config.youkaishomecoming.common.flight_control.combatSearchNodes").defineInRange("combatSearchNodes", 512, 32, 4096);
 			flightCombatSearchMaxNodes = builder.translation("config.youkaishomecoming.common.flight_control.combatSearchMaxNodes").defineInRange("combatSearchMaxNodes", 4096, 32, 32768);
 			flightCombatPathHorizon = builder.translation("config.youkaishomecoming.common.flight_control.combatPathHorizon").defineInRange("combatPathHorizon", 48, 8, 96);
 			flightCombatObstacleRetryTicks = builder.translation("config.youkaishomecoming.common.flight_control.combatObstacleRetryTicks").defineInRange("combatObstacleRetryTicks", 10, 2, 100);
+			flightAvoidanceClearance = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceClearance").defineInRange("avoidanceClearance", 1.0, 0.0, 8.0);
+			flightAvoidanceMaxOffset = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceMaxOffset").defineInRange("avoidanceMaxOffset", 8.0, 1.0, 32.0);
+			flightAvoidanceWallRun = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceWallRun").defineInRange("avoidanceWallRun", 3.0, 0.0, 32.0);
+			flightAvoidanceVerticalCost = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceVerticalCost").defineInRange("avoidanceVerticalCost", 2.0, 0.0, 16.0);
+			flightAvoidanceQueryLimit = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceQueryLimit").defineInRange("avoidanceQueryLimit", 4096, 128, 262144);
+			flightAvoidanceCandidates = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceCandidates").defineInRange("avoidanceCandidates", 48, 4, 256);
+			flightAvoidanceQueriesPerTick = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceQueriesPerTick").defineInRange("avoidanceQueriesPerTick", 512, 64, 8192);
+			flightAvoidanceWorldBudget = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceWorldBudget").defineInRange("avoidanceWorldBudget", 16384, 4096, 262144);
 			builder.pop();
 			builder.translation("config.youkaishomecoming.common.actor_chunks").push("actor_chunks");
 			actorChunkRadius = builder.translation("config.youkaishomecoming.common.actor_chunks.radius").defineInRange("radius", 1, 0, 2);
@@ -845,6 +884,24 @@ public class YHModConfig {
 				spellDeclarationInvulnerabilityTicks = builder.comment("Default duration when adding a boss invulnerability action in the spell editor. Existing nodes keep their explicit duration.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.spellDeclarationInvulnerabilityTicks")
 						.defineInRange("spellDeclarationInvulnerabilityTicks", 100, 0, Integer.MAX_VALUE);
+				danmakuProtectionDefaultTicks = builder.comment("Default duration of a new danmaku protection editor node.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.danmakuProtectionDefaultTicks")
+						.defineInRange("danmakuProtectionDefaultTicks", 4, 0, Integer.MAX_VALUE);
+				floatingBaseHeight = builder.comment("Level I surface-relative floating distance, in blocks.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.floatingBaseHeight")
+						.defineInRange("floatingBaseHeight", 2d, 0.25, 16);
+				floatingMaxAmplifier = builder.comment("Maximum floating amplifier; each level doubles height.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.floatingMaxAmplifier")
+						.defineInRange("floatingMaxAmplifier", 3, 0, 6);
+				floatingVerticalDamping = builder.comment("Floating vertical damping coefficient.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.floatingVerticalDamping")
+						.defineInRange("floatingVerticalDamping", 0.1d, 0, 1);
+				floatingAirControl = builder.comment("Minimum airborne acceleration as a fraction of movement speed.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.floatingAirControl")
+						.defineInRange("floatingAirControl", 0.3d, 0, 2);
+				floatingJumpDrag = builder.comment("Downward velocity multiplier while holding logical jump.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.floatingJumpDrag")
+						.defineInRange("floatingJumpDrag", 0.8d, 0, 1);
 				maxPowerLossOnMiss = builder.comment("Maximum loss of power when you take a hit")
 						.translation("config.youkaishomecoming.common.danmaku_battle.maxPowerLossOnMiss")
 						.defineInRange("maxPowerLossOnMiss", 1d, 0, 10);

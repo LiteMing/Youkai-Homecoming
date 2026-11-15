@@ -1,0 +1,22 @@
+GensokyoLegacy material attribution
+
+Upstream: Signifier-Dollhouse/GensokyoLegacy
+Source: https://github.com/Signifier-Dollhouse/GensokyoLegacy
+Revision used: e46c262a1d013dedcedc775d8c935f46358ef812
+License: GNU Lesser General Public License, version 2.1 (see gensokyolegacy-LGPL-2.1.txt).
+Original authors retain their rights; see upstream Git history for contributors.
+
+Ported on 2026-11-15 for Forge 1.20.1 / Java 17:
+- FloatingEffect and the gravity/air-control/jump-braking behavior from
+  dev/xkmc/gensokyolegacy/content/effect/FloatingEffect.java,
+  event/MixinHookHandlers.java and event/GLClientEventHandlers.java.
+- assets/gensokyolegacy/textures/mob_effect/floating.png (unchanged).
+- Fairy Wings item icon: textures/item/curio/fairy_wings.png (unchanged),
+  included in the separate KubeJS pack as kubejs:textures/item/fairy_wings.png.
+
+Adaptations: native YH effect registration, bounded unloaded-chunk sampling,
+movement-owner handoff, server-authorized hover checks, server numeric settings
+projection and logical inputs. KubeJS registers a back-only accessory with
+Curios health attributes and short effect refreshes; no GL classes are bundled.
+Corresponding adapted source is in the accompanying YH source tree and the
+pack's kubejs/{startup_scripts,server_scripts/curios,client_scripts}/fairy_wings.js.

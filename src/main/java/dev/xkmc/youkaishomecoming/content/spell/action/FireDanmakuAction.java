@@ -209,6 +209,7 @@ public record FireDanmakuAction(
 		YHDanmaku.Bullet resolvedBullet = bulletType.get(ctx);
 		DanmakuColor resolvedColor = color.get(ctx);
 		var danmaku = holder.prepareDanmaku(life, dir, resolvedBullet, resolvedColor);
+		danmaku.setSourceSpellId(ctx.definition().id);
 		colorAnimation.ifPresent(animation -> danmaku.configureColorAnimation(animation.resolve(ctx, spawnIndex)));
 		double resolvedSize = size.get(ctx);
 		NumberProvider scaleFunction = size instanceof NumberProviders.Constant ? null : size;
@@ -231,23 +232,23 @@ public record FireDanmakuAction(
 			danmaku.mover = moverConfig.create(ctx, originPos, dir, baseDir, targetPos, casterPos);
 		}
 		if (onExpiry.isPresent()) {
-			var expiryAction = new DataDrivenTrailAction(onExpiry.get(), ctx.runtime(), ctx.definition());
+			var expiryAction = new DataDrivenTrailAction(onExpiry.get(), ctx);
 			expiryAction.setup(holder);
 			danmaku.afterExpiry = expiryAction;
 		}
 		if (onTrail.isPresent()) {
-			var trailAction = new DataDrivenTrailAction(onTrail.get(), ctx.runtime(), ctx.definition());
+			var trailAction = new DataDrivenTrailAction(onTrail.get(), ctx);
 			trailAction.setup(holder);
 			danmaku.onTrail = trailAction;
 			danmaku.trailInterval = Math.max(1, trailInterval);
 		}
 		if (onHitEntity.filter(actions -> !actions.isEmpty()).isPresent()) {
-			var hitAction = new DataDrivenTrailAction(onHitEntity.get(), ctx.runtime(), ctx.definition());
+			var hitAction = new DataDrivenTrailAction(onHitEntity.get(), ctx);
 			hitAction.setup(holder);
 			danmaku.onHitEntityAction = hitAction;
 		}
 		if (onHitBlock.filter(actions -> !actions.isEmpty()).isPresent()) {
-			var hitAction = new DataDrivenTrailAction(onHitBlock.get(), ctx.runtime(), ctx.definition());
+			var hitAction = new DataDrivenTrailAction(onHitBlock.get(), ctx);
 			hitAction.setup(holder);
 			danmaku.onHitBlockAction = hitAction;
 		}

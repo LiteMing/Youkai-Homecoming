@@ -45,13 +45,18 @@ public final class SpellItemCost {
 	public static boolean tryPayCertifiedUnits(ServerPlayer sp, long certificateUnits, SpellCardType type) {
 		SpellCostContext context = YHStgApi.isInDanmakuSession(sp)
 				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
+		return tryPayUnits(sp, certifiedUnitsForContext(certificateUnits, type, context));
+	}
+
+	/** Shared by payment and the server's certification cost display. */
+	public static long certifiedUnitsForContext(long certificateUnits, SpellCardType type, SpellCostContext context) {
 		long units = certificateUnits;
 		if (type == SpellCardType.TIMEOUT_SPELL && context == SpellCostContext.SPELL_CAST_STG) {
 			double xp = YHModConfig.COMMON.timeoutSpellXpCostMultiplier.get();
 			double bomb = YHModConfig.COMMON.timeoutSpellBombCostMultiplier.get();
 			units = scaleWithMinimum(certificateUnits, bomb / xp, 100);
 		}
-		return tryPayUnits(sp, units);
+		return units;
 	}
 
 	public static long scaleTypeCost(long units, SpellCardType type, SpellCostContext context) {

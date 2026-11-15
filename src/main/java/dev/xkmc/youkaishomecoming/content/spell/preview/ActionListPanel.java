@@ -130,6 +130,68 @@ public class ActionListPanel {
 	private final List<Row> rows = new ArrayList<>();
 	private int scrollOffset = 0;
 	private boolean dirty = true;
+	private dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Report diagnostics =
+			dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Report.EMPTY;
+	private final java.util.Map<String, List<dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Finding>> diagnosticCache = new java.util.HashMap<>();
+
+	public void setDiagnostics(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Report report) {
+		if (diagnostics != report) { diagnostics = report; diagnosticCache.clear(); }
+	}
+
+	/** The same canonical paths are used by the server's quote diagnostics. */
+	public String diagnosticPath(ActionPath path) {
+		SpellDefinition definition = definitionSupplier.get();
+		if (definition == null || phase == null) return "";
+		StringBuilder key = new StringBuilder(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.phasePath(definition.id, phase.id));
+		key.append('/').append(switch (path.section()) {
+			case "enter" -> "on_enter"; case "tick" -> "on_tick"; case "exit" -> "on_exit"; case "damage" -> "on_damage";
+			default -> path.section();
+		});
+		for (PathEntry part : path.path()) {
+			key.append('/').append(part.index());
+			if (part.branch() != null) key.append('/').append(switch (part.branch()) {
+				case "true" -> "if_true"; case "false" -> "if_false";
+				case "onExpiry" -> "on_expiry"; case "onTrail" -> "on_trail";
+				case "onHitEntity" -> "on_hit_entity"; case "onHitBlock" -> "on_hit_block";
+				case "onRelease" -> "on_release"; default -> part.branch();
+			});
+		}
+		return key.toString();
+	}
+
+	private List<dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Finding> warnings(Row row) {
+		if (phase == null || definitionSupplier.get() == null) return List.of();
+		String key;
+		if (row.kind == RowKind.ACTION || row.kind == RowKind.BRANCH) {
+			key = diagnosticPath(row.path);
+			if (row.kind == RowKind.BRANCH) key = diagnosticPath(row.path.child(row.addTarget.branch(), 0)).replaceFirst("/0$", "");
+		} else if (row.kind == RowKind.SECTION) {
+			key = diagnosticPath(ActionPath.topLevel(row.section, 0)).replaceFirst("/0$", "");
+		} else return List.of();
+		return diagnosticCache.computeIfAbsent(key, diagnostics::at);
+	}
+
+	public void renderDiagnosticsTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+		if (mouseX < x || mouseX >= x + w || mouseY < y || mouseY >= y + h || isDragging) return;
+		for (Row row : rows) if (mouseY >= row.y && mouseY < row.y + ROW_HEIGHT) {
+			var findings = warnings(row); if (findings.isEmpty()) return;
+			Font font = Minecraft.getInstance().font;
+			var screen = Minecraft.getInstance().screen; if (screen == null) return;
+			List<net.minecraft.util.FormattedCharSequence> lines = new ArrayList<>();
+			int maxLines = Math.max(3, (screen.height - 24) / font.lineHeight);
+			for (var finding : findings) {
+				Component message = Component.translatable(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.LANG
+						+ (finding.blocking() ? "error_line" : "warning_line"), finding.message());
+				lines.addAll(font.split(message, Math.max(40, Math.min(420, screen.width - 24))));
+				if (lines.size() >= maxLines) break;
+			}
+			if (lines.size() >= maxLines) {
+				lines = new ArrayList<>(lines.subList(0, maxLines - 1));
+				lines.add(Component.translatable(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.LANG + "tooltip_more").getVisualOrderText());
+			}
+			graphics.renderTooltip(font, lines, mouseX, mouseY); return;
+		}
+	}
 
 	// Multi-selection state: additional selected paths (always includes selectedPath if non-null)
 	private final java.util.LinkedHashSet<ActionPath> selectedPaths = new java.util.LinkedHashSet<>();
@@ -944,13 +1006,17 @@ public class ActionListPanel {
 
 		for (Row row : rows) {
 			if (row.y + ROW_HEIGHT < y || row.y > y + h) continue;
+			var findings = warnings(row);
+			int warningColor = findings.stream().anyMatch(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Finding::blocking)
+					? 0xFFFF7777 : 0xFFFFD36B;
 
 			if (row.kind == RowKind.SUMMARY) {
 				g.drawString(font, row.sectionTitle, x + PADDING, row.y + 2, 0xFFE2E8F0, false);
 			} else if (row.kind == RowKind.SECTION) {
 				String sectionLabel = SpellEditorNodeLabels.sectionMarker(row.section)
 						+ SpellEditorLocalization.t(row.sectionTitle);
-				g.drawString(font, sectionLabel, x + PADDING, row.y + 2, 0xFF88AACC, false);
+				g.drawString(font, (findings.isEmpty() ? "" : "! ") + sectionLabel, x + PADDING, row.y + 2,
+						findings.isEmpty() ? 0xFF88AACC : warningColor, false);
 				String plus = "[+]";
 				int plusX = x + w - font.width(plus) - PADDING;
 				boolean plusHovered = mouseX >= plusX && mouseX < x + w
@@ -999,6 +1065,7 @@ public class ActionListPanel {
 					} else {
 						textColor = (isPrimary || isMultiSelected) ? 0xFFFFFF88 : getActionColor(displayAction);
 					}
+					if (!findings.isEmpty()) { label = "! " + label; if (!isDisabled) textColor = warningColor; }
 					// Italic effect for disabled: draw slightly shifted
 					if (isDisabled) {
 						label = "\u00A7o" + label; // §o = italic formatting code
@@ -1022,7 +1089,7 @@ public class ActionListPanel {
 				String branchLabel = SpellEditorNodeLabels.branchMarker(row.addTarget.branch())
 						+ SpellEditorLocalization.t(row.addLabel);
 				g.drawString(font, branchLabel, ix, row.y + 2,
-						selected ? 0xFFFFFF88 : 0xFFD8CA88, false);
+						findings.isEmpty() ? (selected ? 0xFFFFFF88 : 0xFFD8CA88) : warningColor, false);
 				String plus = "[+]";
 				int plusX = x + w - font.width(plus) - PADDING;
 				boolean plusHovered = mouseX >= plusX && mouseX < x + w
@@ -1063,6 +1130,13 @@ public class ActionListPanel {
 			g.fill(sbX + 1, thumbY, sbX + sbW - 1, thumbY + thumbH, 0x88AAAACC);
 		}
 
+		for (Row row : rows) {
+			if (row.y + ROW_HEIGHT < y || row.y > y + h) continue;
+			var findings = warnings(row);
+			if (!findings.isEmpty()) g.fill(x + 1, row.y, x + 3, row.y + ROW_HEIGHT,
+					findings.stream().anyMatch(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnostics.Finding::blocking)
+							? 0xFFFF7777 : 0xFFFFD36B);
+		}
 		g.disableScissor();
 	}
 
@@ -3260,9 +3334,7 @@ public class ActionListPanel {
 				if (!ssa.ysm().model().isBlank()) {
 					builder.append("=").append(ssa.ysm().model());
 				}
-				if (!ssa.ysm().clip().isBlank()) {
-					builder.append("@").append(ssa.ysm().clip());
-				}
+				builder.append(" x").append(ssa.ysm().maxInstances());
 				ysm = builder.toString();
 			}
 			return label + pattern + "(hp=" + ssa.health() + ")" + ysm;

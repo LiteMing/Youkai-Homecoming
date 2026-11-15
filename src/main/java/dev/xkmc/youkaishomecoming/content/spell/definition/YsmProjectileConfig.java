@@ -22,8 +22,21 @@ import net.minecraft.util.StringRepresentable;
 		float offsetUp,
 		float pitchOffset,
 		float yawOffset,
-		float tiltOffset
+		float tiltOffset,
+		String clip,
+		String preset
 ) {
+	public static final YsmProjectileConfig EMPTY = new YsmProjectileConfig(
+			ModelSource.FIXED, "", 1.0f, 0, Fallback.YH, false);
+
+	/** Source compatibility for definitions predating animation selection. */
+	public YsmProjectileConfig(ModelSource modelSource, String model,
+			float modelScale, int maxInstances, Fallback fallback, boolean acknowledgeCost,
+			float offsetForward, float offsetRight, float offsetUp,
+			float pitchOffset, float yawOffset, float tiltOffset) {
+		this(modelSource, model, modelScale, maxInstances, fallback, acknowledgeCost,
+				offsetForward, offsetRight, offsetUp, pitchOffset, yawOffset, tiltOffset, "", "");
+	}
 
 	/** Constructor for definitions without local offsets. */
 	public YsmProjectileConfig(ModelSource modelSource, String model,
@@ -70,12 +83,16 @@ import net.minecraft.util.StringRepresentable;
 			Codec.FLOAT.optionalFieldOf("offset_up", 0.0f).forGetter(YsmProjectileConfig::offsetUp),
 			Codec.FLOAT.optionalFieldOf("pitch_offset", 0.0f).forGetter(YsmProjectileConfig::pitchOffset),
 			Codec.FLOAT.optionalFieldOf("yaw_offset", 0.0f).forGetter(YsmProjectileConfig::yawOffset),
-			Codec.FLOAT.optionalFieldOf("tilt_offset", 0.0f).forGetter(YsmProjectileConfig::tiltOffset)
+			Codec.FLOAT.optionalFieldOf("tilt_offset", 0.0f).forGetter(YsmProjectileConfig::tiltOffset),
+			Codec.STRING.optionalFieldOf("clip", "").forGetter(YsmProjectileConfig::clip),
+			Codec.STRING.optionalFieldOf("preset", "").forGetter(YsmProjectileConfig::preset)
 	).apply(i, YsmProjectileConfig::new));
 
 	public YsmProjectileConfig {
 		modelSource = modelSource == null ? ModelSource.FIXED : modelSource;
 		model = model == null ? "" : model.trim();
+		clip = clip == null ? "" : clip.trim();
+		preset = preset == null ? "" : preset.trim();
 		modelScale = Float.isFinite(modelScale) ? Math.max(0.01f, Math.min(32f, modelScale)) : 1.0f;
 		maxInstances = Math.max(0, Math.min(128, maxInstances));
 		fallback = fallback == null ? Fallback.YH : fallback;
@@ -88,7 +105,7 @@ import net.minecraft.util.StringRepresentable;
 	}
 
 	public boolean enabled() {
-		return modelSource == ModelSource.FIXED && !model.isBlank() && maxInstances > 0;
+		return modelSource == ModelSource.FIXED && !model.isBlank() && maxInstances >= 0;
 	}
 
 	public YsmProjectileConfig withModel(String value) {
@@ -97,6 +114,16 @@ import net.minecraft.util.StringRepresentable;
 	}
 
 	public YsmProjectileConfig withReference(String value) { return withModel(value); }
+
+	public YsmProjectileConfig withClip(String value) {
+		return new YsmProjectileConfig(modelSource, model, modelScale, maxInstances, fallback,
+				acknowledgeCost, offsetForward, offsetRight, offsetUp, pitchOffset, yawOffset, tiltOffset, value, preset);
+	}
+
+	public YsmProjectileConfig withPreset(String value) {
+		return new YsmProjectileConfig(modelSource, model, modelScale, maxInstances, fallback,
+				acknowledgeCost, offsetForward, offsetRight, offsetUp, pitchOffset, yawOffset, tiltOffset, clip, value);
+	}
 
 	public YsmProjectileConfig withModelScale(float value) {
 		return copy(model, value, maxInstances, acknowledgeCost, offsetForward, offsetRight, offsetUp,
@@ -142,7 +169,7 @@ import net.minecraft.util.StringRepresentable;
 			boolean acknowledgeCost, float offsetForward, float offsetRight, float offsetUp,
 			float pitchOffset, float yawOffset, float tiltOffset) {
 		return new YsmProjectileConfig(modelSource, model, modelScale, maxInstances, fallback,
-				acknowledgeCost, offsetForward, offsetRight, offsetUp, pitchOffset, yawOffset, tiltOffset);
+				acknowledgeCost, offsetForward, offsetRight, offsetUp, pitchOffset, yawOffset, tiltOffset, clip, preset);
 	}
 
 	private static float finiteOffset(float value) {

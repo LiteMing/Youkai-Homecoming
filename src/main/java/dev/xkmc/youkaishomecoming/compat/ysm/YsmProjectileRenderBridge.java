@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
@@ -26,6 +27,7 @@ public final class YsmProjectileRenderBridge {
 	private static long frame;
 	private static Level level;
 	private static final Map<String, Integer> LASER_ORDINALS = new HashMap<>();
+	private static final Map<String, Integer> SHOOTER_ORDINALS = new HashMap<>();
 
 	private YsmProjectileRenderBridge() { }
 
@@ -36,6 +38,7 @@ public final class YsmProjectileRenderBridge {
 		}
 		frame++;
 		LASER_ORDINALS.clear();
+		SHOOTER_ORDINALS.clear();
 	}
 
 	public static void endFrame() {
@@ -51,6 +54,7 @@ public final class YsmProjectileRenderBridge {
 		releaseModels();
 		level = null;
 		LASER_ORDINALS.clear();
+		SHOOTER_ORDINALS.clear();
 	}
 
 	/**
@@ -65,6 +69,14 @@ public final class YsmProjectileRenderBridge {
 		return ordinal;
 	}
 
+	/** Returns a per-render-pass ordinal for Shooter entities sharing one model cap. */
+	public static int nextShooterOrdinal(ShooterEntity shooter) {
+		String key = shooter.ysmProjectileModel() + "|" + shooter.ysmProjectileMaxInstances();
+		int ordinal = SHOOTER_ORDINALS.getOrDefault(key, 0);
+		SHOOTER_ORDINALS.put(key, ordinal + 1);
+		return ordinal;
+	}
+
 	/** Returns true only when YSM consumed the draw call. */
 	public static boolean render(ItemDanmakuEntity danmaku, PoseStack pose, MultiBufferSource buffer,
 			int light, float partialTick, float x, float y, float z, int visibleOrdinal) {
@@ -76,6 +88,13 @@ public final class YsmProjectileRenderBridge {
 			int light, float partialTick, int visibleOrdinal) {
 		return render(laser, pose, buffer, light, partialTick, 0, 0, 0, visibleOrdinal,
 				laser.ysmProjectileTint());
+	}
+
+	/** Render a Shooter with the same model transforms and instance cap as danmaku. */
+	public static boolean render(ShooterEntity shooter, PoseStack pose, MultiBufferSource buffer,
+			int light, float partialTick, int visibleOrdinal) {
+		return render(target(shooter), pose, buffer, light, partialTick, 0, 0, 0,
+				visibleOrdinal, 0xffffffff);
 	}
 
 	public static boolean render(YHBaseLaserEntity laser, PoseStack pose, MultiBufferSource buffer,
@@ -96,7 +115,7 @@ public final class YsmProjectileRenderBridge {
 			warnOnce("not_installed", "YSM projectile presentation requested but OpenYSM is not installed; using YH fallback");
 			return false;
 		}
-		if (visibleOrdinal >= danmaku.maxInstances()) {
+		if (danmaku.maxInstances() > 0 && visibleOrdinal >= danmaku.maxInstances()) {
 			warnOnce("limit:" + danmaku.model(),
 					"YSM projectile instance limit reached for model '" + danmaku.model()
 							+ "'; using YH fallback for additional projectiles");
@@ -104,6 +123,7 @@ public final class YsmProjectileRenderBridge {
 		}
 		if (!probe()) return false;
 		try {
+			YSMClientCompat.register();
 			Entity source = danmaku.source();
 			RENDERED.put(source, frame);
 			pose.pushPose();
@@ -123,7 +143,11 @@ public final class YsmProjectileRenderBridge {
 				boolean projectile = reference != null && reference.kind() == ModelReference.Kind.PROJECTILE;
 				float yaw = Mth.lerp(partialTick, source.yRotO, source.getYRot());
 				float pitch = Mth.lerp(partialTick, source.xRotO, source.getXRot());
-				boolean consumed = ExternalModelRenderAPI.renderVisible(source, danmaku.model(), null, null,
+				String clip = YSMClientCompat.projectileClip(source, danmaku.model());
+				String texture = source instanceof ShooterEntity shooter ? shooter.getYsmTextureOverride() : null;
+				if (source instanceof ShooterEntity shooter && YsmClientPresentation.isPreview(shooter))
+					rip.ysm.api.client.EntityPresentationClientAPI.previewSignals(source, danmaku.model(), clip, shooter.getYsmPresentationTime());
+				boolean consumed = ExternalModelRenderAPI.renderVisible(source, danmaku.model(), texture, clip,
 						(projectile ? -yaw : yaw) + danmaku.yawOffset(),
 						(projectile ? -pitch : pitch) + danmaku.pitchOffset(), partialTick, pose,
 						tint == 0xffffffff ? buffer : new TintingBufferSource(buffer, tint), light);
@@ -207,6 +231,24 @@ public final class YsmProjectileRenderBridge {
 				float yaw = Mth.lerp(partialTick, laser.yRotO, laser.getYRot());
 				return Vec3.directionFromRotation(pitch, yaw);
 			}
+		};
+	}
+
+	private static Target target(ShooterEntity shooter) {
+		return new Target() {
+			@Override public Entity source() { return shooter; }
+			@Override public boolean hasYsmProjectile() { return shooter.hasYsmProjectile(); }
+			@Override public String model() { return shooter.ysmProjectileModel(); }
+			@Override public float modelScale() { return shooter.ysmProjectileModelScale(); }
+			@Override public int maxInstances() { return shooter.ysmProjectileMaxInstances(); }
+			@Override public float baseScale() { return 1; }
+			@Override public float offsetForward() { return shooter.ysmProjectileOffsetForward(); }
+			@Override public float offsetRight() { return shooter.ysmProjectileOffsetRight(); }
+			@Override public float offsetUp() { return shooter.ysmProjectileOffsetUp(); }
+			@Override public float pitchOffset() { return shooter.ysmProjectilePitchOffset(); }
+			@Override public float yawOffset() { return shooter.ysmProjectileYawOffset(); }
+			@Override public float tiltOffset() { return shooter.ysmProjectileTiltOffset(); }
+			@Override public Vec3 forward(float partialTick) { return shooter.getViewVector(partialTick); }
 		};
 	}
 

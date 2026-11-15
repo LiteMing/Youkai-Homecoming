@@ -763,13 +763,15 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	public void selectDanmakuTarget(LivingEntity target) {
-		if (target == player || target instanceof Player || !target.isAlive()
+		if (GrazeHelper.isForbiddenSpellAimTarget(player, target)
+				|| target == player || target instanceof Player || !target.isAlive()
 				|| target.level() != player.level() || target.isAlliedTo(player) || player.isAlliedTo(target)) return;
 		selectedDanmakuTargets.add(target.getUUID());
 	}
 
 	public boolean isSelectedDanmakuTarget(LivingEntity target) {
-		return !(target instanceof Player) && target.isAlive() && target.level() == player.level()
+		return !GrazeHelper.isForbiddenSpellAimTarget(player, target)
+				&& !(target instanceof Player) && target.isAlive() && target.level() == player.level()
 				&& !player.isAlliedTo(target) && !target.isAlliedTo(player)
 				&& selectedDanmakuTargets.contains(target.getUUID());
 	}

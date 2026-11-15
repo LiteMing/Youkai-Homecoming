@@ -96,11 +96,16 @@ public class VirtualDanmakuHolder {
 		DanmakuManager.setTrackingOverride(trackingHost);
 		ParallelTicker.tickAll(allDanmakus, () -> removeDanmaku, preheatCache);
 		if (!removeDanmaku) {
+			ArrayList<AsyncProjectile> corrections = null;
 			int w = 0;
 			for (int i = 0; i < allDanmakus.size(); i++) {
 				var e = allDanmakus.get(i);
 				if ((e.isAddedToWorld() && !e.isRemoved()) || e.isValid()) {
 					allDanmakus.set(w++, e);
+					if (e.consumeVirtualMotionSync()) {
+						if (corrections == null) corrections = new ArrayList<>();
+						corrections.add(e);
+					}
 				}
 			}
 			allDanmakus.subList(w, allDanmakus.size()).clear();
@@ -113,6 +118,7 @@ public class VirtualDanmakuHolder {
 				toBeSent.removeIf(projectile -> !projectile.isValid() || projectile.isRemoved());
 				if (!toBeSent.isEmpty()) DanmakuManager.send(trackingHost, toBeSent);
 			}
+			if (corrections != null) dev.xkmc.fastprojectileapi.render.virtual.DanmakuMotionToClient.send(trackingHost, corrections);
 		}
 		temp = null;
 		toBeSent.clear();

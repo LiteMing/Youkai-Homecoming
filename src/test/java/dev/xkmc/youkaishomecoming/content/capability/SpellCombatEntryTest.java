@@ -8,7 +8,11 @@ import dev.xkmc.l2library.serial.config.PacketHandlerWithConfig;
 import dev.xkmc.l2serial.network.SimplePacketBase;
 import dev.xkmc.youkaishomecoming.compat.stg.StgCombatMode;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlRequestToServer;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChordTest;
 import dev.xkmc.youkaishomecoming.content.client.DanmakuClientState;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
+import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
@@ -61,6 +65,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -107,7 +112,7 @@ public final class SpellCombatEntryTest {
 
 	public static void main(String[] args) throws Exception {
 		if (args.length == 0) {
-			runWithoutModRegistration();
+			runWithoutModRegistration(SpellCombatEntryTest.class);
 			return;
 		}
 		SharedConstants.tryDetectVersion();
@@ -129,8 +134,21 @@ public final class SpellCombatEntryTest {
 		items.register(new ResourceLocation("yh_test", "bomb"), bombItem);
 		items.freeze();
 		BuiltInRegistries.ITEM.freeze();
+		if (Boolean.getBoolean("yh.test.targetHighlightOnly")) {
+			testTargetHighlight();
+			System.out.println("SpellTargetHighlightTest: " + checks + " checks passed");
+			return;
+		}
+		if (Boolean.getBoolean("yh.test.spellKeyInputOnly")) {
+			ToggleKeyChordTest.main(new String[]{"loaded"});
+			testSpellKeyActions();
+			System.out.println("SpellKeyActionsTest: " + checks + " checks passed");
+			return;
+		}
 		if (Boolean.getBoolean("yh.test.classicSpellAimOnly")) {
 			testClassicSpellAimTarget();
+			testHeldCardAimTarget();
+			testNeutralHeldCardAimTarget();
 			System.out.println("ClassicSpellAimTargetTest: " + checks + " checks passed");
 			return;
 		}
@@ -146,7 +164,213 @@ public final class SpellCombatEntryTest {
 		testPvpConfirmationAndSelectedTargets();
 		testPvpRosterAndLayout();
 		testClassicSpellAimTarget();
+		testHeldCardAimTarget();
+		testNeutralHeldCardAimTarget();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
+	}
+
+	private static void testTargetHighlight() throws Exception {
+		setStatic(YHEffects.class, "BEATEN", allocate(TestEffectEntry.class));
+		CommentedConfig clientConfig = CommentedConfig.inMemory();
+		YHModConfig.CLIENT_SPEC.correct(clientConfig);
+		YHModConfig.CLIENT_SPEC.setConfig(clientConfig);
+		check("target highlight defaults on", YHStgClient.isTargetHighlightEnabled());
+		YHStgClient.setTargetHighlightEnabled(false);
+		check("client API can suppress highlight", !YHStgClient.isTargetHighlightEnabled());
+		YHStgClient.setTargetHighlightEnabled(true);
+		check("client API can release suppression", YHStgClient.isTargetHighlightEnabled());
+		YHModConfig.CLIENT.spellTargetHighlightEnabled.set(false);
+		check("client configuration remains the master switch", !YHStgClient.isTargetHighlightEnabled());
+		YHModConfig.CLIENT.spellTargetHighlightEnabled.set(true);
+		YHStgClient.setTargetHighlightEnabled(false);
+		SpellTargetHighlightClient.reset();
+		check("disconnect resets the script gate", YHStgClient.isTargetHighlightEnabled());
+
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		check("no player cannot attack", !DanmakuClientState.canUseSpellAttacks(null));
+		check("empty inventory cannot highlight", !DanmakuClientState.canUseSpellAttacks(player));
+		player.inventory.items.set(0, new ItemStack(Items.STONE));
+		player.inventory.items.set(9, card(SpellCardType.NORMAL, false));
+		check("unfinished ordinary drafts cannot highlight", !DanmakuClientState.canUseSpellAttacks(player));
+		player.inventory.items.set(9, card(SpellCardType.NORMAL, true));
+		check("usable backpack card works while holding stone", DanmakuClientState.canUseSpellAttacks(player));
+		player.experienceLevel = 0;
+		check("unaffordable ordinary spell does not qualify", !DanmakuClientState.canUseSpellAttacks(player));
+		player.experienceLevel = 1000;
+		player.cooldowns.addCooldown(item, 20);
+		check("cooling ordinary spell does not qualify", !DanmakuClientState.canUseSpellAttacks(player));
+		player.inventory.offhand.set(0, new ItemStack(bombItem));
+		check("a later ready card qualifies past a cooling card", DanmakuClientState.canUseSpellAttacks(player));
+		player.inventory.offhand.set(0, ItemStack.EMPTY);
+		player.inventory.items.set(9, card(SpellCardType.NON_SPELL, false));
+		player.experienceLevel = 0;
+		check("draft non-spell can fire without XP or an item cooldown", DanmakuClientState.canUseSpellAttacks(player));
+		player.graze.setSpellPermissionOverride(0);
+		check("forbidden casting hides the mark", !DanmakuClientState.canUseSpellAttacks(player));
+		player.graze.setSpellPermissionOverride(4);
+		player.spectator = true;
+		check("spectators do not qualify", !DanmakuClientState.canUseSpellAttacks(player));
+		player.spectator = false;
+		player.dead = true;
+		check("dead players do not qualify", !DanmakuClientState.canUseSpellAttacks(player));
+		player.dead = false;
+		player.beaten = true;
+		check("beaten players do not qualify", !DanmakuClientState.canUseSpellAttacks(player));
+		player.beaten = false;
+		player.inventory.items.set(9, ItemStack.EMPTY);
+		set(player.graze, "playerSpellActive", true);
+		check("running spell keeps its mark after spending its source or resource", DanmakuClientState.canUseSpellAttacks(player));
+		set(player.graze, "playerSpellActive", false);
+		check("ending output without another card hides the mark", !DanmakuClientState.canUseSpellAttacks(player));
+
+		TestPassive neutral = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
+		check("aimed neutral mob is highlightable", SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		YHStgClient.setTargetHighlightEnabled(false);
+		check("aim ray still finds neutral mob with highlight disabled", SpellTargetHighlightClient.findAimedTarget(player) == neutral);
+		YHStgClient.setTargetHighlightEnabled(true);
+		check("highlight does not grant damage-target selection", !player.graze.isSelectedDanmakuTarget(neutral));
+		neutral.ally = true;
+		check("target-side alliance is respected", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		neutral.ally = false;
+		player.alliedEntity = neutral;
+		check("player-side alliance is respected", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		player.alliedEntity = null;
+		neutral.unpickable = true;
+		check("unpickable targets cannot highlight", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		neutral.unpickable = false;
+		neutral.alive = false;
+		check("dead targets cannot highlight", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		neutral.alive = true;
+		neutral.positionAt(new Vec3(0, 0, GrazeHelper.SPELL_TARGET_RANGE + 1));
+		check("out-of-range targets cannot highlight", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		neutral.positionAt(new Vec3(0, 0, 6));
+		neutral.testLevel = allocate(TestSessionLevel.class);
+		check("dimension changes invalidate the target", !SpellTargetHighlightClient.isEligibleTarget(player, neutral));
+		check("self is never highlighted", !SpellTargetHighlightClient.isEligibleTarget(player, player));
+
+		TestAimShooter shooter = allocate(TestAimShooter.class);
+		shooter.testLevel = player.testLevel;
+		shooter.setOwner(player);
+		check("own shooter cannot highlight", !SpellTargetHighlightClient.isEligibleTarget(player, shooter));
+		TestAimProxy ownProxy = allocate(TestAimProxy.class);
+		ownProxy.testLevel = player.testLevel;
+		ownProxy.owner = player;
+		shooter.setOwner(ownProxy);
+		check("own shooter through the player's spell proxy cannot highlight",
+				!SpellTargetHighlightClient.isEligibleTarget(player, shooter));
+		check("YH suppresses its target mark on own proxy-fired shooters",
+				SpellTargetHighlightClient.isForbiddenSpellTarget(player, shooter));
+		check("spell proxies cannot be marked as targets", !GrazeHelper.isValidPlayerSpellTarget(player, ownProxy));
+		check("YH suppresses its target mark on spell proxies", SpellTargetHighlightClient.isForbiddenSpellTarget(player, ownProxy));
+		player.graze.selectDanmakuTarget(ownProxy);
+		check("spell proxies are rejected by the persistent target marker", !player.graze.isSelectedDanmakuTarget(ownProxy));
+		TestPlayer opponent = player();
+		shooter.setOwner(opponent);
+		player.alliedEntity = opponent;
+		check("allied shooter's owner cannot bypass friendship", !SpellTargetHighlightClient.isEligibleTarget(player, shooter));
+		player.alliedEntity = null;
+		check("enemy shooter can highlight", SpellTargetHighlightClient.isEligibleTarget(player, shooter));
+	}
+
+	private static void testSpellKeyActions() throws Exception {
+		setStatic(YoukaisHomecoming.class, "HANDLER", allocate(TestPackets.class));
+		setStatic(YHEffects.class, "BEATEN", allocate(TestEffectEntry.class));
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		TestPassive aimed = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
+		player.inventory.items.set(0, new ItemStack(bombItem));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("X casts outside combat and classic mode", bombItem.casts == 1
+				&& !player.graze.isInDanmakuCombat() && !ClassicControlService.isEnabled(player));
+		check("ordinary X keeps survival payment and cooldown", bombItem.consume && bombItem.cooldown);
+		check("ordinary X does not invoke Bomb erasure", player.graze.manualErases == 0);
+		check("ordinary X explicitly selects an aimed neutral mob before casting",
+				player.graze.isSelectedDanmakuTarget(aimed) && GrazeHelper.isValidPlayerSpellTarget(player, aimed)
+				&& GrazeHelper.isUntargetedPlayerSpellTarget(player, aimed));
+		player.cooldowns.addCooldown(bombItem, 20);
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("X respects cooldown", bombItem.casts == 1);
+		player.cooldowns.removeCooldown(bombItem);
+		player.graze.setSpellPermissionOverride(0);
+		TestPassive forbidden = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("X respects permission zero", bombItem.casts == 1);
+		check("forbidden X does not mark a neutral mob", !player.graze.isSelectedDanmakuTarget(forbidden));
+		player.graze.setSpellPermissionOverride(4);
+		player.abilities.instabuild = true;
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("creative X uses the normal free cast", bombItem.casts == 2 && !bombItem.consume);
+		player.abilities.instabuild = false;
+		player.spectator = true;
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("spectator cannot cast", bombItem.casts == 2);
+		player.spectator = false;
+		player.dead = true;
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("dead player cannot cast", bombItem.casts == 2);
+		player.dead = false;
+		set(player.graze, "forcedDanmakuCombat", true);
+		player.graze.setBomb(100);
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.CAST_NEXT_SPELL);
+		check("combat X still uses the manual Bomb path", bombItem.casts == 3 && player.graze.manualErases == 1);
+		set(player.graze, "forcedDanmakuCombat", false);
+		player.inventory.items.set(0, card(SpellCardType.NON_SPELL, true));
+		player.graze.setSpellPermissionOverride(0);
+		forbidden = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_ON);
+		check("ordinary Z respects the real non-spell permission gate",
+				player.graze.getActiveNonSpellCardKey() == null && player.lastMessage.getContents() instanceof TranslatableContents message
+				&& message.getKey().equals("youkaishomecoming.tooltip.spell_permission_forbidden"));
+		check("forbidden Z does not mark a neutral mob", !player.graze.isSelectedDanmakuTarget(forbidden));
+		player.graze.setSpellPermissionOverride(4);
+		ForgeRegistry<Item> items = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
+		items.unfreeze();
+		((MappedRegistry<Item>) BuiltInRegistries.ITEM).unfreeze();
+		var heldItem = new TestHeldNonSpellItem();
+		items.register(new ResourceLocation("yh_test", "held_non_spell"), heldItem);
+		items.freeze();
+		BuiltInRegistries.ITEM.freeze();
+		ItemStack held = DynamicSpellItem.createStack(heldItem,
+				DynamicSpellItem.getSpellId(player.inventory.items.get(0)), false);
+		player.inventory.items.set(0, held);
+		player.cooldowns.addCooldown(heldItem, 20);
+		TestPassive nonSpellTarget = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_ON);
+		check("ordinary Z starts held non-spell without item cooldown", heldItem.casts == 1
+				&& player.graze.isNonSpellActive(GrazeHelper.spellCardKey(held)));
+		check("Z preserves survival payment and disables item cooldown", heldItem.consume && !heldItem.cooldown);
+		check("ordinary Z explicitly selects an aimed neutral mob",
+				player.graze.isSelectedDanmakuTarget(nonSpellTarget)
+				&& GrazeHelper.isValidPlayerSpellTarget(player, nonSpellTarget));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_ON);
+		check("duplicate ON does not toggle off or restart", heldItem.casts == 1);
+		var proxy = allocate(TestNonSpellProxy.class);
+		SpellContainer.trackProxy(player, proxy, GrazeHelper.spellCardKey(held));
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_OFF);
+		check("ordinary Z release clears its active marker", player.graze.getActiveNonSpellCardKey() == null);
+		check("ordinary Z release stops generation and preserves emitted danmaku", !proxy.isGenerating() && !proxy.isRemoved());
+		player.abilities.instabuild = true;
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_ON);
+		check("creative Z uses free held fire", heldItem.casts == 2 && !heldItem.consume);
+		player.spectator = true;
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_OFF);
+		check("OFF remains available after eligibility changes", player.graze.getActiveNonSpellCardKey() == null);
+		ClassicControlService.handleInput(player, ClassicControlRequestToServer.NON_SPELL_ON);
+		check("spectator cannot start Z", heldItem.casts == 2);
+	}
+
+	private static final class TestHeldNonSpellItem extends DynamicSpellItem {
+		int casts;
+		boolean consume, cooldown;
+		TestHeldNonSpellItem() { super(new Item.Properties()); }
+		@Override public boolean castSpell(ItemStack stack, Player player, boolean consume, boolean cooldown) {
+			casts++;
+			this.consume = consume;
+			this.cooldown = cooldown;
+			GrazeCapability.HOLDER.get(player).setActiveNonSpellCard(GrazeHelper.spellCardKey(stack));
+			return true;
+		}
 	}
 
 	private static void testClassicSpellAimTarget() throws Exception {
@@ -224,6 +448,207 @@ public final class SpellCombatEntryTest {
 		ClassicControlService.clearAll();
 	}
 
+	private static void testHeldCardAimTarget() throws Exception {
+		ClassicControlService.clearAll();
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		TestSessionLevel level = (TestSessionLevel) player.testLevel;
+		ItemStack stack = card(SpellCardType.NON_SPELL, true);
+		player.inventory.items.set(0, stack);
+		TestAimEnemy first = allocate(TestAimEnemy.class), second = allocate(TestAimEnemy.class);
+		first.testLevel = second.testLevel = level;
+		first.setUUID(UUID.randomUUID());
+		second.setUUID(UUID.randomUUID());
+		first.positionAt(new Vec3(0, 0, 6));
+		second.positionAt(new Vec3(6, 0, 0));
+		level.entities = new java.util.HashMap<>(Map.of(first.getUUID(), first, second.getUUID(), second));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("held-card aim requires running output", ClassicControlService.getSpellAimTarget(player) == null);
+		TestNonSpellProxy attack = allocate(TestNonSpellProxy.class);
+		Field owner = DanmakuProxyEntity.class.getDeclaredField("ownerPlayer");
+		owner.setAccessible(true);
+		owner.set(attack, player);
+		SpellContainer.trackProxy(player, attack, GrazeHelper.spellCardKey(stack));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("modern non-spell acquires held-card ray target", ClassicControlService.getSpellAimTarget(player) == first);
+		var shooter = allocate(dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity.class);
+		shooter.setOwner(player);
+		check("existing player shooter observes held-card aim", shooter.targetEntity() == first);
+		player.setYRot(-90);
+		player.setYHeadRot(-90);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("running non-spell switches to new highlighted enemy", ClassicControlService.getSpellAimTarget(player) == second
+				&& attack.targetEntity() == second && attack.target().equals(second.getEyePosition()));
+		check("existing shooter follows changed held-card aim", shooter.targetEntity() == second);
+		player.setYRot(180);
+		player.setYHeadRot(180);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("looking away preserves last held-card lock", ClassicControlService.getSpellAimTarget(player) == second);
+		player.setYRot(0);
+		player.setYHeadRot(0);
+		first.ally = true;
+		item.inventoryTick(stack, level, player, 0, true);
+		check("highlighted ally cannot replace enemy lock", ClassicControlService.getSpellAimTarget(player) == second);
+		first.ally = false;
+		set(player.graze, "forcedDanmakuCombat", true);
+		ClassicControlService.setEnabled(player, true);
+		ClassicControlService.setSpellAimTarget(player, first);
+		check("explicit classic focus keeps priority over card aim", ClassicControlService.getSpellAimTarget(player) == first);
+		ClassicControlService.setSpellAimTarget(player, null);
+		check("releasing explicit focus restores held-card aim", ClassicControlService.getSpellAimTarget(player) == second);
+		ClassicControlService.setEnabled(player, false);
+		attack.stopGenerationPreserveDanmaku();
+		check("draining non-spell does not retain card aim", ClassicControlService.getSpellAimTarget(player) == null);
+		TestCardProxy spell = allocate(TestCardProxy.class);
+		spell.player = player;
+		owner.set(spell, player);
+		SpellContainer.trackProxy(player, spell, "yh_test:held_spell");
+		item.inventoryTick(stack, level, player, 0, false);
+		check("unselected card does not change lock", ClassicControlService.getSpellAimTarget(player) == null);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("running spell also acquires held-card aim", ClassicControlService.getSpellAimTarget(player) == first
+				&& spell.targetEntity() == first && spell.target().equals(first.getEyePosition()));
+		ClassicControlService.reset(player);
+		check("reset clears held-card aim", ClassicControlService.getSpellAimTarget(player) == null);
+		ClassicControlService.clearAll();
+	}
+
+	private static TestPassive passive(TestSessionLevel level, Vec3 position) throws Exception {
+		TestPassive target = allocate(TestPassive.class);
+		target.testLevel = level;
+		target.alive = true;
+		target.setUUID(UUID.randomUUID());
+		target.positionAt(position);
+		level.entities = new java.util.HashMap<>(Map.of(target.getUUID(), target));
+		return target;
+	}
+
+	private static void testNeutralHeldCardAimTarget() throws Exception {
+		ClassicControlService.clearAll();
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		TestSessionLevel level = (TestSessionLevel) player.testLevel;
+		ItemStack stack = card(SpellCardType.NON_SPELL, true);
+		player.inventory.items.set(0, stack);
+		TestPassive target = passive(level, new Vec3(0, 0, 6));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("merely holding a card does not mark neutral mobs", !player.graze.isSelectedDanmakuTarget(target));
+		var attack = allocate(TestNonSpellProxy.class);
+		Field owner = DanmakuProxyEntity.class.getDeclaredField("ownerPlayer");
+		owner.setAccessible(true);
+		owner.set(attack, player);
+		SpellContainer.trackProxy(player, attack, GrazeHelper.spellCardKey(stack));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("active non-spell locks an unselected neutral mob", ClassicControlService.getSpellAimTarget(player) == target);
+		check("neutral lock reaches the running proxy", attack.targetEntity() == target
+				&& attack.target().equals(target.getEyePosition()));
+		check("neutral lock also enables collision and final damage", GrazeHelper.isUntargetedPlayerSpellTarget(player, target)
+				&& player.graze.shouldHurt(target));
+		var shooter = allocate(dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity.class);
+		shooter.setOwner(player);
+		check("existing Shooter observes the neutral lock", shooter.targetEntity() == target);
+		TestPassive next = passive(level, new Vec3(6, 0, 0));
+		level.entities.put(target.getUUID(), target);
+		player.setYRot(-90);
+		player.setYHeadRot(-90);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("active non-spell switches to a new neutral mob", ClassicControlService.getSpellAimTarget(player) == next
+				&& shooter.targetEntity() == next);
+		player.setYRot(0);
+		player.setYHeadRot(0);
+		TestPassive ally = passive(level, new Vec3(0, 0, 5));
+		ally.ally = true;
+		level.entities.put(next.getUUID(), next);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("target-side ally cannot be marked or replace lock", !player.graze.isSelectedDanmakuTarget(ally)
+				&& ClassicControlService.getSpellAimTarget(player) == next);
+		ally.ally = false;
+		player.alliedEntity = ally;
+		item.inventoryTick(stack, level, player, 0, true);
+		check("player-side ally cannot be marked", !player.graze.isSelectedDanmakuTarget(ally));
+		player.alliedEntity = null;
+		ally.unpickable = true;
+		item.inventoryTick(stack, level, player, 0, true);
+		check("unpickable neutral cannot be marked", !player.graze.isSelectedDanmakuTarget(ally));
+		ally.unpickable = false;
+		ally.alive = false;
+		item.inventoryTick(stack, level, player, 0, true);
+		check("dead neutral cannot be locked", ClassicControlService.getSpellAimTarget(player) == next);
+		ally.alive = true;
+		// Exercise denial before output cleanup; the public setter aborts all proxies immediately.
+		set(player.graze, "spellPermissionOverride", 0);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("permission zero cannot mark a new neutral mob", !player.graze.isSelectedDanmakuTarget(ally));
+		player.graze.setSpellPermissionOverride(4);
+		ally.testLevel = allocate(TestSessionLevel.class);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("cross-dimension neutral cannot replace the lock", ClassicControlService.getSpellAimTarget(player) == next);
+		ally.testLevel = level;
+		ally.positionAt(new Vec3(0, 0, GrazeHelper.SPELL_TARGET_RANGE + 2));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("out-of-range neutral cannot be marked", !player.graze.isSelectedDanmakuTarget(ally));
+		TestPlayer opponent = player();
+		opponent.testLevel = level;
+		opponent.testPosition = new Vec3(0, 0, 4);
+		opponent.setBoundingBox(new AABB(-0.3, 0, 3.7, 0.3, 1.8, 4.3));
+		level.entities = new java.util.HashMap<>(Map.of(opponent.getUUID(), opponent, next.getUUID(), next));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("aim cannot bypass PvP consent", ClassicControlService.getSpellAimTarget(player) == next
+				&& !player.graze.hasPlayerOpponent(opponent.getUUID()));
+		TestAimShooter ownShooter = allocate(TestAimShooter.class);
+		ownShooter.testLevel = level;
+		ownShooter.setUUID(UUID.randomUUID());
+		ownShooter.setOwner(player);
+		ownShooter.setBoundingBox(new AABB(-0.3, 0, 4.7, 0.3, 1.8, 5.3));
+		level.entities = new java.util.HashMap<>(Map.of(ownShooter.getUUID(), ownShooter, next.getUUID(), next));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("own Shooter cannot be marked or locked", !player.graze.isSelectedDanmakuTarget(ownShooter)
+				&& ClassicControlService.getSpellAimTarget(player) == next);
+		ownShooter.setOwner(opponent);
+		player.alliedEntity = opponent;
+		item.inventoryTick(stack, level, player, 0, true);
+		check("allied owner's Shooter cannot be marked", !player.graze.isSelectedDanmakuTarget(ownShooter));
+		player.alliedEntity = null;
+		attack.stopGenerationPreserveDanmaku();
+		check("stopping non-spell clears neutral lock", ClassicControlService.getSpellAimTarget(player) == null);
+		var spell = allocate(TestCardProxy.class);
+		spell.player = player;
+		owner.set(spell, player);
+		SpellContainer.trackProxy(player, spell, "yh_test:neutral_spell");
+		TestPassive spellTarget = passive(level, new Vec3(0, 0, 7));
+		item.inventoryTick(stack, level, player, 0, true);
+		check("active spell can also select a fresh neutral mob", ClassicControlService.getSpellAimTarget(player) == spellTarget
+				&& spell.targetEntity() == spellTarget);
+		var proxy = allocate(TestNonSpellProxy.class);
+		proxy.setBoundingBox(new AABB(-0.3, 0, 1.7, 0.3, 1.8, 2.3));
+		proxy.setUUID(UUID.randomUUID());
+		level.entities.put(proxy.getUUID(), proxy);
+		item.inventoryTick(stack, level, player, 0, true);
+		check("invisible spell proxy cannot intercept the aim ray", ClassicControlService.getSpellAimTarget(player) == spellTarget);
+		ClassicControlService.reset(player);
+		check("reset clears the neutral lock", ClassicControlService.getSpellAimTarget(player) == null);
+		ClassicControlService.clearAll();
+	}
+
+	private static final class TestAimShooter extends dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity {
+		ServerLevel testLevel;
+		private TestAimShooter() { super(null, null); }
+		@Override public Level level() { return testLevel; }
+		@Override public Vec3 position() { return new Vec3(0, 0, 5); }
+		@Override public boolean isAlive() { return true; }
+		@Override public boolean isPickable() { return true; }
+		@Override public boolean isAlliedTo(Entity entity) { return false; }
+	}
+
+	private static final class TestAimProxy extends TestNonSpellProxy {
+		TestPlayer owner;
+		ServerLevel testLevel;
+		private TestAimProxy() { super(); }
+		@Override public Level level() { return testLevel; }
+		@Override public boolean isAlive() { return true; }
+		@Override public boolean isOwnedBy(Player player) { return player == owner; }
+	}
+
 	private static final class TestAimEnemy extends net.minecraft.world.entity.monster.Zombie {
 		ServerLevel testLevel;
 		Vec3 testPosition;
@@ -234,6 +659,8 @@ public final class SpellCombatEntryTest {
 			Field position = Entity.class.getDeclaredField("position");
 			position.setAccessible(true);
 			position.set(this, value);
+			setBoundingBox(new AABB(value.x - 0.3, value.y - 0.3, value.z - 0.3,
+					value.x + 0.3, value.y + 1.8, value.z + 0.3));
 		}
 		@Override public Level level() { return testLevel; }
 		@Override public Vec3 position() { return testPosition; }
@@ -512,11 +939,22 @@ public final class SpellCombatEntryTest {
 
 	private static final class TestPassive extends net.minecraft.world.entity.animal.Cow {
 		ServerLevel testLevel;
-		boolean alive;
+		boolean alive, ally, unpickable;
+		Vec3 testPosition;
 		private TestPassive() { super(null, null); }
+		void positionAt(Vec3 value) throws Exception {
+			testPosition = value;
+			Field position = Entity.class.getDeclaredField("position");
+			position.setAccessible(true);
+			position.set(this, value);
+			setBoundingBox(new AABB(value.x - 0.3, value.y - 0.3, value.z - 0.3,
+					value.x + 0.3, value.y + 1.8, value.z + 0.3));
+		}
 		@Override public Level level() { return testLevel; }
+		@Override public Vec3 position() { return testPosition == null ? Vec3.ZERO : testPosition; }
 		@Override public boolean isAlive() { return alive; }
-		@Override public boolean isAlliedTo(Entity entity) { return false; }
+		@Override public boolean isPickable() { return !unpickable; }
+		@Override public boolean isAlliedTo(Entity entity) { return ally; }
 		@Override public boolean canBeHitByProjectile() { return true; }
 		@Override public Vec3 getDeltaMovement() { return Vec3.ZERO; }
 	}
@@ -552,9 +990,12 @@ public final class SpellCombatEntryTest {
 
 	private static final class TestBombItem extends Item implements ISpellItem {
 		int casts;
+		boolean consume, cooldown;
 		TestBombItem() { super(new Item.Properties()); }
 		@Override public boolean castSpell(ItemStack stack, net.minecraft.world.entity.player.Player player, boolean consume, boolean cooldown) {
 			casts++;
+			this.consume = consume;
+			this.cooldown = cooldown;
 			return true;
 		}
 	}
@@ -626,6 +1067,11 @@ public final class SpellCombatEntryTest {
 		private TestSessionLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
 		@Override public Entity getEntity(UUID id) { return entities.get(id); }
 		@Override public long getGameTime() { return time; }
+		@Override public List<Entity> getEntities(Entity except, AABB box, Predicate<? super Entity> predicate) {
+			if (entities == null) return List.of();
+			return entities.values().stream().filter(entity -> entity != except
+					&& entity.getBoundingBox().intersects(box) && predicate.test(entity)).toList();
+		}
 		@Override public <T extends Entity> List<T> getEntitiesOfClass(Class<T> type, AABB box, Predicate<? super T> predicate) {
 			return List.of();
 		}
@@ -875,9 +1321,9 @@ public final class SpellCombatEntryTest {
 		}
 	}
 
-	private static final class TestNonSpellProxy extends DanmakuProxyEntity {
+	private static class TestNonSpellProxy extends DanmakuProxyEntity {
 		int erases;
-		private TestNonSpellProxy() { super(null, null); }
+		protected TestNonSpellProxy() { super(null, null); }
 		@Override public SpellCardType cardType() { return SpellCardType.NON_SPELL; }
 		@Override public void eraseAllDanmaku(net.minecraft.world.entity.player.Player player) { erases++; }
 	}
@@ -907,6 +1353,10 @@ public final class SpellCombatEntryTest {
 		player.setId(nextEntityId++);
 		player.cooldowns = new ItemCooldowns();
 		player.testPosition = Vec3.ZERO;
+		Field position = Entity.class.getDeclaredField("position");
+		position.setAccessible(true);
+		position.set(player, Vec3.ZERO);
+		player.setBoundingBox(new AABB(-0.3, 0, -0.3, 0.3, 1.8, 0.3));
 		return player;
 	}
 
@@ -917,6 +1367,8 @@ public final class SpellCombatEntryTest {
 		TestGraze graze;
 		ConditionalData conditional;
 		boolean operator;
+		boolean spectator, dead, beaten;
+		Entity alliedEntity;
 		Component lastMessage;
 		ItemCooldowns cooldowns;
 		int sounds;
@@ -932,19 +1384,22 @@ public final class SpellCombatEntryTest {
 		@Override public ItemStack getItemInHand(InteractionHand hand) {
 			return hand == InteractionHand.MAIN_HAND ? inventory.items.get(0) : inventory.offhand.get(0);
 		}
+		@Override public ItemStack getMainHandItem() { return getItemInHand(InteractionHand.MAIN_HAND); }
+		@Override public ItemStack getOffhandItem() { return getItemInHand(InteractionHand.OFF_HAND); }
 		@Override public void displayClientMessage(Component text, boolean actionBar) { lastMessage = text; }
 		@Override public boolean hasPermissions(int level) { return operator; }
-		@Override public boolean isAlive() { return true; }
-		@Override public boolean isSpectator() { return false; }
+		@Override public boolean isAlive() { return !dead; }
+		@Override public boolean isSpectator() { return spectator; }
 		@Override public boolean isShiftKeyDown() { return false; }
-		@Override public boolean hasEffect(MobEffect effect) { return false; }
+		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
 		@Override public ItemCooldowns getCooldowns() { return cooldowns; }
 		@Override public double getAttributeValue(Attribute attribute) { return 0; }
 		@Override public Vec3 position() { return testPosition; }
 		@Override public net.minecraft.core.BlockPos blockPosition() { return net.minecraft.core.BlockPos.containing(testPosition); }
 		@Override public double distanceToSqr(Entity entity) { return position().distanceToSqr(entity.position()); }
 		@Override public boolean isAlliedTo(Entity entity) {
-			return entity == this || entity instanceof TestPlayer other && team != null && team.isAlliedTo(other.team);
+			return entity == this || entity == alliedEntity
+					|| entity instanceof TestPlayer other && team != null && team.isAlliedTo(other.team);
 		}
 		@Override public net.minecraft.world.scores.PlayerTeam getTeam() { return team; }
 		@Override public com.mojang.authlib.GameProfile getGameProfile() {
@@ -963,6 +1418,11 @@ public final class SpellCombatEntryTest {
 	}
 
 	private static final class TestGraze extends GrazeCapability {
+		int manualErases;
+		@Override public int eraseActiveDanmaku(double radius, boolean sessionsOnly) {
+			manualErases++;
+			return super.eraseActiveDanmaku(radius, sessionsOnly);
+		}
 		@Override public void sync() {}
 	}
 
@@ -1010,7 +1470,7 @@ public final class SpellCombatEntryTest {
 	}
 
 	/** Supply Forge's capability-token type names and omit mod entrypoint registration. */
-	private static void runWithoutModRegistration() throws Exception {
+	public static void runWithoutModRegistration(Class<?> test) throws Exception {
 		URL[] urls = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator)).map(path -> {
 			try { return Path.of(path).toUri().toURL(); }
 			catch (IOException error) { throw new IllegalArgumentException(error); }
@@ -1061,7 +1521,7 @@ public final class SpellCombatEntryTest {
 			}
 		}) {
 			Thread.currentThread().setContextClassLoader(loader);
-			loader.loadClass(SpellCombatEntryTest.class.getName()).getMethod("main", String[].class)
+			loader.loadClass(test.getName()).getMethod("main", String[].class)
 					.invoke(null, (Object) new String[]{"loaded"});
 		} finally {
 			Thread.currentThread().setContextClassLoader(previous);

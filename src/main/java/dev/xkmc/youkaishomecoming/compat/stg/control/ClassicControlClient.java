@@ -1,7 +1,6 @@
 package dev.xkmc.youkaishomecoming.compat.stg.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.compat.stg.event.ClassicControlModeEvent;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -60,7 +59,7 @@ public final class ClassicControlClient {
 			if (minecraft.player != null) minecraft.player.setSprinting(false);
 		}
 		enabled = value;
-		if (!value) nonSpellHeldSent = false;
+		// Keep the held edge across mode syncs so the next tick can send OFF.
 		if (previous != value) {
 			MinecraftForge.EVENT_BUS.post(new ClassicControlModeEvent(previous, value));
 		}
@@ -68,6 +67,7 @@ public final class ClassicControlClient {
 	}
 
 	private static void showNotice(int notice) {
+		if (!YHModConfig.CLIENT.combatControlNoticesEnabled.get()) return;
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null) return;
 		Component message = switch (notice) {
@@ -82,6 +82,15 @@ public final class ClassicControlClient {
 			default -> null;
 		};
 		if (message != null) minecraft.player.displayClientMessage(message, true);
+	}
+
+	/** Filter only routine notices; errors and PvP invitation/confirmation messages remain visible. */
+	public static boolean isControlModeNotice(Component message) {
+		if (!(message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents contents)) return false;
+		String key = contents.getKey();
+		return key.equals(YHLangData.STG_ENTER.key()) || key.equals(YHLangData.STG_EXIT.key())
+				|| key.equals(YHLangData.CLASSIC_CONTROL_ENABLED.key()) || key.equals(YHLangData.CLASSIC_CONTROL_DISABLED.key())
+				|| key.equals(YHLangData.CLASSIC_CONTROL_AVAILABLE.key());
 	}
 
 	public static void handleKey(InputEvent.Key event) {
@@ -108,7 +117,7 @@ public final class ClassicControlClient {
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 			standardCastSent = true;
 		}
-		if (enabled && !standardCastSent && ControlKey.CLASSIC_NEXT_SPELL.matches(event)) {
+		if (configuredSpellKeysEnabled() && !standardCastSent && ControlKey.CLASSIC_NEXT_SPELL.matches(event)) {
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 		}
 	}
@@ -117,15 +126,15 @@ public final class ClassicControlClient {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null || minecraft.level == null) {
 			COMBAT_TOGGLE.reset();
+			nonSpellHeldSent = false;
 			setEnabled(false, ClassicControlSyncToClient.NOTICE_NONE);
 			return;
 		}
 		if (minecraft.screen != null || !minecraft.isWindowActive()) COMBAT_TOGGLE.reset();
 		else COMBAT_TOGGLE.releaseIfUp(key -> InputConstants.isKeyDown(minecraft.getWindow().getWindow(), key));
-		boolean held = minecraft.screen == null
-				&& GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()
+		boolean held = minecraft.screen == null && minecraft.isWindowActive()
 				&& (FIRE_NON_SPELL.isDown()
-				|| enabled && ControlKey.CLASSIC_NON_SPELL.isDown(minecraft));
+				|| configuredSpellKeysEnabled() && ControlKey.CLASSIC_NON_SPELL.isDown(minecraft));
 		if (held == nonSpellHeldSent) return;
 		nonSpellHeldSent = held;
 		send(held ? ClassicControlRequestToServer.NON_SPELL_ON
@@ -133,6 +142,7 @@ public final class ClassicControlClient {
 	}
 
 	public static void applyMovement(MovementInputUpdateEvent event) {
+		if (dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(event.getEntity())) return;
 		Minecraft minecraft = Minecraft.getInstance();
 		if (!enabled || minecraft.player == null || event.getEntity() != minecraft.player
 				|| minecraft.screen != null) return;
@@ -175,6 +185,10 @@ public final class ClassicControlClient {
 
 	public static boolean isEnabled() {
 		return enabled;
+	}
+
+	static boolean configuredSpellKeysEnabled() {
+		return enabled || !YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.get();
 	}
 
 	public static Component combatToggleHint() {

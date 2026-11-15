@@ -13,6 +13,11 @@ public class SmallFairyEntity extends FairyEntity implements UntargetedPlayerSpe
 	}
 
 	@Override
+	protected void registerCombatGoals() {
+		registerCombatGoals(false);
+	}
+
+	@Override
 	protected DanmakuDeathMode defaultDanmakuDeathMode() {
 		return DanmakuDeathMode.DRAIN;
 	}

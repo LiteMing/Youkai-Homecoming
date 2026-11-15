@@ -23,6 +23,18 @@ public final class YHStgApi {
 	private static final int POWER_UNIT = 100;
 	private static final int POINTS_UNIT = 100;
 
+	public static void grantDanmakuProtection(LivingEntity entity, String source, int ticks) {
+		dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection.grant(entity, source, ticks);
+	}
+
+	public static void clearDanmakuProtection(LivingEntity entity, String source) {
+		dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection.clear(entity, source);
+	}
+
+	public static boolean hasDanmakuProtection(LivingEntity entity) {
+		return dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection.isProtected(entity);
+	}
+
 	private YHStgApi() {
 	}
 

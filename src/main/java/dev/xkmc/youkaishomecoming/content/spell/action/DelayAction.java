@@ -37,7 +37,7 @@ public record DelayAction(NumberProvider delayTicks, List<SpellAction> body) imp
 		} else {
 			// Schedule for future execution (pure temporal delay)
 			ctx.runtime().scheduleDelayed(ctx.totalTick() + delay, body, ctx.holder(),
-					ctx.callbackContext().orElse(null));
+					ctx.callbackContext().orElse(null), ctx.protectionSource());
 		}
 	}
 }

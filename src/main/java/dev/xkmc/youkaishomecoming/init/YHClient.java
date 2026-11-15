@@ -198,8 +198,15 @@ public class YHClient {
 		}
 	}
 
+	private static int clientResourceGeneration;
+
+	public static int clientResourceGeneration() {
+		return clientResourceGeneration;
+	}
+
 	@SubscribeEvent
 	public static void registerReloadListener(RegisterClientReloadListenersEvent event) {
+		event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> clientResourceGeneration++);
 		event.registerReloadListener((ResourceManagerReloadListener)
 				dev.xkmc.youkaishomecoming.content.spell.preview.SpellEditorLocalization::onResourceReload);
 		event.registerReloadListener((ResourceManagerReloadListener) SpellTitleRenderer::onResourceReload);

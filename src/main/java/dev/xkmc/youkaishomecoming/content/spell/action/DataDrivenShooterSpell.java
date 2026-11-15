@@ -89,4 +89,8 @@ public class DataDrivenShooterSpell extends SpellCard {
 		tick = 0;
 		runtime.reset();
 	}
+
+	public boolean ownsRuntime(SpellRuntime candidate) {
+		return runtime == candidate;
+	}
 }

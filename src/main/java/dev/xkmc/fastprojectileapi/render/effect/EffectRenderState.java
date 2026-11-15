@@ -36,6 +36,8 @@ public final class EffectRenderState implements AutoCloseable {
 	private final int textureBinding = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 	private final ShaderInstance shader = RenderSystem.getShader();
 	private final Matrix4f projection = new Matrix4f(RenderSystem.getProjectionMatrix());
+	private final Matrix4f textureMatrix = new Matrix4f(RenderSystem.getTextureMatrix());
+	private final int shaderTexture0 = RenderSystem.getShaderTexture(0);
 	private final VertexSorting sorting = RenderSystem.getVertexSorting();
 	private final float[] color = RenderSystem.getShaderColor().clone();
 	private final float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
@@ -66,6 +68,8 @@ public final class EffectRenderState implements AutoCloseable {
 		RenderSystem.setShaderColor(color[0], color[1], color[2], color[3]);
 		RenderSystem.setShaderFogStart(fogStart); RenderSystem.setShaderFogEnd(fogEnd);
 		RenderSystem.setShader(() -> shader); GlStateManager._glUseProgram(program);
+		RenderSystem.setTextureMatrix(textureMatrix);
+		RenderSystem.setShaderTexture(0, shaderTexture0);
 		if (depthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
 		RenderSystem.depthMask(depthWrite); RenderSystem.depthFunc(depthFunc);
 		if (cull) RenderSystem.enableCull(); else RenderSystem.disableCull();

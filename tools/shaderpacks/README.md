@@ -8,7 +8,7 @@ Client config `shaderEmissionCompatibility` (default `true`, shown as **Shader
 Emission Compatibility**) controls both exports below. It affects only the local
 client and can be changed without restarting. Disabling returns transparent idle
 textures, stops supplemental depth capture/replay, and keeps normal projectile
-rendering and the spell-circle final overlay. An adapted shader pack is still
+rendering and the spell-circle/world-card final overlay. An adapted shader pack is still
 required for bloom; this switch does not inject rules into arbitrary packs.
 
 ## Spell-circle texture contract (0.37.3)
@@ -21,6 +21,12 @@ customTexture.yhSpellCircle = youkaishomecoming:textures/effect/spell_circle_ove
 
 The corresponding GLSL uniform is `sampler2D yhSpellCircle`.
 
+Since the 0.38.0 card-rendering revision, this same texture also includes dynamic
+spell-card world meshes: casting presentations, certification cards, third-person
+held cards, dropped cards and item frames. Inventory and first-person hand cards
+retain their own rendering stages and are not exported. The texture name and
+color/alpha contract remain unchanged; existing consumers need no new sampler.
+
 - Size: the main render target, native OpenGL screen orientation. Idle/unavailable
   frames return a transparent 1×1 texture. Check `textureSize` before compositing;
   when YH is absent the texture manager may provide a missing-texture image.
@@ -29,7 +35,9 @@ The corresponding GLSL uniform is `sampler2D yhSpellCircle`.
 - Alpha: accumulated coverage, including spell/Life fades. Unpremultiply before
   converting the color to linear radiance, then multiply the result by alpha once.
 - Depth: tested against an owned copy of the world depth taken before translucent
-  terrain. Solid occluders hide circles; later glass/water do not.
+  terrain. Solid occluders hide circles and world cards; later glass/water do not.
+  Card faces retain depth writes for vanilla equal-depth foil, but only into this
+  private depth copy. They never write back to the world depth texture.
 - Lifetime: current world frame only, cleared on frame start, resource reload and
   logout. Never cache the GL texture name across frames or own/delete it.
 - Timing: prepared just before Oculus's composite passes, after world shader
@@ -94,6 +102,7 @@ samples retain their original inputs. Repatching an already adapted ZIP is
 idempotent, including upgrading the earlier circle-only adapter.
 
 Hidden OpenGL checks validate the actual mod shader/JSON, the adapter function,
-depth occlusion, alpha, texture ownership, frame reset, linear projectile blending,
+depth occlusion, alpha, texture ownership, card-only export/fallback, equal-depth
+card foil, texture-state restoration, frame reset, linear projectile blending,
 sphere prepass, deferred multi-material cores and mipmapped bloom. Minecraft + Oculus +
 the selected pack still require manual visual acceptance.

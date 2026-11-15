@@ -1,6 +1,8 @@
 package dev.xkmc.youkaishomecoming.compat.stg.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.electronwill.nightconfig.core.CommentedConfig;
+import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.KeyMapping;
 import org.lwjgl.glfw.GLFW;
 
@@ -11,10 +13,11 @@ public final class ToggleKeyChordTest {
 
 	private static int checks;
 
-	public static void main(String[] args) {
+	public static void main(String[] args) throws Exception {
 		testKeyEdges();
 		testRebindingAndFocus();
 		testConflictingBindings();
+		testSpellKeyConfig();
 		System.out.println("ToggleKeyChordTest: all " + checks + " checks passed");
 	}
 
@@ -34,6 +37,41 @@ public final class ToggleKeyChordTest {
 		check("release ends consumption", chord.handle(key, GLFW.GLFW_RELEASE, key, false) == CONSUMED);
 		check("plain F works after the chord", chord.handle(key, GLFW.GLFW_PRESS, key, false) == IGNORED);
 		check("next chord press can exit combat", chord.handle(key, GLFW.GLFW_PRESS, key, true) == TRIGGERED);
+	}
+
+	private static void testSpellKeyConfig() throws Exception {
+		CommentedConfig config = CommentedConfig.inMemory();
+		YHModConfig.CLIENT_SPEC.correct(config);
+		YHModConfig.CLIENT_SPEC.setConfig(config);
+		check("control notices are quiet by default", !YHModConfig.CLIENT.combatControlNoticesEnabled.get());
+		check("status categories keep existing HUD defaults", YHModConfig.CLIENT.combatStatusControlMode.get()
+				&& YHModConfig.CLIENT.combatStatusAutoDodge.get() && YHModConfig.CLIENT.combatStatusRoute.get());
+		check("STG entry is a routine notice", ClassicControlClient.isControlModeNotice(
+				dev.xkmc.youkaishomecoming.init.data.YHLangData.STG_ENTER.get()));
+		check("STG exit is a routine notice", ClassicControlClient.isControlModeNotice(
+				dev.xkmc.youkaishomecoming.init.data.YHLangData.STG_EXIT.get()));
+		check("missing card errors are never filtered as mode notices", !ClassicControlClient.isControlModeNotice(
+				dev.xkmc.youkaishomecoming.init.data.YHLangData.STG_NEED_SPELL.get()));
+		check("ordinary chat is never filtered as a mode notice", !ClassicControlClient.isControlModeNotice(
+				net.minecraft.network.chat.Component.literal("ordinary chat")));
+		var mode = ClassicControlClient.class.getDeclaredField("enabled");
+		mode.setAccessible(true);
+		boolean previous = mode.getBoolean(null);
+		try {
+			check("spell keys are unrestricted by default",
+					!YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.get());
+			for (boolean restricted : new boolean[]{false, true}) {
+				YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.set(restricted);
+				for (boolean classic : new boolean[]{false, true}) {
+					mode.setBoolean(null, classic);
+					check("configured spell keys: restricted=" + restricted + ", classic=" + classic,
+							ClassicControlClient.configuredSpellKeysEnabled() == (!restricted || classic));
+				}
+			}
+		} finally {
+			mode.setBoolean(null, previous);
+			YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.set(false);
+		}
 	}
 
 	private static void testRebindingAndFocus() {

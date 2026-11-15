@@ -88,7 +88,13 @@ public final class SpecialNodeCounter {
 	}
 
 	public static Summary summarize(Iterable<SpellDefinition> definitions) {
-		MutableSummary summary = new MutableSummary();
+		return summarize(definitions, SpellCapabilityPolicies::currentPolicy);
+	}
+
+	/** Editor snapshots must use the server's policy table, not local COMMON config. */
+	public static Summary summarize(Iterable<SpellDefinition> definitions,
+			java.util.function.Function<SpellCapability, SpellCapabilityPolicy> policies) {
+		MutableSummary summary = new MutableSummary(policies);
 		for (SpellDefinition definition : definitions) {
 			for (PhaseDefinition phase : definition.phases.values()) accumulate(summary, phase);
 		}
@@ -166,9 +172,14 @@ public final class SpecialNodeCounter {
 
 	/** Policy of the action node itself. Nested branches are classified separately. */
 	public static SpellCapabilityPolicy policy(SpellAction action) {
+		return policy(action, SpellCapabilityPolicies::currentPolicy);
+	}
+
+	static SpellCapabilityPolicy policy(SpellAction action,
+			java.util.function.Function<SpellCapability, SpellCapabilityPolicy> policies) {
 		SpellCapabilityPolicy result = SpellCapabilityPolicy.ALLOW;
 		for (SpellCapability capability : capabilities(unwrap(action))) {
-			result = stricter(result, SpellCapabilityPolicies.currentPolicy(capability));
+			result = stricter(result, policies.apply(capability));
 		}
 		return result;
 	}
@@ -197,8 +208,8 @@ public final class SpecialNodeCounter {
 	private static void accumulate(MutableSummary summary, SpellAction action) {
 		summary.actionNodes++;
 		SpellAction inner = unwrap(action);
-		SpellCapabilityPolicy policy = policy(inner);
-		SpellCapability capability = primaryCapability(inner, policy);
+		SpellCapabilityPolicy policy = policy(inner, summary.policies);
+		SpellCapability capability = primaryCapability(inner, policy, summary.policies);
 		if (policy == SpellCapabilityPolicy.EXPERIMENTAL) summary.addExperimental(capability);
 		else if (policy == SpellCapabilityPolicy.OP_ONLY) summary.operatorOnlyNodes++;
 		else if (policy == SpellCapabilityPolicy.DENY) summary.deniedNodes++;
@@ -394,7 +405,7 @@ public final class SpecialNodeCounter {
 
 	private static boolean containsTrackingMover(Object value, Set<Object> seen) {
 		if (value == null || !seen.add(value)) return false;
-		if (value instanceof MoverConfigs.HomingMoverConfig) return true;
+		if (value instanceof MoverConfigs.HomingMoverConfig || value instanceof MoverConfigs.TracingConfig) return true;
 		if (value instanceof Optional<?> optional) return optional.isPresent() && containsTrackingMover(optional.get(), seen);
 		if (value instanceof Iterable<?> iterable) {
 			for (Object child : iterable) if (containsTrackingMover(child, seen)) return true;
@@ -414,8 +425,13 @@ public final class SpecialNodeCounter {
 	}
 
 	private static SpellCapability primaryCapability(SpellAction action, SpellCapabilityPolicy policy) {
+		return primaryCapability(action, policy, SpellCapabilityPolicies::currentPolicy);
+	}
+
+	static SpellCapability primaryCapability(SpellAction action, SpellCapabilityPolicy policy,
+			java.util.function.Function<SpellCapability, SpellCapabilityPolicy> policies) {
 		for (SpellCapability capability : capabilities(action)) {
-			if (SpellCapabilityPolicies.currentPolicy(capability) == policy) return capability;
+			if (policies.apply(capability) == policy) return capability;
 		}
 		return directCapability(action);
 	}
@@ -448,6 +464,7 @@ public final class SpecialNodeCounter {
 		if (action instanceof SetEntityNbtAction) return SpellCapability.SET_ENTITY_NBT;
 		if (action instanceof PerformanceExemptAction) return SpellCapability.PERFORMANCE_EXEMPT;
 		if (action instanceof SetInvulnerableAction) return SpellCapability.SET_INVULNERABLE;
+		if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SetDanmakuProtectionAction) return SpellCapability.SET_DANMAKU_PROTECTION;
 		if (action instanceof FreezeOnTickAction) return SpellCapability.FREEZE_ON_TICK;
 		if (action instanceof SpellActions.ForcePhase) return SpellCapability.FORCE_PHASE;
 		if (action instanceof SpellActions.ForceSpell) return SpellCapability.FORCE_SPELL;
@@ -477,6 +494,11 @@ public final class SpecialNodeCounter {
 	}
 
 	private static final class MutableSummary {
+		private final java.util.function.Function<SpellCapability, SpellCapabilityPolicy> policies;
+		private MutableSummary() { this(SpellCapabilityPolicies::currentPolicy); }
+		private MutableSummary(java.util.function.Function<SpellCapability, SpellCapabilityPolicy> policies) {
+			this.policies = policies;
+		}
 		private int actionNodes;
 		private int ordinaryNodes;
 		private int advancedHookNodes;

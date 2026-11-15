@@ -3,6 +3,103 @@
 `YHStg` is registered as a KubeJS global. `YHStgApi` exposes the equivalent
 typed Java API. Additive API changes must be kept in sync between both classes.
 
+## Client danmaku presentation events (0.38.0 amend)
+
+`YHDanmakuEvents` and `YHDanmakuClient` are client-script-only.
+`YHDanmakuClient.getApiVersion()` returns **2**. A
+`projectileSpawned` event exposes `event.projectile` as an immutable snapshot;
+call `event.track()` to opt into `projectileUpdated` events once per client tick
+and a final `projectileRemoved` event. Untracked projectiles produce no update or
+remove events. The removed event exposes `event.kill`; YH does not infer a more
+specific removal cause. `projectilesReset` fires on world replacement/unload and
+when `YHDanmakuClient.clearTracking()` is called. Reset reasons are
+`world_change`, `world_unload`, `disconnect` and `script`.
+
+Snapshots expose `id`, `age`, `entityType`, current and previous coordinates,
+velocity components, `pitch`, `yaw`, `itemId`, `sourceSpellId`, `text`,
+`beamLength`, `itemStack`, `hasItemStack`, `scale` and `tint`. `itemId` and
+`sourceSpellId` are empty strings when unavailable. `sourceSpellId` identifies
+the data-driven spell definition, including projectiles fired by its callbacks.
+Native Java spells and directly fired items can use `itemId` or `entityType` instead.
+`text` is empty for non-text projectiles and `beamLength` is zero for non-lasers.
+The item stack is copied when the snapshot is made and when read. Scripts can recover
+from reload by clearing their visual state, enumerating
+`YHDanmakuClient.getProjectiles()`, creating effects for those snapshots and
+calling `YHDanmakuClient.track(snapshot.id)`. `track(id)` returns false if that
+projectile is no longer active; `untrack(id)` stops further events for it.
+`itemStack` is populated on spawn and explicit enumeration snapshots; per-tick
+and removal snapshots omit it to avoid copying stacks every tick.
+Tracking is shared across client scripts; use one central VFX script as the
+owner so one listener does not untrack another listener's projectile.
+
+Ordinary world entities (`ItemDanmakuEntity`, `ItemLaserEntity` and
+`TextDanmakuEntity`) use `worldProjectileAdded` and `worldProjectileRemoved`.
+Both expose `event.entity` and `event.projectile`. The added event runs on the
+client thread after Forge has applied the spawn data. The removed event reports
+leaving the client world. It cannot distinguish a hit from tracking loss.
+`YHDanmakuClient.snapshotWorldProjectile(entity)` returns a fresh visual snapshot
+for a supported entity in the active client level, or null. The per-tick method
+and the removed event omit the item stack copy. `itemId` remains available.
+`YHDanmakuClient.getWorldProjectiles()` enumerates supported entities for a
+one-time bootstrap. Use it when entering a level or restoring client effects.
+`getResourceGeneration()` increases when Minecraft applies client resources.
+Scripts can use it to drop cached assets and rebuild active visuals once.
+
+```js
+YHDanmakuEvents.projectileSpawned(event => {
+  const projectile = event.projectile
+  createPhotonEffect(projectile.id, projectile.itemStack, projectile.x, projectile.y, projectile.z)
+  event.track()
+})
+
+YHDanmakuEvents.projectileUpdated(event => updatePhotonEffect(event.projectile))
+YHDanmakuEvents.projectileRemoved(event => fadePhotonEffect(event.projectile.id, event.kill))
+YHDanmakuEvents.projectilesReset(() => clearPhotonEffects())
+YHDanmakuEvents.worldProjectileAdded(event => trackEntity(event.entity, event.projectile))
+YHDanmakuEvents.worldProjectileRemoved(event => fadeEntity(event.entity, event.projectile))
+
+// After registering the reset listener, rebuild tracking after script reload.
+YHDanmakuClient.clearTracking()
+for (const projectile of YHDanmakuClient.getProjectiles()) {
+  createPhotonEffect(projectile.id, projectile.itemStack, projectile.x, projectile.y, projectile.z)
+  YHDanmakuClient.track(projectile.id)
+}
+```
+
+The spawn event runs on the client thread when its network spawn packet is
+applied. Update and invalid-removal events run after the cache finishes ticking;
+explicit erase and reset events run when their corresponding packet or lifecycle
+action is applied on the client thread. `clearTracking()` clears tracked IDs
+before firing the reset event, so script-owned effects should be cleared there
+before rebuilding state after a script reload. The interface has no Photon
+dependency and does not alter projectile simulation or rendering. The shared
+network protocol is **6** because spell provenance travels with the spawn data.
+Use the same build on both sides of multiplayer.
+
+## Native flight routes (0.38.0)
+
+`YHFlight` / `YHFlightApi` now report API version **2**. Version 1 NPC method
+signatures and route JSON remain valid; server-thread `ServerPlayer` actors are
+additionally accepted by `activate(entity, owner, json)`, `deactivate(entity, owner)`
+and `getStatusJson(entity)`. Owner isolation and ordered waypoint receipts apply to
+both actor types. This is an additive actor extension, not an implicit activation
+from tags or persisted data.
+
+Player routes use the shared curve/follower, server-confirmed receipts and a native
+client travel motor; they never require a hidden Mob, mount or external script.
+Only server Java/API callers can activate them. The initial route release used protocol 5. The danmaku amendment above uses protocol 6. Spell movement preempts the route; manual,
+classic, floating and auto-dodge movement yield while the route owns travel.
+NPCs and players share bounded local trajectory repair, corridor centering and
+smooth detour guidance. NPC fallback retains FlyingPathNavigation/FlyNodeEvaluator;
+players use vanilla PathFinder with player-body node evaluation. Chunk tickets
+remain NPC-only, and unloaded/non-ticking chunks stop both actors. Status JSON adds
+`avoidance_active`, `avoidance_curve`, `avoidance_path_status` and
+`avoidance_search_budget` for players, matching NPCs. Active `movement_status` and
+`route_status` may be `PLANNING_ROUTE` while deferred work/braking completes, or
+`AVOIDING_TERRAIN` while following a detour; these are nonterminal states. API v2,
+request JSON and method signatures are unchanged by this amendment. See [route and presentation contract](../docs/0.38.0-player-routes-and-presentation.md)
+for configuration, lifecycle, supported fields and validation boundaries.
+
 ## Spell casting (0.22.0)
 
 - `YHStg.getBomb(player)` returns the current display-unit Bomb resource.
@@ -97,6 +194,50 @@ using this event to infer client rendering state.
 
 ## Classic control client hook (0.28.5)
 
+### Spell target highlighting (0.38.0 amend, 2026-11-18)
+
+The client-only `YHStgClient` Java class and its existing KubeJS client binding
+now expose `isTargetHighlightEnabled()` and `setTargetHighlightEnabled(boolean)`.
+This additive presentation API has identical signatures in Java and client
+scripts; it is not a server API or an authorization to attack.
+
+The CLIENT configuration `spellTargetHighlightEnabled` defaults to true.
+Highlighting is active only when the local player can use a non-spell/spell
+carried in either hand, ordinary inventory or Curios, or a spell is already
+running. Holding a card is optional. Readiness uses synced permission, defeated
+state, ordinary spell cooldown, broken-card and resource projections. Non-spell
+held-fire follows its existing cooldown-free entry. Costs overridden by server
+scripts and final spell validation remain server-authoritative.
+
+`setTargetHighlightEnabled(false)` immediately suppresses the YH aimed-target
+outline for this connection. `true` releases that suppression; it cannot override
+a disabled client configuration. `isTargetHighlightEnabled()` returns the
+combined switches, not whether a target is currently present or a cast will
+succeed. Scripts should call on transitions. Suppression resets on disconnect;
+dimension unload clears only the highlighted entity. This does not modify
+configuration files, server focus, target selection, PvP consent, vanilla glow,
+another mod's outlines or the existing duel-invitation outline.
+
+```js
+// kubejs/client_scripts: hide YH's spell aim outline while another lock-on UI owns it.
+YHStgClient.setTargetHighlightEnabled(false)
+// Release when that UI closes:
+YHStgClient.setTargetHighlightEnabled(true)
+```
+
+The aimed living target still includes neutral mobs and potential PvP invitees;
+allies in either direction, owned/allied Shooters, internal spell proxies and
+invalid/out-of-range entities are excluded. Highlighting never selects a damage
+target or grants PvP consent. YH cards no longer implement the internal L2Library
+`IGlowingTarget` adapter: client aim is read separately so a display toggle cannot
+clear shared target state belonging to another item/mod. The server's held-card
+focus updates and cast target resolution are unchanged. Network protocol stays 5.
+
+Focused validation: `runSpellTargetHighlightTest`; live outline appearance and
+Curios-equipped gameplay still need in-game verification.
+
+### Classic control state
+
 The classic planar-control toggle is server-authoritative but projected to the
 local client. Client scripts can read the accepted state through
 `YHStgClient.isClassicControlEnabled()` or `YHStgClient.getControlMode()`.
@@ -158,6 +299,13 @@ Releasing focus restores each runtime's existing targeting fallback. Only
 target-relative patterns consume it: fixed-direction patterns keep their authored
 directions, and already emitted projectiles keep their own movement behavior.
 
+Since 0.37.1, aiming a cast-ready card held in the main hand at an eligible
+highlighted enemy also updates transient focus while spell/non-spell output is
+running. Explicit classic focus keeps priority; releasing it restores held-card
+focus when present, followed by the runtime's original fallback. Held-card focus
+retains the last target when looking away and clears when output stops or the
+target becomes invalid. Existing player-owned shooters also read this focus.
+
 The pack's `yh_classic_lockon_aim.js` forwards its current LockOn entity while
 physical Z and its owned classic camera are active, deduplicates requests across
 script reloads, and sends null on release. A missing API leaves client LockOn
@@ -168,3 +316,43 @@ unrelated pending workspace changes are not included.
 
 Focused headless regression: `./gradlew.bat runClassicSpellAimTargetTest`. This
 does not launch Minecraft or verify live packet delivery/rendering.
+
+
+## Danmaku contact protection (0.38.0)
+
+The server-side `YHStg` binding and typed `YHStgApi` expose:
+
+- `grantDanmakuProtection(LivingEntity entity, String source, int ticks)`
+- `clearDanmakuProtection(LivingEntity entity, String source)`
+- `hasDanmakuProtection(LivingEntity entity)`
+
+Use an actual Minecraft living entity, including players, mobs and independent
+Shooters, and a namespaced source such as `pack:roll_dodge`. Call on the server
+thread. Positive ticks replace this source's deadline; zero/negative ticks clear
+only this source. Different source windows coexist. State is transient and ends
+on expiry, death/removal or dimension change. It is not saved or a client HUD flag.
+
+```js
+// In a server-authorized ability handler, after its own unlock/cost checks:
+YHStg.grantDanmakuProtection(player, 'pack:roll_dodge', 4);
+// Optional early cancellation of this ability's window only:
+YHStg.clearDanmakuProtection(player, 'pack:roll_dodge');
+```
+
+Protected entities are skipped before projectile/laser hit callbacks, damage,
+dispositions and graze rewards. This does not consume bullets or shield an
+unprotected entity behind them. New valid protection is a legal dodge during
+No-Hit certification; existing vanilla hurtTime or miss/Bomb immunity alone
+does not grant that exemption. Other damage types keep their own rules.
+
+Spell authors can use `{"type":"set_danmaku_protection","duration":4}`.
+`duration` accepts the normal NumberProvider syntax; zero removes this cast's
+window. The action defaults to permission level 4 / OP_ONLY. Challenger dodge
+legality does not make OP-containing spell content survival-certifiable.
+The main network protocol is now 3; both client and server must update together.
+Cast sources are independent of external ability source strings and are bound
+to the actual cast generation; reset/replacement/end invalidates them while
+ordinary phase transitions keep them. Old projectile callbacks may continue
+their ordinary behavior, but cannot re-grant expired cast protection.
+
+See [implementation and validation](danmaku-protection-and-floating-0.38.0.md).

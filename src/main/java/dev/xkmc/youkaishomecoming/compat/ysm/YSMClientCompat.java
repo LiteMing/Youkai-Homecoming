@@ -7,6 +7,7 @@ import dev.xkmc.youkaishomecoming.content.entity.reimu.ReimuRenderer;
 import dev.xkmc.youkaishomecoming.content.entity.fairy.CirnoRenderer;
 import dev.xkmc.youkaishomecoming.content.entity.rumia.RumiaRenderer;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterRenderer;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,7 +31,11 @@ public final class YSMClientCompat {
                         || renderer instanceof CirnoRenderer || renderer instanceof RumiaRenderer
                         || renderer instanceof ShooterRenderer<?>);
         EntityPresentationClientAPI.registerSignalProvider("youkaishomecoming", (entity, model) -> {
-            if (!(entity instanceof LivingEntity living)) return null;
+            if (!(entity instanceof LivingEntity living)) {
+                var preset = projectilePreset(entity, model);
+                return preset == null ? null : new rip.ysm.api.PresentationSignalAPI.Snapshot(List.of(), List.of(),
+                        preset.parameters(), rip.ysm.api.PresentationSignalAPI.Constraints.NONE);
+            }
             var states = new java.util.ArrayList<rip.ysm.api.PresentationSignalAPI.State>();
             var events = new java.util.ArrayList<rip.ysm.api.PresentationSignalAPI.Occurrence>();
             boolean protectedBody = isBeatenProjection(living);
@@ -74,6 +79,14 @@ public final class YSMClientCompat {
                 var binding = YSMCompatConfig.defaultBinding(net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()));
                 parameters = binding != null && YsmModelPaths.same(binding.modelId(), model) ? binding.parameters() : java.util.Map.of();
             }
+            if (entity instanceof ShooterEntity shooter && shooter.hasYsmProjectile()) {
+                var preset = projectilePreset(shooter, model);
+                if (preset != null) {
+                    var merged = new java.util.LinkedHashMap<>(parameters);
+                    merged.putAll(preset.parameters());
+                    parameters = merged;
+                }
+            }
             return new rip.ysm.api.PresentationSignalAPI.Snapshot(states, events, parameters,
                     new rip.ysm.api.PresentationSignalAPI.Constraints(protectedBody, resting));
         });
@@ -90,6 +103,7 @@ public final class YSMClientCompat {
         delegatedRenderDepth++;
         try {
             String clip = entity instanceof YsmRenderOverrideTarget target ? target.getYsmAnimationOverride() : null;
+            if (entity instanceof ShooterEntity shooter && shooter.hasYsmProjectile()) clip = shooterClip(shooter);
             if (YsmClientPresentation.isPreview(entity) && entity instanceof YsmRenderOverrideTarget target)
                 EntityPresentationClientAPI.previewSignals(entity, model, clip, target.getYsmPresentationTime());
             return ExternalModelRenderAPI.render(entity, model, texture, clip, yaw, entity.getXRot(), tick, pose, buffer, light);
@@ -98,6 +112,31 @@ public final class YSMClientCompat {
     public static List<String> loadedModelIds() { return isLoaded() ? ExternalModelRenderAPI.getLoadedModelReferences() : List.of(); }
     public static List<String> loadedTextureNames(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelTextureNames(model) : List.of(); }
     public static List<String> loadedAnimationNames(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelAnimationNames(model) : List.of(); }
+    public static List<String> loadedPresetIds(String model) {
+        return isLoaded() ? rip.ysm.api.ExternalPresetAPI.presets(model).stream()
+                .map(rip.ysm.api.ExternalPresetAPI.Preset::id).sorted().toList() : List.of();
+    }
+    /** Resolve the native OYSM catalog; explicit runtime requests and clips take precedence. */
+    static String shooterClip(ShooterEntity shooter) {
+        String override = shooter.getYsmAnimationOverride();
+        if (!override.isBlank()) return override;
+        if (!shooter.ysmProjectileClip().isBlank()) return shooter.ysmProjectileClip();
+        var preset = rip.ysm.api.ExternalPresetAPI.find(shooter.ysmProjectileModel(), shooter.ysmProjectilePreset());
+        return preset == null ? "" : preset.clip();
+    }
+    static rip.ysm.api.ExternalPresetAPI.Preset projectilePreset(net.minecraft.world.entity.Entity entity, String model) {
+        String id = entity instanceof ShooterEntity shooter ? shooter.ysmProjectilePreset()
+                : entity instanceof dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity bullet ? bullet.ysmProjectilePreset()
+                : entity instanceof dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity laser ? laser.ysmProjectilePreset() : "";
+        return id.isBlank() ? null : rip.ysm.api.ExternalPresetAPI.find(model, id);
+    }
+    static String projectileClip(net.minecraft.world.entity.Entity entity, String model) {
+        if (entity instanceof ShooterEntity shooter) return shooterClip(shooter);
+        String clip = entity instanceof dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity bullet ? bullet.ysmProjectileClip()
+                : entity instanceof dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity laser ? laser.ysmProjectileClip() : "";
+        var preset = projectilePreset(entity, model);
+        return !clip.isBlank() || preset == null ? clip : preset.clip();
+    }
     public static String defaultTextureName(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelDefaultTextureName(model) : "default"; }
     static boolean isBeatenProjection(LivingEntity entity) {
         return entity instanceof YoukaiEntity youkai && youkai.isBeaten() || entity.hasEffect(YHEffects.BEATEN.get());

@@ -55,6 +55,24 @@ public final class ShooterPresentationTest {
             } finally { buffer.release(); }
         }
         var basic = action("");
+		var animated = action(",\"ysm_projectile\":{\"model\":\"test/main\",\"clip\":\"animation.fire\",\"preset\":\"editor:test\",\"max_instances\":0}");
+		var animationJson = SpawnShooterAction.CODEC.encodeStart(JsonOps.INSTANCE, animated).getOrThrow(false, message -> {});
+		var animationRoundTrip = SpawnShooterAction.CODEC.parse(JsonOps.INSTANCE, animationJson).getOrThrow(false, message -> {});
+		check("shooter animation and preset survive export", animationRoundTrip.ysm().equals(animated.ysm()));
+		check("unlimited animated shooter remains enabled", animationRoundTrip.ysm().enabled() && animationRoundTrip.ysm().maxInstances() == 0);
+		var edited = animated.ysm().withModelScale(2).withOffsets(1, 2, 3).withMaxInstances(12)
+				.withAcknowledgeCost(true).withOrientationOffsets(10, 20, 30).withReference("test/projectile");
+		check("ordinary presentation edits retain animation", edited.clip().equals("animation.fire") && edited.preset().equals("editor:test"));
+		check("legacy shooter animations migrate", action(",\"ysm\":{\"model\":\"test/main\",\"clip\":\"animation.legacy\"}")
+				.ysm().clip().equals("animation.legacy"));
+		check("old shooter definitions have empty animation selectors", basic.ysm().clip().isEmpty() && basic.ysm().preset().isEmpty());
+		var presentedShooter = allocate(ShooterEntity.class);
+		presentedShooter.configureYsmProjectile(animated.ysm());
+		check("synced shooter presentation contains clip and preset", presentedShooter.ysmProjectileClip().equals("animation.fire")
+				&& presentedShooter.ysmProjectilePreset().equals("editor:test") && presentedShooter.hasYsmProjectile());
+		presentedShooter.configureYsmProjectile(dev.xkmc.youkaishomecoming.content.spell.definition.YsmProjectileConfig.EMPTY);
+		check("removing shooter model clears animation selectors", !presentedShooter.hasYsmProjectile()
+				&& presentedShooter.ysmProjectileClip().isEmpty() && presentedShooter.ysmProjectilePreset().isEmpty());
         check("ordinary shooters keep their circle and movement facing", basic.showCircle()
                 && basic.facing().equals(ShooterFacing.DEFAULT));
         for (var mode : ShooterFacing.Mode.values()) {
@@ -111,6 +129,11 @@ public final class ShooterPresentationTest {
             @SuppressWarnings("unchecked")
             var key = (net.minecraft.network.syncher.EntityDataAccessor<net.minecraft.nbt.CompoundTag>) circle.get(null);
             entityData.define(key, new net.minecraft.nbt.CompoundTag());
+			for (String name : new String[]{"YSM_MODEL_OVERRIDE", "YSM_TEXTURE_OVERRIDE", "YSM_ANIMATION_OVERRIDE"})
+				define(entityData, name, "");
+			for (String name : new String[]{"YSM_MODEL_OVERRIDE_UNTIL", "YSM_TEXTURE_OVERRIDE_UNTIL", "YSM_ANIMATION_OVERRIDE_UNTIL"})
+				define(entityData, name, 0);
+			define(entityData, "YSM_PROJECTILE", new net.minecraft.nbt.CompoundTag());
             var data = net.minecraft.world.entity.Entity.class.getDeclaredField("entityData");
             data.setAccessible(true);
             data.set(shooter, entityData);
@@ -130,6 +153,12 @@ public final class ShooterPresentationTest {
         }
         return value;
     }
+
+	@SuppressWarnings("unchecked")
+	private static <T> void define(net.minecraft.network.syncher.SynchedEntityData data, String name, T value) throws Exception {
+		var field = ShooterEntity.class.getDeclaredField(name); field.setAccessible(true);
+		data.define((net.minecraft.network.syncher.EntityDataAccessor<T>) field.get(null), value);
+	}
 
     private static void setData(ShooterEntity shooter, ShooterData value) throws Exception {
         var field = ShooterEntity.class.getDeclaredField("data");

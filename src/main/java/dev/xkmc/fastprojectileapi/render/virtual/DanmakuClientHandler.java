@@ -32,6 +32,15 @@ class DanmakuClientHandler {
 		ClientDanmakuCache.get(level).erase(id, kill);
 	}
 
+	static void applySteering(int id, Vec3 position, Vec3 velocity) {
+		var level = Minecraft.getInstance().level;
+		if (level == null) return;
+		var projectile = ClientDanmakuCache.get(level).get(id);
+		if (projectile == null) return;
+		projectile.setPos(position);
+		projectile.snapMotionAndRotation(velocity);
+	}
+
 	public static void applyMotionReset(int id, Vec3 pos, Vec3 vel, int bounceCount,
 			DanmakuBounceSyncPacket.ResetKind resetKind) {
 		var level = Minecraft.getInstance().level;

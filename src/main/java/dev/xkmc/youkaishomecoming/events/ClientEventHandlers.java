@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import dev.xkmc.l2damagetracker.contents.curios.AttrTooltip;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.CombatProgress;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.effect.BeatenEffect;
@@ -35,6 +36,12 @@ import net.minecraftforge.fml.ModList;
 @Mod.EventBusSubscriber(value = Dist.CLIENT, modid = YoukaisHomecoming.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class ClientEventHandlers {
 
+	@SubscribeEvent
+	public static void onControlNotice(net.minecraftforge.client.event.ClientChatReceivedEvent.System event) {
+		if (!dev.xkmc.youkaishomecoming.init.data.YHModConfig.CLIENT.combatControlNoticesEnabled.get()
+				&& ClassicControlClient.isControlModeNotice(event.getMessage())) event.setCanceled(true);
+	}
+
 	private static float oTilt, tilt;
 	private static boolean beatenPoseForced;
 
@@ -45,6 +52,7 @@ public class ClientEventHandlers {
 		tilt = Mth.lerp(0.03f, tilt, lv);
 		if (event.phase == TickEvent.Phase.END) {
 			ClassicControlClient.tick();
+			SpellTargetHighlightClient.tick();
 			if (Minecraft.getInstance().level == null) CameraShakeManager.clear();
 			else CameraShakeManager.tick();
 			syncBeatenPose();
@@ -56,6 +64,7 @@ public class ClientEventHandlers {
 
 	@SubscribeEvent
 	public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+		SpellTargetHighlightClient.reset();
 		dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 	}
@@ -63,6 +72,7 @@ public class ClientEventHandlers {
 	@SubscribeEvent
 	public static void onClientLevelUnload(LevelEvent.Unload event) {
 		if (event.getLevel().isClientSide()) {
+			SpellTargetHighlightClient.clearTarget();
 			dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 			dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 		}

@@ -1,7 +1,12 @@
-# GensokyoLegacy 漂浮效果移植调研（尚未实现）
+# GensokyoLegacy 漂浮效果移植调研与实现记录
 
 研究时间：2026-11-15。来源：`D:/IdeaProjects/GensokyoLegacy` 当前工作区，
-HEAD `e46c262a1d013dedcedc775d8c935f46358ef812`。本轮只读 GL，没有向 YH 加入漂浮效果。
+HEAD `e46c262a1d013dedcedc775d8c935f46358ef812`。来源调研时只读 GL；后续实现已加入 YH，见下方状态。
+
+排期：用户于 2026-11-15 确认纳入下个中版本 `HCDRS 0.38.0`，
+与通用弹幕保护及 OP 节点一并规划。范围与完成标准见
+[0.38.0 版本计划](../docs/0.38.0-danmaku-protection-and-floating-plan.md)。源码与 KJS 翅膀现已实现，尚未实机验收；交付边界见
+[0.38.0 实现说明](danmaku-protection-and-floating-0.38.0.md)。
 
 ## 实际玩法
 
@@ -93,4 +98,5 @@ LivingEntity effect mixin、客户端最终输入 / tick 路径以及窄的服�
 窄回归重点：无 buff 行为不变、I / II 高度与阻尼、潜行下降 / 跳跃缓降、
 实体墙 / 水面 / 坡面与未加载段、效果到期和战败优先级、pilot / 鞘翅 / 创造飞行交接。
 联机还要实际用 `allow-flight=false` 服务器持续悬浮超过原版检查窗口，确认无误踢及异常位移。
-这些尚未实施或验收；本轮部署仅包含通用发光改动。
+本轮已实施效果、公式、输入 / 设置同步和窄的连接判定接线；公式检查通过。
+以上真实地形、模式交接和联机持续悬浮仍待实机验收；未借此开启创造飞行权限。

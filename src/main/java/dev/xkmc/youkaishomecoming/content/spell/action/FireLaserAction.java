@@ -272,6 +272,7 @@ public record FireLaserAction(
 		}
 
 		var laser = holder.prepareLaser(life, originPos, dir, len, laserType, color);
+		laser.setSourceSpellId(ctx.definition().id);
 		double resolvedThickness = thickness.get(ctx);
 		NumberProvider scaleFunction = thickness instanceof NumberProviders.Constant ? null : thickness;
 		laser.configureVisualScale((float) resolvedThickness, scaleFunction);
@@ -284,23 +285,23 @@ public record FireLaserAction(
 		}
 		// Per-laser action hooks (mirror FireDanmakuAction)
 		if (onExpiry.isPresent()) {
-			var expiryAction = new DataDrivenTrailAction(onExpiry.get(), ctx.runtime(), ctx.definition());
+			var expiryAction = new DataDrivenTrailAction(onExpiry.get(), ctx);
 			expiryAction.setup(holder);
 			laser.afterExpiry = expiryAction;
 		}
 		if (onTrail.isPresent()) {
-			var trailAction = new DataDrivenTrailAction(onTrail.get(), ctx.runtime(), ctx.definition());
+			var trailAction = new DataDrivenTrailAction(onTrail.get(), ctx);
 			trailAction.setup(holder);
 			laser.onTrail = trailAction;
 			laser.trailInterval = Math.max(1, trailInterval);
 		}
 		if (onHitEntity.filter(actions -> !actions.isEmpty()).isPresent()) {
-			var hitAction = new DataDrivenTrailAction(onHitEntity.get(), ctx.runtime(), ctx.definition());
+			var hitAction = new DataDrivenTrailAction(onHitEntity.get(), ctx);
 			hitAction.setup(holder);
 			laser.onHitEntityAction = hitAction;
 		}
 		if (onHitBlock.filter(actions -> !actions.isEmpty()).isPresent()) {
-			var hitAction = new DataDrivenTrailAction(onHitBlock.get(), ctx.runtime(), ctx.definition());
+			var hitAction = new DataDrivenTrailAction(onHitBlock.get(), ctx);
 			hitAction.setup(holder);
 			laser.onHitBlockAction = hitAction;
 		}

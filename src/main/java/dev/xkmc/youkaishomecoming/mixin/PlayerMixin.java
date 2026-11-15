@@ -34,6 +34,8 @@ public abstract class PlayerMixin extends LivingEntity {
 		if (restricted) {
 			player.setDeltaMovement(Vec3.ZERO);
 			ci.cancel();
+		} else if (dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.travel(player)) {
+			ci.cancel();
 		}
 	}
 

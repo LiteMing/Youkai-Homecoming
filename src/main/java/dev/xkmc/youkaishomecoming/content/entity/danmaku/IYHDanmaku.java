@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 
+import dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection;
 import dev.xkmc.fastprojectileapi.collision.EntityInfo;
 import dev.xkmc.fastprojectileapi.entity.GrazingEntity;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
@@ -31,6 +32,9 @@ public interface IYHDanmaku extends GrazingEntity {
 	float damage(Entity target);
 
 	SimplifiedProjectile self();
+
+	/** Originating data-driven spell ID, or empty for projectiles without that provenance. */
+	default String sourceSpellId() { return ""; }
 
 	/** Resolved spawn metadata exposed to data-driven projectile callbacks. */
 	default double callbackSourceSize() { return 1.0; }
@@ -133,6 +137,7 @@ public interface IYHDanmaku extends GrazingEntity {
 	default void hurtTarget(EntityHitResult result) {
 		if (self().level().isClientSide) return;
 		var e = result.getEntity();
+		if (DanmakuProtection.isProtected(e)) return;
 		if (e instanceof DanmakuHostProxy) return;
 		if (e instanceof Player player && !GrazeHelper.canReceiveDanmaku(player)) return;
 		// Certification No-Hit contact must precede hurt-time invul checks, auto-bomb

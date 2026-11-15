@@ -744,14 +744,26 @@ public final class SpellAnalyzerSelfCheck {
 			check("ysm_render keeps only context hint", hint.clip().equals("cast") && hint.duration() == 40);
 			SpawnShooterAction shooter = (SpawnShooterAction) firstTickAction(parse(spell(
 				"{\"type\": \"spawn_shooter\", \"count\": 1, \"speed\": 0, \"lifetime\": 1, "
-						+ "\"ysm\": {\"model\": \"youmu\", \"texture\": \"default\", \"clip\": \"cast\", \"duration\": 20}, \"body\": []}")));
-			check("shooter uses shared YSM override config",
-					shooter.ysm().model().equals("youmu") && shooter.ysm().clip().equals("cast")
-							&& shooter.ysm().duration() == 20);
+						+ "\"ysm_projectile\": {\"model\": \"youmu\", \"model_scale\": 0.75, \"max_instances\": 4, "
+						+ "\"acknowledge_cost\": true, \"offset_forward\": 0.25}, \"body\": []}")));
+			check("shooter uses shared YSM projectile config",
+					shooter.ysm().model().equals("youmu") && shooter.ysm().modelScale() == 0.75f
+							&& shooter.ysm().maxInstances() == 4 && shooter.ysm().acknowledgeCost()
+							&& shooter.ysm().offsetForward() == 0.25f);
 			String shooterJson = SpawnShooterAction.CODEC.encodeStart(JsonOps.INSTANCE, shooter)
 					.result().orElseThrow().toString();
-			check("shooter emits nested YSM config", shooterJson.contains("\"ysm\"")
-					&& !shooterJson.contains("\"ysm_model\""));
+			check("shooter emits nested YSM projectile config", shooterJson.contains("\"ysm_projectile\"")
+					&& !shooterJson.contains("\"ysm\"") && !shooterJson.contains("\"ysm_model\""));
+			SpawnShooterAction unlimitedShooter = (SpawnShooterAction) firstTickAction(parse(spell(
+				"{\"type\": \"spawn_shooter\", \"count\": 1, \"speed\": 0, \"lifetime\": 1, "
+						+ "\"ysm_projectile\": {\"model\": \"youmu\", \"max_instances\": 0}, \"body\": []}")));
+			check("shooter YSM max_instances zero means unlimited",
+					unlimitedShooter.ysm().enabled() && unlimitedShooter.ysm().maxInstances() == 0);
+			SpawnShooterAction legacyShooter = (SpawnShooterAction) firstTickAction(parse(spell(
+				"{\"type\": \"spawn_shooter\", \"count\": 1, \"speed\": 0, \"lifetime\": 1, "
+						+ "\"ysm\": {\"model\": \"youmu\", \"clip\": \"cast\"}, \"body\": []}")));
+			check("legacy shooter YSM config migrates to shared model config",
+					legacyShooter.ysm().model().equals("youmu") && legacyShooter.ysm().maxInstances() == 8);
 		}
 
 		private void migratedBossHealth() {

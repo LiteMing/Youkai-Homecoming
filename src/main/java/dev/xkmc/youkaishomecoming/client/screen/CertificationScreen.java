@@ -1,14 +1,14 @@
 package dev.xkmc.youkaishomecoming.client.screen;
 
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
-import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteRequestToServer;
+import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteToClient;
+import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteErrorToClient;
+import dev.xkmc.youkaishomecoming.content.spell.preview.SpellEditorNetworkClient;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftContext;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationStartRequestToServer;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
-import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisLimits;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
-import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
-import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -28,6 +28,15 @@ public class CertificationScreen extends Screen {
 	private final SpellDefinition definition;
 	private final Screen parentScreen;
 	private Component status = Component.empty();
+	private Button requestButton;
+	private Button startButton;
+	private int detailScroll;
+	private int contentHeight;
+	private CertificationQuoteToClient cachedQuote;
+	private java.util.List<Component> cachedErrors;
+	private int cachedWidth = -1;
+	private java.util.List<net.minecraft.util.FormattedCharSequence> detailLines = java.util.List.of();
+	private static final String LANG = "youkaishomecoming.cert.screen.";
 
 	public CertificationScreen(SpellDefinition definition) {
 		this(definition, null);
@@ -37,45 +46,50 @@ public class CertificationScreen extends Screen {
 		super(Component.translatable("youkaishomecoming.cert.screen.title"));
 		this.definition = definition;
 		this.parentScreen = parentScreen;
+		CertificationClientHandler.clearPendingQuote();
 	}
 
 	@Override
 	protected void init() {
-		int cx = this.width / 2;
-		int y = 34;
-
-		addRenderableWidget(Button.builder(Component.translatable(
-						"youkaishomecoming.cert.screen.health_source"), b -> {
-						}).bounds(cx - 160, y, 320, 20).build());
-		y += 34;
-
-		// the arena half size is fixed by config (UI selection is ignored)
-		double halfSize = YHModConfig.COMMON.certificationFixedArenaHalfSize.get();
-		addRenderableWidget(Button.builder(Component.translatable(
-						"youkaishomecoming.cert.screen.arena_fixed", String.format(Locale.ROOT, "%.0f", halfSize)),
-						b -> {
-						}).bounds(cx - 160, y, 320, 20).build());
-		y += 34;
-
-		addRenderableWidget(Button.builder(Component.translatable("youkaishomecoming.cert.screen.request_quote"),
-						b -> requestQuote()).bounds(cx - 120, y, 110, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("youkaishomecoming.cert.screen.start"),
-						b -> startCertification()).bounds(cx + 14, y, 110, 20).build());
-		y += 24;
-		addRenderableWidget(Button.builder(Component.translatable("youkaishomecoming.cert.screen.cancel"),
-						b -> onClose()).bounds(cx - 40, y, 80, 20).build());
+		int cx = width / 2;
+		int formWidth = Math.min(320, width - 24);
+		var health = addRenderableWidget(Button.builder(Component.translatable(LANG + "health_source"), b -> { })
+				.bounds(cx - formWidth / 2, 30, formWidth, 20).build());
+		health.active = false;
+		var arena = addRenderableWidget(Button.builder(Component.translatable(LANG + "arena_server"), b -> { })
+				.bounds(cx - formWidth / 2, 54, formWidth, 20).build());
+		arena.active = false;
+		int buttonWidth = Math.min(130, (width - 36) / 2);
+		requestButton = addRenderableWidget(Button.builder(Component.translatable(LANG + "request_quote"), b -> requestQuote())
+				.bounds(cx - buttonWidth - 6, 80, buttonWidth, 20).build());
+		startButton = addRenderableWidget(Button.builder(Component.translatable(LANG + "start"), b -> startCertification())
+				.bounds(cx + 6, 80, buttonWidth, 20).build());
+		startButton.active = false;
+		addRenderableWidget(Button.builder(Component.translatable(LANG + "cancel"), b -> onClose())
+				.bounds(cx - 40, height - 26, 80, 20).build());
+		cachedWidth = -1;
 	}
 
 	private void requestQuote() {
-		// Only the server-owned spell id crosses the wire. The server applies the
-		// configured duration bounds and reads the canonical action tree itself.
-		YoukaisHomecoming.HANDLER.toServer(new CertificationQuoteRequestToServer(definition));
-		status = Component.translatable("youkaishomecoming.cert.screen.quote_requested");
+		long requestId = CertificationClientHandler.beginQuoteRequest(definition.id.toString());
+		detailScroll = 0;
+		if (SpellEditorNetworkClient.quote(definition, requestId)) {
+			status = Component.translatable(LANG + "quote_requested");
+		} else {
+			CertificationClientHandler.clearPendingQuote();
+			status = Component.translatable("youkaishomecoming.spell_editor.error.encode_failed");
+		}
+	}
+
+	@Override
+	public void onClose() {
+		CertificationClientHandler.clearPendingQuote();
+		if (minecraft != null) minecraft.setScreen(parentScreen);
 	}
 
 	private void startCertification() {
 		var quote = CertificationClientHandler.getPendingQuote();
-		if (quote == null) {
+		if (quote == null || !definition.id.toString().equals(quote.spellId) || CertificationClientHandler.quoteWaiting()) {
 			status = Component.translatable("youkaishomecoming.cert.screen.no_quote");
 			return;
 		}
@@ -125,16 +139,8 @@ public class CertificationScreen extends Screen {
 	private boolean requiresFreshSnapshot() {
 		var player = Minecraft.getInstance().player;
 		if (player == null || definition == null || player.isCreative() || player.hasPermissions(2)) return false;
-		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-			var stack = player.getInventory().getItem(slot);
-			if (stack.getItem() instanceof DynamicSpellItem
-					&& !DynamicSpellItem.isComplete(stack)
-					&& !CertifiedSpellValidator.isCertified(stack)
-					&& definition.id.equals(DynamicSpellItem.getSpellId(stack))) {
-				return DynamicSpellItem.requiresCardFaceRefresh(stack);
-			}
-		}
-		return false;
+		var stack = SpellDraftContext.findDraft(player, definition.id);
+		return !stack.isEmpty() && DynamicSpellItem.requiresCardFaceRefresh(stack);
 	}
 
 	private void saveConfirmedSnapshot(byte[] snapBytes, String definitionHash) {
@@ -146,58 +152,106 @@ public class CertificationScreen extends Screen {
 	}
 
 	@Override
+	public void renderBackground(GuiGraphics gui) {
+		// The dialog draws its own background; never invoke the vanilla blur path.
+	}
+
+	private int detailsBottom() { return height - 36; }
+
+	@Override
 	public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-		renderBackground(gui);
-		super.render(gui, mouseX, mouseY, partialTick);
-		int cx = this.width / 2;
-		gui.drawCenteredString(this.font, this.title, cx, 12, 0xFFFFFFFF);
-		gui.drawCenteredString(this.font, status, cx, 120, 0xFFFFFFAA);
+		gui.fill(0, 0, width, height, 0xD0101010);
 		var quote = CertificationClientHandler.getPendingQuote();
-		if (quote != null) {
-			// Info panel: fixed timeout/HP from the spell definition, final cast
-			// duration of the certified item (reward curve) and the cost breakdown.
-			Component durationLine = Component.translatable("youkaishomecoming.cert.screen.summary",
-					quote.durationTicks, quote.spellHp, quote.rewardDurationTicks,
-					String.format(Locale.ROOT, "%.2f", quote.durationTicks <= 0 ? 0.0
-							: quote.rewardDurationTicks / (double) quote.durationTicks),
-					String.format(Locale.ROOT, "%.0f", quote.arenaHalfSize));
-			Component costLine = Component.translatable("youkaishomecoming.cert.screen.cost",
-					quote.startCostUnits, String.format(Locale.ROOT, "%.1f", quote.castCostUnits / 100.0),
-					xpLevels(quote.castCostUnits), quote.issueCostUnits, quote.maxSpawnPerTick);
-			Component nodeLine = Component.translatable("youkaishomecoming.cert.screen.nodes",
-					quote.ordinaryNodes, quote.freeNodeCount,
-					Math.max(0, quote.ordinaryNodes - quote.freeNodeCount), quote.nodeCostUnits,
-					quote.experimentalNodes, quote.operatorOnlyNodes);
-			Component performanceLine = Component.translatable("youkaishomecoming.cert.screen.performance",
-					formatBudget(quote.maxSpawnPerTick), formatBudget(quote.maxSpawnBudget),
-					formatBudget(quote.peakAliveUpperBound), formatBudget(quote.maxPeakBudget));
-			Component workLine = Component.translatable("youkaishomecoming.cert.screen.performance_work",
-					formatBudget(quote.projectileTicks), formatBudget(quote.maxProjectileTicksBudget),
-					formatBudget(quote.hookExecutionUpperBound), formatBudget(quote.maxHookExecutionsBudget));
-			SpellAnalysisLimits globalLimits = SpellAnalysisLimits.certification();
-			double multiplier = YHModConfig.COMMON.certificationBudgetMultiplier.get();
-			Component budgetLine = Component.translatable("youkaishomecoming.cert.screen.budget_scale",
-					String.format(Locale.ROOT, "%.2fx", multiplier),
-					formatBudget(globalLimits.maxSpawnPerTick()), formatBudget(globalLimits.maxPeakAlive()),
-					formatBudget(globalLimits.maxProjectileTicks()), formatBudget(globalLimits.maxHookExecutions()));
-			gui.drawCenteredString(this.font, durationLine, cx, 140, 0xFFA0FFA0);
-			gui.drawCenteredString(this.font, costLine, cx, 152, 0xFFA0FFA0);
-			gui.drawCenteredString(this.font, nodeLine, cx, 164, 0xFFFFD36B);
-			gui.drawCenteredString(this.font, performanceLine, cx, 176, 0xFF9DECF9);
-			gui.drawCenteredString(this.font, workLine, cx, 188, 0xFF9DECF9);
-			gui.drawCenteredString(this.font, budgetLine, cx, 200, 0xFFB7C9FF);
+		var errors = CertificationClientHandler.quoteErrors();
+		boolean waiting = CertificationClientHandler.quoteWaiting();
+		requestButton.active = !waiting;
+		startButton.active = !waiting && quote != null && definition.id.toString().equals(quote.spellId);
+		if (waiting) status = Component.translatable(LANG + "quote_requested");
+		else if (!errors.isEmpty()) status = Component.translatable(LANG + "quote_failed");
+		else if (quote != null) status = Component.translatable(LANG + "quote_ready");
+		gui.drawCenteredString(font, title, width / 2, 12, 0xFFFFFFFF);
+		gui.drawCenteredString(font, status, width / 2, 108, errors.isEmpty() ? 0xFFFFFFAA : 0xFFFF8888);
+		if (quote != cachedQuote || errors != cachedErrors || cachedWidth != width) {
+			cachedQuote = quote; cachedErrors = errors; cachedWidth = width;
+			java.util.List<Component> components = new java.util.ArrayList<>();
+			if (!errors.isEmpty()) components.addAll(errors);
+			else if (quote != null) addQuoteDetails(components, quote);
+			else components.add(Component.translatable(LANG + "quote_hint"));
+			java.util.List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>();
+			for (Component component : components) {
+				lines.addAll(font.split(component, Math.max(40, width - 48)));
+				lines.add(Component.empty().getVisualOrderText());
+			}
+			detailLines = java.util.List.copyOf(lines);
+			contentHeight = detailLines.size() * (font.lineHeight + 2);
+			detailScroll = 0;
 		}
+		int bottom = detailsBottom();
+		int viewportHeight = Math.max(1, bottom - 126);
+		detailScroll = Math.max(0, Math.min(detailScroll, Math.max(0, contentHeight - viewportHeight)));
+		gui.enableScissor(16, 124, width - 16, Math.max(125, bottom));
+		int y = 126 - detailScroll;
+		for (var line : detailLines) {
+			if (y + font.lineHeight >= 124 && y < bottom) gui.drawString(font, line, 24, y, 0xFFE0E0E0, false);
+			y += font.lineHeight + 2;
+		}
+		gui.disableScissor();
+		if (contentHeight > viewportHeight) {
+			int thumb = Math.max(10, viewportHeight * viewportHeight / contentHeight);
+			int at = 126 + (viewportHeight - thumb) * detailScroll / Math.max(1, contentHeight - viewportHeight);
+			gui.fill(width - 17, 126, width - 15, bottom, 0xFF303038);
+			gui.fill(width - 17, at, width - 15, at + thumb, 0xFFAAAAAA);
+		}
+		super.render(gui, mouseX, mouseY, partialTick);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+		if (mouseY >= 124 && mouseY < detailsBottom()) {
+			detailScroll -= (int) (delta * (font.lineHeight + 2) * 3);
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, delta);
+	}
+
+	private void addQuoteDetails(java.util.List<Component> lines, CertificationQuoteToClient quote) {
+		lines.add(Component.translatable(LANG + "start_payment", paymentText(quote.payments.getCompound("start"))));
+		lines.add(quote.payments.contains("issue")
+				? Component.translatable(LANG + "issue_payment", paymentText(quote.payments.getCompound("issue")))
+				: Component.translatable(LANG + "issue_disabled"));
+		lines.add(Component.translatable(LANG + "refund", String.format(Locale.ROOT, "%.0f%%", quote.refundRatio * 100)));
+		lines.add(Component.translatable(LANG + "payment_override"));
+		if (quote.payments.getBoolean("last_spell")) lines.add(Component.translatable(LANG + "last_spell_payment"));
+		else lines.add(Component.translatable(LANG + "cast_payment", paymentText(quote.payments.getCompound("cast_stg")),
+				paymentText(quote.payments.getCompound("cast_non_stg"))));
+		lines.add(Component.translatable(LANG + "summary", quote.durationTicks, quote.spellHp, quote.rewardDurationTicks,
+				String.format(Locale.ROOT, "%.2f", quote.durationTicks <= 0 ? 0 : quote.rewardDurationTicks / (double) quote.durationTicks),
+				String.format(Locale.ROOT, "%.0f", quote.arenaHalfSize)));
+		lines.add(Component.translatable(LANG + "nodes", quote.ordinaryNodes, quote.freeNodeCount,
+				Math.max(0, quote.ordinaryNodes - quote.freeNodeCount), quote.nodeCostUnits,
+				quote.experimentalNodes, quote.operatorOnlyNodes));
+		lines.add(Component.translatable(LANG + "performance", formatBudget(quote.maxSpawnPerTick), formatBudget(quote.maxSpawnBudget),
+				formatBudget(quote.peakAliveUpperBound), formatBudget(quote.maxPeakBudget)));
+		lines.add(Component.translatable(LANG + "performance_work", formatBudget(quote.projectileTicks), formatBudget(quote.maxProjectileTicksBudget),
+				formatBudget(quote.hookExecutionUpperBound), formatBudget(quote.maxHookExecutionsBudget)));
+		lines.add(Component.translatable(LANG + "snapshot_hint"));
+		lines.addAll(CertificationQuoteErrorToClient.decode(quote.details));
+	}
+
+	/** Provider amounts are in their own units: Bomb uses fifths, XP uses levels. */
+	public static Component paymentText(net.minecraft.nbt.CompoundTag payment) {
+		String provider = payment.getString("provider");
+		long amount = payment.getLong("amount");
+		return switch (provider) {
+			case "youkaishomecoming:experience" -> Component.translatable(LANG + "payment.experience", amount);
+			case "youkaishomecoming:bomb" -> Component.translatable(LANG + "payment.bomb", String.format(Locale.ROOT, "%.1f", amount / 5.0));
+			case "youkaishomecoming:points" -> Component.translatable(LANG + "payment.points", amount);
+			case "youkaishomecoming:life" -> Component.translatable(LANG + "payment.life", amount);
+			default -> Component.translatable(LANG + "payment.custom", provider, amount, payment.getString("description"));
+		};
 	}
 
 	private static String formatBudget(long value) {
-		if (value >= 1_000_000_000L) return String.format(Locale.ROOT, "%.2fB", value / 1_000_000_000.0);
-		if (value >= 1_000_000L) return String.format(Locale.ROOT, "%.2fM", value / 1_000_000.0);
-		if (value >= 1_000L) return String.format(Locale.ROOT, "%.2fK", value / 1_000.0);
-		return Long.toString(value);
-	}
-
-	/** Rough XP-level conversion at the default experience rate (20 units per level). */
-	private static long xpLevels(long units) {
-		return Math.max(0, (units + 19) / 20);
+		return String.format(Locale.ROOT, "%,d", value);
 	}
 }

@@ -44,7 +44,7 @@ public record HoldSourceAction(NumberProvider duration, List<SpellAction> onRele
 					onRelease,
 					ctx.holder(),
 					ctx.runtime(),
-					ctx.definition()
+					ctx.definition(), ctx.protectionSource()
 			);
 		} else {
 			// Diagnostic warning when placed outside hit callbacks

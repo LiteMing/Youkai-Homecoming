@@ -30,6 +30,11 @@ public class SmallFairy extends FairyEntity implements IHasPowerPoint, Untargete
 	}
 
 	@Override
+	protected void registerCombatGoals() {
+		registerCombatGoals(false);
+	}
+
+	@Override
 	public float percentageDamage(LivingEntity le) {
 		return super.percentageDamage(le) / 2;
 	}

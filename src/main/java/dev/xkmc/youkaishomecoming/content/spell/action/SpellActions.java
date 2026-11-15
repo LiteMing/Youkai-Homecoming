@@ -60,6 +60,7 @@ public class SpellActions {
 		register("confine_target", ConfineTargetAction.CODEC, ConfineTargetAction.class);
 		register("set_entity_nbt", SetEntityNbtAction.CODEC, SetEntityNbtAction.class);
 		register("set_invulnerable", SetInvulnerableAction.CODEC, SetInvulnerableAction.class);
+		register("set_danmaku_protection", SetDanmakuProtectionAction.CODEC, SetDanmakuProtectionAction.class);
 		register("freeze_on_tick", FreezeOnTickAction.CODEC, FreezeOnTickAction.class);
 		register("teleport_random", TeleportRandomAction.CODEC, TeleportRandomAction.class);
 		register("ysm_render", YsmRenderAction.CODEC, YsmRenderAction.class);
@@ -201,7 +202,7 @@ public class SpellActions {
 				return;
 			}
 			int ticks = Math.max(0, (int) duration.get(ctx));
-			ctx.runtime().startChildRuntime(ctx.holder(), definition, phaseId.orElse(null), ticks);
+			ctx.runtime().startChildRuntime(ctx.holder(), definition, phaseId.orElse(null), ticks, ctx.protectionSource());
 		}
 	}
 

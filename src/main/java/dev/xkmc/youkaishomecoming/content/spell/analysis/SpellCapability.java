@@ -30,6 +30,7 @@ public enum SpellCapability {
 	CLEAR_SCREEN("clear_screen"),
 	SET_ENTITY_NBT("set_entity_nbt"),
 	SET_INVULNERABLE("set_invulnerable"),
+	SET_DANMAKU_PROTECTION("set_danmaku_protection"),
 	FREEZE_ON_TICK("freeze_on_tick"),
 	FORCE_PHASE("force_phase"),
 	FORCE_SPELL("force_spell"),

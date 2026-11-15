@@ -120,6 +120,9 @@ tasks.register('organizeLang', JavaExec) {
 def compileFlightControlTest = tasks.register('compileFlightControlTest', JavaCompile) {
     source files('src/test/java/gen/FlightControlTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/entity/flight/FlightGoalTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/entity/flight/PlayerFlightRouteTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/entity/flight/FlightLocalPlannerTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/entity/flight/FlightTerrainScenarios.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
     classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
     destinationDirectory.set(layout.buildDirectory.dir('focused-tests/flight-control-regression'))
@@ -127,12 +130,58 @@ def compileFlightControlTest = tasks.register('compileFlightControlTest', JavaCo
 }
 
 ['runFlightControlTest': 'gen.FlightControlTest',
- 'runFlightGoalTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightGoalTest'].each { taskName, entryPoint ->
+ 'runFlightLocalPlannerTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightLocalPlannerTest',
+ 'runFlightGoalTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightGoalTest',
+ 'runFlightCombatTerrainTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightGoalTest',
+ 'runFlightObstacleChoiceTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.FlightGoalTest',
+ 'runPlayerFlightRouteTest': 'dev.xkmc.youkaishomecoming.content.entity.flight.PlayerFlightRouteTest'].each { taskName, entryPoint ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
         description = 'Verify native flight geometry or Goal lifecycle without starting Minecraft.'
+        if (taskName == 'runFlightObstacleChoiceTest') systemProperty 'yh.test.flightObstacleOnly', 'true'
+        if (taskName == 'runFlightCombatTerrainTest') systemProperty 'yh.test.flightCombatTerrainOnly', 'true'
         dependsOn compileFlightControlTest
         classpath = files(compileFlightControlTest.flatMap { it.destinationDirectory }) +
+                sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+        mainClass = entryPoint
+    }
+}
+
+// Draft diagnostics and quote regressions without the full test source set.
+def compileSpellDraftDiagnosticsTest = tasks.register('compileSpellDraftDiagnosticsTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/analysis/SpellDraftDiagnosticsTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-draft-diagnostics'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runSpellDraftDiagnosticsTest', JavaExec) {
+    group = 'verification'
+    description = 'Check draft diagnostics, quote packets, stale responses and payment units without launching Minecraft.'
+    dependsOn compileSpellDraftDiagnosticsTest
+    classpath = files(compileSpellDraftDiagnosticsTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftDiagnosticsTest'
+}
+
+// Card material/foil and shared overlay regressions, without the full test source set.
+def compileSpellCardRenderTest = tasks.register('compileSpellCardRenderTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/client/render/SpellCardRenderPipelineTest.java',
+            'src/test/java/dev/xkmc/fastprojectileapi/spellcircle/SpellCircleOverlayTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-card-render'))
+    options.encoding = 'UTF-8'
+}
+
+['runSpellCardRenderPipelineTest': 'dev.xkmc.youkaishomecoming.client.render.SpellCardRenderPipelineTest',
+ 'runSpellCircleOverlayTest': 'dev.xkmc.fastprojectileapi.spellcircle.SpellCircleOverlayTest'].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        description = 'Verify card vertices/foil or the shared overlay in a hidden GL context; no Minecraft launch.'
+        dependsOn compileSpellCardRenderTest
+        classpath = files(compileSpellCardRenderTest.flatMap { it.destinationDirectory }) +
                 sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
         mainClass = entryPoint
     }
@@ -196,6 +245,23 @@ tasks.register('runDanmakuDeathModeTest', JavaExec) {
     mainClass = 'dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeTest'
 }
 
+def compileDanmakuProtectionTest = tasks.register('compileDanmakuProtectionTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/runtime/DanmakuProtectionTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/danmaku-protection'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runDanmakuProtectionTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify protection lifecycle, collision, certification and floating math without starting Minecraft.'
+    dependsOn compileDanmakuProtectionTest
+    classpath = files(compileDanmakuProtectionTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.runtime.DanmakuProtectionTest'
+}
+
 def compileCertificationSyncTest = tasks.register('compileCertificationSyncTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/CertificationSyncTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
@@ -214,7 +280,9 @@ tasks.register('runCertificationSyncTest', JavaExec) {
 }
 
 def compileSpellCombatEntryTest = tasks.register('compileSpellCombatEntryTest', JavaCompile) {
-    source files('src/test/java/dev/xkmc/youkaishomecoming/content/capability/SpellCombatEntryTest.java')
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/capability/SpellCombatEntryTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/compat/stg/control/ToggleKeyChordTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/analysis/SpellPermissionHostTest.java')
     classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
     destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-combat-entry'))
     options.encoding = 'UTF-8'
@@ -231,12 +299,68 @@ tasks.register('runSpellCombatEntryTest', JavaExec) {
 
 tasks.register('runClassicSpellAimTargetTest', JavaExec) {
     group = 'verification'
-    description = 'Verify classic spell focus validation and runtime target getters without starting Minecraft.'
+    description = 'Verify classic and held-card spell focus, lifecycle, and runtime target getters without starting Minecraft.'
     dependsOn compileSpellCombatEntryTest
     classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
             sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
     mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
     systemProperty 'yh.test.classicSpellAimOnly', 'true'
+}
+
+tasks.register('runSpellTargetHighlightTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify client target highlight configuration, carried-card readiness and target eligibility without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
+    systemProperty 'yh.test.targetHighlightOnly', 'true'
+}
+
+tasks.register('runSpellKeyInputTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify configurable spell-key gating and normal/combat casting without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
+    systemProperty 'yh.test.spellKeyInputOnly', 'true'
+}
+
+tasks.register('runSpellPermissionHostTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify integrated host defaults, vanilla LAN/OP permissions, and explicit overrides without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionHostTest'
+}
+
+def compileShooterChunkSafetyTest = tasks.register('compileShooterChunkSafetyTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/shooter/ShooterChunkSafetyTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/shooter/ShooterPresentationTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
+    classpath = sourceSets.main.output + configurations.testCompileClasspath
+    destinationDirectory.set(layout.buildDirectory.dir('focused-tests/shooter-chunk-safety'))
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runShooterChunkSafetyTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify shooter spawn and movement reject unavailable chunks before changing position.'
+    dependsOn compileShooterChunkSafetyTest
+    classpath = files(compileShooterChunkSafetyTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterChunkSafetyTest'
+}
+
+tasks.register('runShooterPresentationTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify shooter model animation/preset schema, legacy migration and synchronized presentation.'
+    dependsOn compileShooterChunkSafetyTest
+    classpath = files(compileShooterChunkSafetyTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterPresentationTest'
 }
 
 tasks.register('runModelPresentationTest', JavaExec) {

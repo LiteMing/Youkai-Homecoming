@@ -8,6 +8,7 @@ import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.l2serial.serialization.codec.PacketCodec;
 import dev.xkmc.l2serial.serialization.codec.TagCodec;
 import dev.xkmc.l2serial.util.Wrappers;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
@@ -16,6 +17,7 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemLaserEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.TextDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuColor;
+import dev.xkmc.youkaishomecoming.content.spell.definition.YsmProjectileConfig;
 import dev.xkmc.youkaishomecoming.content.spell.mover.DanmakuMover;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverOwner;
@@ -38,6 +40,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -66,6 +69,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	private static final EntityDataAccessor<Integer> YSM_TEXTURE_OVERRIDE_UNTIL = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Integer> YSM_ANIMATION_OVERRIDE_UNTIL = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<CompoundTag> YSM_SIGNALS = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
+	private static final EntityDataAccessor<CompoundTag> YSM_PROJECTILE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
 	private final YsmPresentationSignals.Cache ysmSignalsCache = new YsmPresentationSignals.Cache();
 
 	@SerialClass.SerialField
@@ -149,6 +153,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		entityData.define(YSM_TEXTURE_OVERRIDE_UNTIL, 0);
 		entityData.define(YSM_ANIMATION_OVERRIDE_UNTIL, 0);
 		entityData.define(YSM_SIGNALS, new CompoundTag());
+		entityData.define(YSM_PROJECTILE, new CompoundTag());
 	}
 
 	public void setup(@Nullable LivingEntity owner, @Nullable LivingEntity target, ShooterData data, SpellCard card) {
@@ -158,6 +163,12 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		this.spellCard = card;
 		var ins = getAttribute(Attributes.MAX_HEALTH);
 		if (ins != null) ins.setBaseValue(data.health());
+	}
+
+	/** Projectile callbacks from a replaced controller cannot grant protection to a new cast. */
+	public boolean isSpellRuntimeActive(dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime runtime) {
+		return spellCard instanceof dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenShooterSpell spell
+				&& spell.ownsRuntime(runtime);
 	}
 
 	@Override
@@ -194,6 +205,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 			return;
 		}
 		super.tick();
+		if (isRemoved()) return;
 		yBodyRotO = yBodyRot;
 		yHeadRotO = yHeadRot;
 		yBodyRot = yHeadRot = getYRot();
@@ -215,6 +227,56 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public void setYsmSignals(YsmPresentationSignals signals) { entityData.set(YSM_SIGNALS, signals.toTag()); }
+
+	/** Apply the shared danmaku YSM presentation contract to this Shooter. */
+	public void configureYsmProjectile(@Nullable YsmProjectileConfig config) {
+		if (config == null || !config.enabled()) {
+			entityData.set(YSM_PROJECTILE, new CompoundTag());
+			clearYsmRenderOverride("model");
+			return;
+		}
+		CompoundTag tag = new CompoundTag();
+		tag.putString("model", config.model());
+		tag.putString("clip", config.clip());
+		tag.putString("preset", config.preset());
+		tag.putFloat("model_scale", config.modelScale());
+		tag.putInt("max_instances", config.maxInstances());
+		tag.putBoolean("acknowledge_cost", config.acknowledgeCost());
+		tag.putFloat("offset_forward", config.offsetForward());
+		tag.putFloat("offset_right", config.offsetRight());
+		tag.putFloat("offset_up", config.offsetUp());
+		tag.putFloat("pitch_offset", config.pitchOffset());
+		tag.putFloat("yaw_offset", config.yawOffset());
+		tag.putFloat("tilt_offset", config.tiltOffset());
+		entityData.set(YSM_PROJECTILE, tag);
+		// Keep the normal OYSM delegation path available as a fallback when the
+		// projectile entry is not ready on the client.
+		setYsmRenderOverride(config.model(), "", "", 0, "changed");
+	}
+
+	public boolean hasYsmProjectile() {
+		CompoundTag tag = entityData.get(YSM_PROJECTILE);
+		// Zero means unlimited instances; an empty model is the disabled sentinel.
+		return !tag.getString("model").isBlank() && tag.getInt("max_instances") >= 0;
+	}
+
+	public String ysmProjectileModel() {
+		CompoundTag tag = entityData.get(YSM_PROJECTILE);
+		String override = getYsmModelOverride();
+		return override.isBlank() ? tag.getString("model") : override;
+	}
+
+	public float ysmProjectileModelScale() { return entityData.get(YSM_PROJECTILE).getFloat("model_scale"); }
+	public String ysmProjectileClip() { return entityData.get(YSM_PROJECTILE).getString("clip"); }
+	public String ysmProjectilePreset() { return entityData.get(YSM_PROJECTILE).getString("preset"); }
+	public int ysmProjectileMaxInstances() { return entityData.get(YSM_PROJECTILE).getInt("max_instances"); }
+	public boolean ysmProjectileAcknowledgeCost() { return entityData.get(YSM_PROJECTILE).getBoolean("acknowledge_cost"); }
+	public float ysmProjectileOffsetForward() { return entityData.get(YSM_PROJECTILE).getFloat("offset_forward"); }
+	public float ysmProjectileOffsetRight() { return entityData.get(YSM_PROJECTILE).getFloat("offset_right"); }
+	public float ysmProjectileOffsetUp() { return entityData.get(YSM_PROJECTILE).getFloat("offset_up"); }
+	public float ysmProjectilePitchOffset() { return entityData.get(YSM_PROJECTILE).getFloat("pitch_offset"); }
+	public float ysmProjectileYawOffset() { return entityData.get(YSM_PROJECTILE).getFloat("yaw_offset"); }
+	public float ysmProjectileTiltOffset() { return entityData.get(YSM_PROJECTILE).getFloat("tilt_offset"); }
 
 	@Override
 	protected ProjectileMovement updateVelocity(Vec3 vec, Vec3 pos) {
@@ -431,6 +493,10 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public @Nullable LivingEntity targetEntity() {
+		if (shooter() instanceof Player player) {
+			LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
+			if (locked != null) return locked;
+		}
 		return target;
 	}
 

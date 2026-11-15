@@ -8,9 +8,12 @@ import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.function.Predicate;
 
 /** Client-only projection of the local player's danmaku visibility state. */
 public final class DanmakuClientState {
@@ -107,18 +110,39 @@ public final class DanmakuClientState {
 	 * red card never prevents a later usable card from being selected.
 	 */
 	public static ItemStack findNextCastableSpellCard(Player player) {
+		return findCarriedCard(player, stack -> isCastableSpellStack(player, stack));
+	}
+
+	/** Local readiness projection only; the server still validates costs and scripts at cast time. */
+	public static boolean canUseSpellAttacks(Player player) {
+		if (player == null || !player.isAlive() || player.isSpectator()
+				|| !SpellPermissionService.canCast(player) || !GrazeHelper.canReceiveDanmaku(player)) return false;
+		var cap = GrazeCapability.HOLDER.get(player);
+		// Keep the target visible after a spell has paid its cost or consumed its source card.
+		if (cap.isPlayerSpellActive()) return true;
+		boolean canCastSpell = !GrazeHelper.forbidDanmaku(player);
+		return !findCarriedCard(player, stack -> {
+			if (!GrazeHelper.isSpellStack(stack)) return false;
+			if (DynamicSpellItem.isNonSpell(stack)) {
+				return !cap.isSpellCardUnavailable(GrazeHelper.spellCardKey(stack));
+			}
+			return canCastSpell && isSpellCardCastable(player, stack)
+					&& !player.getCooldowns().isOnCooldown(stack.getItem());
+		}).isEmpty();
+	}
+
+	private static ItemStack findCarriedCard(Player player, Predicate<ItemStack> available) {
 		if (player == null) return ItemStack.EMPTY;
 		ItemStack mainhand = player.getMainHandItem();
-		if (isCastableSpellStack(player, mainhand)) return mainhand;
+		if (available.test(mainhand)) return mainhand;
 		ItemStack offhand = player.getOffhandItem();
-		if (isCastableSpellStack(player, offhand)) return offhand;
+		if (available.test(offhand)) return offhand;
 		var inventory = player.getInventory();
 		for (int i = 0; i < inventory.items.size(); i++) {
 			ItemStack stack = inventory.getItem(i);
-			if (isCastableSpellStack(player, stack)) return stack;
+			if (available.test(stack)) return stack;
 		}
-		return CuriosManager.findFirstSpellItem(player,
-				stack -> isCastableSpellStack(player, stack));
+		return CuriosManager.findFirstSpellItem(player, available);
 	}
 
 	private static boolean isCastableSpellStack(Player player, ItemStack stack) {

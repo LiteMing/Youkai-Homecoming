@@ -69,7 +69,7 @@ public record BurstAction(int waves, int interval, String waveVariable, List<Spe
 					scheduled = body;
 				}
 				ctx.runtime().scheduleDelayed(ctx.totalTick() + interval * waveIdx, scheduled,
-						ctx.holder(), ctx.callbackContext().orElse(null));
+						ctx.holder(), ctx.callbackContext().orElse(null), ctx.protectionSource());
 			}
 		}
 	}

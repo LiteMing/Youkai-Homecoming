@@ -85,6 +85,8 @@ public class SpellPreviewScreen extends Screen {
 
 	// Editor panels (direct references for hotkey access)
 	private ActionListPanel actionListPanel;
+	private final SpellDraftDiagnosticsClient draftDiagnostics = new SpellDraftDiagnosticsClient();
+	public SpellDraftDiagnosticsClient draftDiagnostics() { return draftDiagnostics; }
 	private ActionEditorPanel actionEditorPanel;
 	private final ActionFavoriteStore actionFavorites = new ActionFavoriteStore(
 			FMLPaths.CONFIGDIR.get().resolve("youkaishomecoming_action_favorites.json"));
@@ -755,18 +757,9 @@ public class SpellPreviewScreen extends Screen {
 	public boolean hasValidCertificationDraft() {
 		var player = Minecraft.getInstance().player;
 		if (player == null || definition == null) return false;
-		if (player.isCreative() || player.hasPermissions(2)) return true; // OP 模式无需草稿
+		if (player.isCreative() || player.hasPermissions(2)) return true; // Allow opening the dialog; the server still checks the actual base.
 
-		for (var stack : player.getInventory().items) {
-			if (stack.getItem() instanceof DynamicSpellItem && !DynamicSpellItem.isComplete(stack)
-					&& !dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator.isCertified(stack)) {
-				var bound = DynamicSpellItem.getSpellId(stack);
-				if (bound == null || bound.equals(definition.id)) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return !dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftContext.findAuthoringDraft(player, definition.id).isEmpty();
 	}
 
 	private boolean isCertifiable() {
@@ -1634,6 +1627,7 @@ public class SpellPreviewScreen extends Screen {
 
 	private void markChanged() {
 		changed = true;
+		draftDiagnostics.invalidate();
 	}
 
 	private void discardLocalChanges() {
@@ -1732,6 +1726,8 @@ public class SpellPreviewScreen extends Screen {
 	@Override
 	public void tick() {
 		super.tick();
+		draftDiagnostics.tick(definition);
+		if (actionListPanel != null) actionListPanel.setDiagnostics(draftDiagnostics.report());
 		EditorCatalogPicker popup = activeSelectionPopup();
 		if (popup != null) popup.tick();
 		scene.tick();
@@ -1747,9 +1743,14 @@ public class SpellPreviewScreen extends Screen {
 	}
 
 	@Override
+	public void renderBackground(GuiGraphics guiGraphics) {
+		// Editor panels own their backgrounds; avoid vanilla world blur.
+	}
+
+	@Override
 	public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
 		if (actionEditorPanel != null) actionEditorPanel.flushPendingView();
-		renderBackground(guiGraphics);
+		guiGraphics.fill(0, 0, width, height, 0xD0101010);
 
 		// Dock layout renders all panels
 		if (dockLayout != null) {

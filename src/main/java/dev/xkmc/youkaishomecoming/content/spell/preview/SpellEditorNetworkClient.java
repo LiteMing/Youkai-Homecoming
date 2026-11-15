@@ -12,6 +12,10 @@ import java.util.function.Supplier;
 public class SpellEditorNetworkClient {
 	private static final java.util.concurrent.atomic.AtomicInteger AI_REQUEST_IDS = new java.util.concurrent.atomic.AtomicInteger();
 
+	public static boolean quote(SpellDefinition definition, long requestId) {
+		return trySend(definition, () -> SpellEditorSyncToServer.quote(definition, requestId));
+	}
+
 	public static boolean save(SpellDefinition definition) {
 		return trySend(definition, () -> SpellEditorSyncToServer.save(definition, false));
 	}

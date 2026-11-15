@@ -86,6 +86,7 @@ public class ItemDanmakuEntity extends YHBaseDanmakuEntity implements ItemSuppli
 	private boolean ysmProjectileEnabled = false;
 	@SerialClass.SerialField
 	private String ysmProjectileModel = "";
+	private String ysmProjectileClip = "", ysmProjectilePreset = "";
 	@SerialClass.SerialField
 	private float ysmProjectileModelScale = 1;
 	@SerialClass.SerialField
@@ -188,6 +189,7 @@ public class ItemDanmakuEntity extends YHBaseDanmakuEntity implements ItemSuppli
 		if (config == null || !config.enabled()) {
 			ysmProjectileEnabled = false;
 			ysmProjectileModel = "";
+			ysmProjectileClip = ysmProjectilePreset = "";
 			ysmProjectileModelScale = 1;
 			ysmProjectileMaxInstances = 0;
 			ysmProjectileAcknowledgeCost = false;
@@ -201,6 +203,8 @@ public class ItemDanmakuEntity extends YHBaseDanmakuEntity implements ItemSuppli
 		}
 		ysmProjectileEnabled = true;
 		ysmProjectileModel = config.model();
+		ysmProjectileClip = config.clip();
+		ysmProjectilePreset = config.preset();
 		ysmProjectileModelScale = config.modelScale();
 		ysmProjectileMaxInstances = config.maxInstances();
 		ysmProjectileAcknowledgeCost = config.acknowledgeCost();
@@ -212,8 +216,10 @@ public class ItemDanmakuEntity extends YHBaseDanmakuEntity implements ItemSuppli
 		ysmProjectileTiltOffset = config.tiltOffset();
 	}
 
-	public boolean hasYsmProjectile() { return ysmProjectileEnabled && !ysmProjectileModel.isBlank() && ysmProjectileMaxInstances > 0; }
+	public boolean hasYsmProjectile() { return ysmProjectileEnabled && !ysmProjectileModel.isBlank() && ysmProjectileMaxInstances >= 0; }
 	public String ysmProjectileModel() { return ysmProjectileModel; }
+	public String ysmProjectileClip() { return ysmProjectileClip; }
+	public String ysmProjectilePreset() { return ysmProjectilePreset; }
 	public float ysmProjectileModelScale() { return ysmProjectileModelScale; }
 	public int ysmProjectileMaxInstances() { return ysmProjectileMaxInstances; }
 	public boolean ysmProjectileAcknowledgeCost() { return ysmProjectileAcknowledgeCost; }

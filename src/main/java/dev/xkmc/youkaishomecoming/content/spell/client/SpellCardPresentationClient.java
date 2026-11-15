@@ -9,6 +9,7 @@ import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Camera;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -19,6 +20,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.HashMap;
@@ -71,9 +73,9 @@ public final class SpellCardPresentationClient {
 		LAST_SEQUENCE.clear();
 	}
 
-	@SubscribeEvent
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void render(RenderLevelStageEvent event) {
-		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || ACTIVE.isEmpty()) return;
+		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || ACTIVE.isEmpty()) return;
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) return;
 		float partialTick = event.getPartialTick();
@@ -81,7 +83,6 @@ public final class SpellCardPresentationClient {
 		Vec3 camera = event.getCamera().getPosition();
 		PoseStack pose = event.getPoseStack();
 		var buffers = mc.renderBuffers().bufferSource();
-		boolean rendered = false;
 
 		Iterator<Map.Entry<Integer, Entry>> iterator = ACTIVE.entrySet().iterator();
 		while (iterator.hasNext()) {
@@ -95,11 +96,9 @@ public final class SpellCardPresentationClient {
 			if (age < 0) continue;
 			Entity entity = mc.level.getEntity(mapEntry.getKey());
 			if (!(entity instanceof LivingEntity living) || entity.isRemoved()) continue;
-			if (isFirstPersonCameraEntity(mc, entity)) continue;
+			if (isFirstPersonCameraEntity(event.getCamera(), entity)) continue;
 			renderCard(mc, pose, buffers, camera, living, entry, age, partialTick);
-			rendered = true;
 		}
-		if (rendered) buffers.endBatch();
 	}
 
 	private static void renderCard(Minecraft mc, PoseStack pose,
@@ -159,7 +158,7 @@ public final class SpellCardPresentationClient {
 		pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
 		pose.mulPose(Axis.YP.rotationDegrees(rotation));
 		pose.scale(scale, scale, scale);
-		SpellCardItemRenderer.INSTANCE.renderPresentation(entry.stack(), pose, buffers, alpha);
+		SpellCardItemRenderer.INSTANCE.renderWorldPresentation(entity, entry.stack(), pose, buffers, alpha);
 		pose.popPose();
 	}
 
@@ -172,8 +171,8 @@ public final class SpellCardPresentationClient {
 		return Mth.clamp((float) value, 0.05f, 4.0f);
 	}
 
-	private static boolean isFirstPersonCameraEntity(Minecraft mc, Entity entity) {
-		return mc.options.getCameraType().isFirstPerson() && entity == mc.getCameraEntity();
+	private static boolean isFirstPersonCameraEntity(Camera camera, Entity entity) {
+		return !camera.isDetached() && entity == camera.getEntity();
 	}
 
 	private record Entry(ItemStack stack, long startedAt,

@@ -19,6 +19,7 @@ import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftBudget;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftContext;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.market.SpellMarketValidator;
@@ -45,7 +46,8 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 		SAVE,
 		SAVE_AND_REAPPLY,
 		IMPORT_MARKET,
-		DELETE
+		DELETE,
+		QUOTE
 	}
 
 	@SerialClass.SerialField
@@ -54,6 +56,7 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 	public String spellId = "";
 	@SerialClass.SerialField
 	public String definitionJson = "";
+	@SerialClass.SerialField public long quoteRequestId;
 	// Chunked transfer fields: totalChunks == 0 means the definition is inline.
 	// Large definitions (e.g. a custom card assembled from many copied actions)
 	// would otherwise exceed FriendlyByteBuf.writeUtf's 32767 limit and kill the
@@ -81,6 +84,7 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 	public static SpellEditorSyncToServer chunk(SpellEditorSyncToServer base, int transferId,
 												int chunkIndex, int totalChunks, String chunk) {
 		SpellEditorSyncToServer packet = new SpellEditorSyncToServer(base.action, base.spellId, "");
+		packet.quoteRequestId = base.quoteRequestId;
 		packet.transferId = transferId;
 		packet.chunkIndex = chunkIndex;
 		packet.totalChunks = totalChunks;
@@ -96,6 +100,13 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 				.getOrThrow(false, s -> {});
 		return new SpellEditorSyncToServer(reapply ? Action.SAVE_AND_REAPPLY : Action.SAVE,
 				definition.id.toString(), GSON.toJson(json));
+	}
+
+	public static SpellEditorSyncToServer quote(SpellDefinition definition, long requestId) {
+		SpellEditorSyncToServer packet = save(definition, false);
+		packet.action = Action.QUOTE;
+		packet.quoteRequestId = requestId;
+		return packet;
 	}
 
 	public static SpellEditorSyncToServer importMarket(SpellDefinition definition) {
@@ -135,6 +146,12 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 			execute(sender);
 		} catch (Exception e) {
 			String msg = e.getMessage();
+			if (action == Action.QUOTE) {
+				dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteRequestHandler.reject(
+						sender, spellId, quoteRequestId, Component.translatable(
+						"youkaishomecoming.spell.diagnostic.analysis", msg == null ? e.getClass().getSimpleName() : msg));
+				return;
+			}
 			sender.sendSystemMessage(Component.translatable("youkaishomecoming.spell_editor.message.sync_failed",
 				msg == null ? e.getClass().getSimpleName() : msg));
 		}
@@ -148,10 +165,12 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 		final Action action;
 		final String spellId;
 		final int totalChunks;
+		final long requestId;
 		final String[] parts;
 		int received;
 
-		Assembly(Action action, String spellId, int total) {
+		Assembly(Action action, String spellId, int total, long requestId) {
+			this.requestId = requestId;
 			this.action = action;
 			this.spellId = spellId;
 			this.totalChunks = total;
@@ -160,14 +179,19 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 	}
 
 	private void handleChunk(ServerPlayer sender) {
+		if (action == Action.QUOTE && (totalChunks > 128 || chunk.length() > SpellPreviewChunkToClient.MAX_CHUNK_CHARS)) {
+			throw new IllegalArgumentException("Certification quote payload is too large");
+		}
 		if (chunkIndex < 0 || chunkIndex >= totalChunks) {
 			return;
 		}
 		String key = sender.getStringUUID() + "#" + transferId;
 		Assembly assembly = ASSEMBLIES.computeIfAbsent(key,
-				k -> new Assembly(action, spellId, totalChunks));
+				k -> new Assembly(action, spellId, totalChunks, quoteRequestId));
+		if (assembly.action != action || !assembly.spellId.equals(spellId) || assembly.totalChunks != totalChunks
+				|| assembly.requestId != quoteRequestId) return;
+		if (assembly.parts[chunkIndex] == null) assembly.received++;
 		assembly.parts[chunkIndex] = chunk;
-		assembly.received++;
 		if (assembly.received < assembly.totalChunks) {
 			return;
 		}
@@ -182,11 +206,25 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 		definitionJson = sb.toString();
 		action = assembly.action;
 		spellId = assembly.spellId;
+		quoteRequestId = assembly.requestId;
 		execute(sender);
 	}
 
 	private void execute(ServerPlayer sender) {
 		try {
+			if (action == Action.QUOTE) {
+				SpellDefinition definition = parseDefinition();
+				SpellRegistry.Origin origin = SpellRegistry.getOrigin(definition.id);
+				if (!sender.hasPermissions(2) && origin != null && origin != SpellRegistry.Origin.CUSTOM) {
+					throw new IllegalArgumentException("Cannot modify a built-in or market-managed spell");
+				}
+				if (!sender.hasPermissions(2) && containsPrivilegedAction(definition)) {
+					throw new IllegalArgumentException("Saving this privileged action requires Minecraft operator permission");
+				}
+				dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteRequestHandler
+						.accept(sender, definition, quoteRequestId, true);
+				return;
+			}
 			if (action != Action.IMPORT_MARKET && !sender.hasPermissions(2)) {
 				// Non-OP players may collaboratively save custom spells or delete a
 				// spell they originally created. Anything else stays operator-only.
@@ -212,6 +250,12 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 			}
 		} catch (Exception e) {
 			String msg = e.getMessage();
+			if (action == Action.QUOTE) {
+				dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteRequestHandler.reject(
+						sender, spellId, quoteRequestId, Component.translatable(
+						"youkaishomecoming.spell.diagnostic.analysis", msg == null ? e.getClass().getSimpleName() : msg));
+				return;
+			}
 			sender.sendSystemMessage(Component.translatable("youkaishomecoming.spell_editor.message.sync_failed",
 				msg == null ? e.getClass().getSimpleName() : msg));
 		}
@@ -336,21 +380,8 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 	 * boundaries and are checked here as well as at certification. */
 	private static void enforceDraftCapabilities(ServerPlayer sender, SpellDefinition definition,
 			boolean requireDraft) {
-		SpellDraftBudget budget = null;
-		SpellDraftBudget blankBudget = null;
-		for (ItemStack stack : sender.getInventory().items) {
-			if (stack.getItem() instanceof DynamicSpellItem && !DynamicSpellItem.isComplete(stack)
-					&& !dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator.isCertified(stack)) {
-				ResourceLocation bound = DynamicSpellItem.getSpellId(stack);
-				if (bound != null && definition.id.equals(bound)) {
-					budget = DynamicSpellItem.getDraftBudget(stack);
-					break;
-				} else if (bound == null && blankBudget == null) {
-					blankBudget = DynamicSpellItem.getDraftBudget(stack);
-				}
-			}
-		}
-		if (budget == null) budget = blankBudget;
+		ItemStack draft = SpellDraftContext.findAuthoringDraft(sender, definition.id);
+		SpellDraftBudget budget = draft.isEmpty() ? null : DynamicSpellItem.getDraftBudget(draft);
 		if (budget == null) {
 			if (requireDraft) throw new IllegalArgumentException("No unfinished spell-card base is available");
 			return;
@@ -365,39 +396,10 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 	}
 
 	private static SpellDefinition applyHeldDraftTraits(ServerPlayer sender, SpellDefinition definition) {
-		// An already bound draft is authoritative regardless of inventory order.
-		for (int slot = 0; slot < sender.getInventory().getContainerSize(); slot++) {
-			ItemStack stack = sender.getInventory().getItem(slot);
-			if (!isEditableDraft(stack)) continue;
-			ResourceLocation bound = DynamicSpellItem.getSpellId(stack);
-			if (bound != null && bound.equals(definition.id)) {
-				SpellDefinition projected = DynamicSpellItem.applyDraftTraits(stack, definition);
-				validateNonSpellStructure(projected);
-				return projected;
-			}
-		}
-		// For a new id, match the bind path: main hand, offhand, then inventory.
-		for (ItemStack stack : new ItemStack[]{sender.getMainHandItem(), sender.getOffhandItem()}) {
-			if (isEditableDraft(stack) && DynamicSpellItem.getSpellId(stack) == null) {
-				SpellDefinition projected = DynamicSpellItem.applyDraftTraits(stack, definition);
-				validateNonSpellStructure(projected);
-				return projected;
-			}
-		}
-		for (ItemStack stack : sender.getInventory().items) {
-			if (isEditableDraft(stack) && DynamicSpellItem.getSpellId(stack) == null) {
-				SpellDefinition projected = DynamicSpellItem.applyDraftTraits(stack, definition);
-				validateNonSpellStructure(projected);
-				return projected;
-			}
-		}
-		validateNonSpellStructure(definition);
-		return definition;
-	}
-
-	private static boolean isEditableDraft(ItemStack stack) {
-		return stack.getItem() instanceof DynamicSpellItem && !DynamicSpellItem.isComplete(stack)
-				&& !dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator.isCertified(stack);
+		ItemStack draft = SpellDraftContext.findAuthoringDraft(sender, definition.id);
+		SpellDefinition projected = draft.isEmpty() ? definition : DynamicSpellItem.applyDraftTraits(draft, definition);
+		validateNonSpellStructure(projected);
+		return projected;
 	}
 
 	private static void validateNonSpellStructure(SpellDefinition definition) {

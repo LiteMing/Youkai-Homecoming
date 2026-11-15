@@ -1,6 +1,9 @@
 package dev.xkmc.youkaishomecoming.content.spell.shooter;
 
+import dev.xkmc.fastprojectileapi.collision.EntityStorageHelper;
 import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -15,30 +18,50 @@ public abstract class ProjectileHealthEntity extends BaseHealthEntity {
 
 	public abstract int lifetime();
 
+	/** Query availability without creating a chunk. Client previews own their local shooter pool. */
+	public static boolean canOccupyPosition(Level level, Vec3 position) {
+		if (!Double.isFinite(position.x) || !Double.isFinite(position.y) || !Double.isFinite(position.z)) return false;
+		BlockPos block = BlockPos.containing(position);
+		if (!Level.isInSpawnableBounds(block)) return false;
+		return !(level instanceof ServerLevel server) || server.hasChunk(block.getX() >> 4, block.getZ() >> 4)
+				&& server.isPositionEntityTicking(block);
+	}
+
+	@Override
 	public void tick() {
+		if (isRemoved()) return;
+		if (level() instanceof ServerLevel && !canOccupyPosition(level(), position())) {
+			discard();
+			return;
+		}
 		super.tick();
+		if (isRemoved()) return;
 		if (tickCount >= lifetime()) {
 			if (!level().isClientSide()) {
 				discard();
 			}
 		} else {
 			projectileMove();
-			if (!level().isClientSide()) {
-				if (!level().hasChunk(blockPosition().getX() >> 4, blockPosition().getZ() >> 4)) {
-					discard();
-				}
+			if (!isRemoved() && level() instanceof ServerLevel server
+					&& (!canOccupyPosition(server, position())
+					|| isAddedToWorld() && !EntityStorageHelper.isTicking(server, this))) {
+				discard();
 			}
 		}
 	}
 
 	protected void projectileMove() {
 		ProjectileMovement movement = updateVelocity(getDeltaMovement(), position());
+		Vec3 destination = position().add(movement.vec());
+		// Forge setPos synchronously loads the destination chunk for world entities.
+		// Reject the final mover output before changing position or section membership.
+		if (!canOccupyPosition(level(), destination)) {
+			if (!level().isClientSide()) discard();
+			return;
+		}
 		setDeltaMovement(movement.vec());
 		updateRotation(movement.rot());
-		double d2 = getX() + movement.vec().x;
-		double d0 = getY() + movement.vec().y;
-		double d1 = getZ() + movement.vec().z;
-		setPos(d2, d0, d1);
+		setPos(destination);
 	}
 
 	protected ProjectileMovement updateVelocity(Vec3 vec, Vec3 pos) {

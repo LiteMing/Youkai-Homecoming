@@ -968,6 +968,12 @@ public class OrthographicViewport {
 		double ez = Mth.lerp(partialTick, caster.zOld, caster.getZ());
 		poseStack.pushPose();
 		poseStack.translate(ex, ey, ez);
+		if (scene.getHolder().isDanmakuProtected()) {
+			net.minecraft.client.renderer.LevelRenderer.renderLineBox(poseStack,
+					buffer.getBuffer(net.minecraft.client.renderer.RenderType.lines()),
+					caster.getBoundingBox().move(-caster.getX(), -caster.getY(), -caster.getZ()).inflate(0.05),
+					0.3f, 0.9f, 1f, 1f);
+		}
 		SpellCircleLayer.renderImpl(poseStack, buffer, LightTexture.FULL_BRIGHT,
 				caster, partialTick, previewOrientation);
 		// Only an explicitly selected preview binding or a model action enables the model.

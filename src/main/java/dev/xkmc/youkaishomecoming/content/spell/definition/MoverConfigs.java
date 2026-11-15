@@ -37,6 +37,7 @@ public class MoverConfigs {
 		register("fixed_dir", FixedDirMoverConfig.CODEC, FixedDirMoverConfig.class);
 		register("orbital", OrbitalMoverConfig.CODEC, OrbitalMoverConfig.class);
 		register("translate", TranslateMoverConfig.CODEC, TranslateMoverConfig.class);
+		register("tracing", TracingConfig.CODEC, TracingConfig.class);
 		register("homing", HomingMoverConfig.CODEC, HomingMoverConfig.class);
 	}
 
@@ -880,6 +881,21 @@ public class MoverConfigs {
 		private static double evalAtCreation(String formula, SpellContext ctx) {
 			var expr = FormulaExpr.parse(bindFormula(formula, ctx));
 			return expr == null ? 0 : expr.eval(0);
+		}
+	}
+
+	public record TracingConfig(NumberProvider speed) implements MoverConfig {
+		public static final Codec<TracingConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
+				NumberProvider.CODEC.fieldOf("speed").forGetter(TracingConfig::speed)).apply(i, TracingConfig::new));
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
+			return create(origin, velocity, velocity, origin.add(velocity.normalize().scale(GrazeHelper.SPELL_TARGET_RANGE)), origin);
+		}
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 direction, Vec3 target, Vec3 caster) {
+			return new TracingMover(getNumber(speed, null), target, null);
+		}
+		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 direction, Vec3 target, Vec3 caster) {
+			return new TracingMover(getNumber(speed, ctx), target, ctx.holder().targetEntity());
 		}
 	}
 

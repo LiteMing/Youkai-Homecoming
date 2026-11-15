@@ -21,7 +21,11 @@ public final class SpellPermissionService {
 		if (!(player instanceof ServerPlayer serverPlayer)) {
 			return override >= 0 ? clamp(override) : capability.getSpellPermissionLevel();
 		}
-		boolean operator = serverPlayer.hasPermissions(2);
+		// An integrated creative host owns the world even when vanilla cheats are off.
+		// LAN cheats already flow through the vanilla command-permission check.
+		boolean operator = serverPlayer.hasPermissions(2)
+				|| serverPlayer.server != null && serverPlayer.server.isSingleplayerOwner(serverPlayer.getGameProfile())
+				&& serverPlayer.isCreative();
 		boolean progression = YHModConfig.COMMON.spellPermissionCardProgression.get();
 		boolean readAdvancements = override < 0 && !operator && progression;
 		return resolveLevel(override, operator, progression,
@@ -40,6 +44,15 @@ public final class SpellPermissionService {
 
 	public static boolean canCast(Player player) {
 		return effectiveLevel(player) > SpellCapabilityPermission.FORBID.level();
+	}
+
+	/**
+	 * Operator-level spell permission also removes the player-facing non-spell
+	 * performance and per-tick spawn limiter. Structural lifecycle checks remain
+	 * enforced by {@link NonSpellValidator}.
+	 */
+	public static boolean bypassesNonSpellLimiter(@Nullable Player player) {
+		return effectiveLevel(player) >= SpellCapabilityPermission.OP.level();
 	}
 
 	/** Called before payment, cooldowns or proxy creation, including direct API casts. */

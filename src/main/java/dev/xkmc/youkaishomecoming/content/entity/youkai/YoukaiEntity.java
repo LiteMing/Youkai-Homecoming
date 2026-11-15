@@ -481,6 +481,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 	/** Flight consumes dodge advice; it remains the sole velocity writer. */
 	public Vec3 suggestFlightDodge(Vec3 preferred) { return dodgePilot.suggest(this, preferred); }
 
+	public dev.xkmc.youkaishomecoming.content.spell.pilot.debug.PilotDebugView flightDodgeDebug(boolean enabled) {
+		return dodgePilot.debug(enabled);
+	}
+
 	public void resetFlightDodge() { dodgePilot.reset(); }
 
 	public void aiStep() {
@@ -1384,6 +1388,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void tick() {
+		var tracedGoal = level().isClientSide() ? null : flightGoal();
+		Vec3 traceStart = tracedGoal != null && tracedGoal.isTracing() ? position() : null;
 		if (!level().isClientSide()) {
 			if (flightGoal() != null) flightGoal().checkLifecycle();
 			if (companionFlightGoal() != null) companionFlightGoal().checkLifecycle();
@@ -1391,6 +1397,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if (actorChunkLeases() != null) actorChunkLeases().tick();
 		}
 		super.tick();
+		if (traceStart != null) tracedGoal.traceTick(traceStart);
 		if (!level().isClientSide()) {
 			YsmPresentationRuntime.tick(this);
 			int expiredMask = 0;

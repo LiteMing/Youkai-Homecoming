@@ -21,13 +21,13 @@ import dev.xkmc.youkaishomecoming.compat.stg.event.StgResourceEvent;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.EntitySpellProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
+import dev.xkmc.youkaishomecoming.content.entity.flight.FlightCombatTrace;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DanmakuItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.SpellCardBlockHelper;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalyzerSelfCheck;
-import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellLimiterBypass;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapabilityPolicies;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapabilityPolicy;
@@ -141,12 +141,18 @@ public class YHCommands {
 	@SubscribeEvent
 	public static void onServerStopping(ServerStoppingEvent event) {
 		ClassicControlService.clearAll();
-		NonSpellLimiterBypass.clear();
 		SpellMarketServerManager.stop();
 	}
 
 	@SubscribeEvent
 	public static void register(RegisterCommandsEvent event) {
+		event.getDispatcher().register(opLiteral("yhflight").then(literal("trace")
+				.then(argument("target", EntityArgument.entity())
+						.executes(ctx -> flightTrace(ctx, 30, 0))
+						.then(argument("seconds", IntegerArgumentType.integer(5, 120))
+								.executes(ctx -> flightTrace(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), 0))
+								.then(traceCandidates())))
+				.then(literal("stop").then(argument("target", EntityArgument.entity()).executes(ctx -> flightTrace(ctx, 0, 0))))));
 		event.getDispatcher().register(literal("danmaku")				.requires(e -> e.hasPermission(2))
 				.then(literal("resetRender")
 						.requires(e -> e.hasPermission(2))
@@ -695,13 +701,6 @@ public class YHCommands {
 
 		// /yhdev developer commands
 		event.getDispatcher().register(literal("yhdev")				.requires(e -> e.hasPermission(2))
-				.then(literal("bypass_spell_limiter")
-						.executes(ctx -> reportNonSpellLimiterBypass(ctx.getSource()))
-						.then(argument("enabled", BoolArgumentType.bool())
-								.executes(ctx -> setSelfNonSpellLimiterBypass(ctx)))
-						.then(argument("targets", EntityArgument.players())
-								.then(argument("enabled", BoolArgumentType.bool())
-										.executes(ctx -> setNonSpellLimiterBypass(ctx)))))
 				.then(literal("spell_analyzer_self_test")
 						.executes(ctx -> runAnalyzerSelfTest(ctx.getSource())))
 				.then(literal("certification")
@@ -738,47 +737,6 @@ public class YHCommands {
 												.suggests((ctx2, builder) -> SharedSuggestionProvider.suggest(
 														new String[]{"allow", "experimental", "deny", "op_only"}, builder))
 												.executes(ctx -> capabilitySet(ctx)))))));
-	}
-
-	private static int reportNonSpellLimiterBypass(CommandSourceStack source) {
-		ServerPlayer player = source.getPlayer();
-		if (player == null) {
-			source.sendSystemMessage(Component.literal(
-					"Usage: /yhdev bypass_spell_limiter [true|false] or <targets> <true|false>"));
-			return 0;
-		}
-		source.sendSystemMessage(Component.literal("[YH] non-spell limiter bypass is "
-				+ (NonSpellLimiterBypass.isEnabled(player) ? "enabled" : "disabled")
-				+ " for " + player.getGameProfile().getName()));
-		return 1;
-	}
-
-	private static int setSelfNonSpellLimiterBypass(
-			com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx) {
-		ServerPlayer player = ctx.getSource().getPlayer();
-		if (player == null) {
-			ctx.getSource().sendFailure(Component.literal(
-					"A player source is required; specify targets when running from console."));
-			return 0;
-		}
-		boolean enabled = BoolArgumentType.getBool(ctx, "enabled");
-		NonSpellLimiterBypass.set(player, enabled);
-		ctx.getSource().sendSuccess(() -> Component.literal("[YH] non-spell limiter bypass "
-				+ (enabled ? "enabled" : "disabled") + " for " + player.getGameProfile().getName()), true);
-		return 1;
-	}
-
-	private static int setNonSpellLimiterBypass(
-			com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx)
-			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-		boolean enabled = BoolArgumentType.getBool(ctx, "enabled");
-		var targets = EntityArgument.getPlayers(ctx, "targets");
-		for (ServerPlayer player : targets) {
-			NonSpellLimiterBypass.set(player, enabled);
-		}
-		ctx.getSource().sendSuccess(() -> Component.literal("[YH] non-spell limiter bypass "
-				+ (enabled ? "enabled" : "disabled") + " for " + targets.size() + " player(s)"), true);
-		return targets.size();
 	}
 
 	private static int capabilityGet(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx) {
@@ -933,6 +891,47 @@ public class YHCommands {
 	}
 	protected static LiteralArgumentBuilder<CommandSourceStack> literal(String str) {
 		return LiteralArgumentBuilder.literal(str);
+	}
+
+	private static int flightTrace(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx, int seconds, int extra)
+			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		return flightTrace(ctx, seconds, extra, 0, 0, null);
+	}
+
+	private static LiteralArgumentBuilder<CommandSourceStack> traceCandidates() {
+		var extra = argument("extra", IntegerArgumentType.integer(0, FlightCombatTrace.MAX_CANDIDATES));
+		extra.executes(ctx -> flightTrace(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), IntegerArgumentType.getInteger(ctx, "extra")));
+		var vertical = argument("vertical", DoubleArgumentType.doubleArg(0, 32));
+		vertical.executes(ctx -> flightTrace(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), IntegerArgumentType.getInteger(ctx, "extra"),
+				DoubleArgumentType.getDouble(ctx, "horizontal"), DoubleArgumentType.getDouble(ctx, "vertical"), null));
+		var temperature = argument("temperature", DoubleArgumentType.doubleArg(0, 4)).executes(ctx -> {
+			double near = DoubleArgumentType.getDouble(ctx, "minDistance"), far = DoubleArgumentType.getDouble(ctx, "maxDistance");
+			if (far < near) throw com.mojang.brigadier.exceptions.CommandSyntaxException.BUILT_IN_EXCEPTIONS.doubleTooLow().create(far, near);
+			int count = IntegerArgumentType.getInteger(ctx, "extra");
+			if (count == 0) throw com.mojang.brigadier.exceptions.CommandSyntaxException.BUILT_IN_EXCEPTIONS.integerTooLow().create(count, 1);
+			return flightTrace(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), count,
+					DoubleArgumentType.getDouble(ctx, "horizontal"), DoubleArgumentType.getDouble(ctx, "vertical"),
+					new FlightCombatTrace.RouteShape(near, far, IntegerArgumentType.getInteger(ctx, "intermediate"), DoubleArgumentType.getDouble(ctx, "temperature")));
+		});
+		vertical.then(literal("route").then(argument("minDistance", DoubleArgumentType.doubleArg(1, 96))
+				.then(argument("maxDistance", DoubleArgumentType.doubleArg(1, 96))
+				.then(argument("intermediate", IntegerArgumentType.integer(0, 16)).then(temperature)))));
+		return literal("candidates").then(extra.then(literal("jitter").then(argument("horizontal", DoubleArgumentType.doubleArg(0, 32)).then(vertical))));
+	}
+
+	private static int flightTrace(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx, int seconds, int extra, double horizontal, double vertical, FlightCombatTrace.RouteShape shape)
+			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		ServerPlayer player = ctx.getSource().getPlayerOrException();
+		Entity target = EntityArgument.getEntity(ctx, "target");
+		if (!(target instanceof YoukaiEntity youkai) || youkai.flightGoal() == null || target.level() != player.level()) {
+			ctx.getSource().sendFailure(Component.translatable("commands.youkaishomecoming.flight_trace.invalid"));
+			return 0;
+		}
+		if (seconds == 0) youkai.flightGoal().stopTrace();
+		else youkai.flightGoal().startTrace(player, seconds, extra, horizontal, vertical, shape);
+		ctx.getSource().sendSuccess(() -> Component.translatable(seconds == 0 ? "commands.youkaishomecoming.flight_trace.stop"
+				: "commands.youkaishomecoming.flight_trace.start", target.getDisplayName(), seconds), false);
+		return 1;
 	}
 
 	private static LiteralArgumentBuilder<CommandSourceStack> opLiteral(String str) {

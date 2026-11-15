@@ -54,6 +54,10 @@ public class ActionListDockPanel implements DockPanel {
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		panel.render(graphics, mouseX, mouseY, partialTick);
 	}
+	@Override
+	public void renderOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
+		panel.renderDiagnosticsTooltip(graphics, mouseX, mouseY);
+	}
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {

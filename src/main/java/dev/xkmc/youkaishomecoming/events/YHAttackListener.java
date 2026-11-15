@@ -4,6 +4,7 @@ import dev.xkmc.l2damagetracker.contents.attack.AttackCache;
 import dev.xkmc.l2damagetracker.contents.attack.AttackListener;
 import dev.xkmc.l2damagetracker.contents.attack.DamageModifier;
 import dev.xkmc.l2library.base.effects.EffectBuilder;
+import dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.effect.UdumbaraEffect;
@@ -42,6 +43,10 @@ public class YHAttackListener implements AttackListener {
 		var event = cache.getLivingHurtEvent();
 		assert event != null;
 		var source = event.getSource();
+		if (source.is(YHDamageTypes.DANMAKU_TYPE) && DanmakuProtection.isProtected(cache.getAttackTarget())) {
+			event.setCanceled(true);
+			return;
+		}
 		if (source.is(YHDamageTypes.DANMAKU_TYPE) && cache.getAttackTarget() instanceof Player target
 				&& !GrazeHelper.canReceiveDanmaku(target)) {
 			event.setCanceled(true);
@@ -52,7 +57,7 @@ public class YHAttackListener implements AttackListener {
 		// contact and must fail the trial before any Graze handling.
 		if (source.getEntity() instanceof SpellCertificationEntity cert
 				&& cache.getAttackTarget() instanceof ServerPlayer sp) {
-			CertificationContactGateway.onCertificationContact(cert, sp);
+			CertificationContactGateway.onCertificationContact(cert, sp, source.is(YHDamageTypes.DANMAKU_TYPE));
 			event.setCanceled(true);
 			return;
 		}

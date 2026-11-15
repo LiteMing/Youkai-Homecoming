@@ -50,7 +50,8 @@ public class SpellHitContext {
 	public record HoldResumeContext(
 			@Nullable CardHolder holder,
 			@Nullable SpellRuntime runtime,
-			@Nullable SpellDefinition definition
+			@Nullable SpellDefinition definition,
+			@Nullable SpellProtectionSource protectionSource
 	) {
 		public boolean isUsable() {
 			return holder != null && runtime != null && definition != null;
@@ -177,11 +178,18 @@ public class SpellHitContext {
 			@Nullable SpellRuntime runtime,
 			@Nullable SpellDefinition definition
 	) {
+		resolveHold(holdTicks, body, holder, runtime, definition, runtime == null ? null : runtime.protectionSource());
+	}
+
+	public void resolveHold(int holdTicks,
+			java.util.List<dev.xkmc.youkaishomecoming.content.spell.action.SpellAction> body,
+			@Nullable CardHolder holder, @Nullable SpellRuntime runtime, @Nullable SpellDefinition definition,
+			@Nullable SpellProtectionSource protectionSource) {
 		this.disposition = HitDisposition.HOLD;
 		this.holdTicks = Math.max(1, holdTicks);
 		this.deferredBody = body;
 		this.bounceConfig = null;
-		this.holdResumeContext = new HoldResumeContext(holder, runtime, definition);
+		this.holdResumeContext = new HoldResumeContext(holder, runtime, definition, protectionSource);
 	}
 
 	/** Clears the transient callback references after a hold has been resumed. */

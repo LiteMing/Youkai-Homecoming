@@ -28,6 +28,7 @@ import java.util.Set;
 public class DataDrivenTrailAction extends TrailAction {
 	private List<SpellAction> actions;
 	private SpellRuntime runtime;
+	private dev.xkmc.youkaishomecoming.content.spell.runtime.SpellProtectionSource protectionSource;
 	private SpellDefinition definition;
 	/** Snapshot of runtime variables at the time the parent danmaku was created. */
 	private Map<String, Double> variableSnapshot;
@@ -43,11 +44,17 @@ public class DataDrivenTrailAction extends TrailAction {
 	public DataDrivenTrailAction(List<SpellAction> actions, SpellRuntime runtime, SpellDefinition definition) {
 		this.actions = actions;
 		this.runtime = runtime;
+		this.protectionSource = runtime.protectionSource();
 		this.definition = definition;
 		// Snapshot all current runtime variables so onExpiry sees the values at creation time.
 		// Use Map.copyOf for compact immutable storage — avoids HashMap bucket allocation.
 		// Typical variable count is 1-5, where copyOf uses optimized small-map implementations.
 		this.variableSnapshot = Map.copyOf(runtime.getVariables());
+	}
+
+	public DataDrivenTrailAction(List<SpellAction> actions, SpellContext ctx) {
+		this(actions, ctx.runtime(), ctx.definition());
+		this.protectionSource = ctx.protectionSource();
 	}
 
 	/** False for a no-arg deserialized stub, which cannot execute server callbacks. */
@@ -144,7 +151,8 @@ public class DataDrivenTrailAction extends TrailAction {
 		// the authoritative hit context usable without manufacturing a holder that
 		// would fail on self()/target access.
 		CardHolder trailHolder = holder == null ? null : new TrailCardHolder(holder, pos, dir, hitType, hitEntity);
-		var ctx = new SpellContext(trailHolder, definition, runtime, DifficultyModifiers.DEFAULT, hitContext, callback);
+		var ctx = new SpellContext(trailHolder, definition, runtime, DifficultyModifiers.DEFAULT, hitContext, callback)
+				.withProtectionSource(protectionSource);
 		// Capture which variables the callback actually writes (setVariable calls).
 		Set<String> written = variableSnapshot != null ? runtime.beginTrackWrites() : null;
 		try {

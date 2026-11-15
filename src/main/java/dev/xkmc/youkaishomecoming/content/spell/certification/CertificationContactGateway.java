@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.spell.certification;
 
 import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity;
+import dev.xkmc.youkaishomecoming.content.capability.DanmakuProtection;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -18,7 +19,12 @@ public final class CertificationContactGateway {
 	}
 
 	public static void onCertificationContact(SpellCertificationEntity entity, ServerPlayer target) {
-		if (entity == null || entity.controller() == null) return;
+		onCertificationContact(entity, target, true);
+	}
+
+	public static void onCertificationContact(SpellCertificationEntity entity, ServerPlayer target, boolean danmaku) {
+		if (entity == null || entity.controller() == null
+				|| danmaku && DanmakuProtection.isProtected(target)) return;
 		entity.controller().onProjectileContact(target);
 	}
 }

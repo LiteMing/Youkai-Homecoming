@@ -17,6 +17,8 @@ import dev.xkmc.youkaishomecoming.content.spell.action.TrailCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiAttackGoal;
+import dev.xkmc.youkaishomecoming.content.entity.fairy.SmallFairyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationArena;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationController;
@@ -106,6 +108,28 @@ public final class FlightGoalTest {
 		set(Level.class, level, "dimension", Level.OVERWORLD);
 		level.border = new WorldBorder();
 		level.loaded = true;
+		if (Boolean.getBoolean("yh.test.flightScenariosOnly")) {
+			testTerrainScenes(level);
+			System.out.println("NPC flight terrain scenarios: " + checks + " checks passed");
+			return;
+		}
+		if (Boolean.getBoolean("yh.test.flightCombatTerrainOnly")) {
+			testDelayedDetourJoin();
+			testCanopyBypass();
+			testAutomaticCombatTerrainScenes(level);
+			testCityPressureAndReversal(level);
+			testCombatAnchorVisibility(level);
+			testCombatFacadeAndHighPursuer(level);
+			testRetreatBehindFacade(level);
+			System.out.println("Automatic combat flight terrain scenarios: " + checks + " checks passed");
+			return;
+		}
+		if (Boolean.getBoolean("yh.test.flightObstacleOnly")) {
+			if (!Boolean.getBoolean("yh.test.flightClearanceOnly")) testReverseObstacleAhead(level);
+			testCombatClearance(level);
+			System.out.println("FlightGoalTest obstacle choice: " + checks + " checks passed");
+			return;
+		}
 		TestActor actor = actor(level, Vec3.ZERO);
 		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
 		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
@@ -158,6 +182,9 @@ public final class FlightGoalTest {
 		goal.removed();
 		check("removal clears request", status(goal, "route_status").equals("REMOVED"));
 		testAutomaticCombat(level);
+		testSmallFairyCombat(level);
+		testMutualCombatHeight(level);
+		testNonReciprocalCombatHeight(level);
 		testAuthoredRoutePacing(level);
 		testGroundedRouteTakeoff(level);
 		testMasterSparkMovement(level);
@@ -165,10 +192,18 @@ public final class FlightGoalTest {
 		testFacing(level);
 		testMovingPursuit(level);
 		testPlayerChaseSpacing(level);
+		testReverseObstacleAhead(level);
+		testCombatClearance(level);
 		testObstacleDetour(level);
 		testAuthoredObstacleDetour(level);
 		testBlockedAuthoredWaypoint(level);
 		testRearOpeningBox(level);
+		testTerrainScenes(level);
+		testAutomaticCombatTerrainScenes(level);
+		testCityPressureAndReversal(level);
+		testCombatAnchorVisibility(level);
+		testCombatFacadeAndHighPursuer(level);
+		testRetreatBehindFacade(level);
 		testChunkLeases(level);
 		testActiveNoAi(level);
 		testCompanionCombat(level);
@@ -292,6 +327,108 @@ public final class FlightGoalTest {
 		for (int i = 0; i < 12; i++) { advance(near); escaping.tick(); }
 		check("near target is evaded", near.velocity.x < 0 && near.nav.moveCalls == 0);
 		check("existing melee cooldown and attack are retained", near.meleeAttacks > 0);
+	}
+
+	private static void testSmallFairyCombat(TestLevel level) throws Exception {
+		for (Class<? extends GeneralYoukaiEntity> type : List.of(SmallFairyEntity.class,
+				Class.forName("dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.fairy.SmallFairy").asSubclass(GeneralYoukaiEntity.class))) {
+			GeneralYoukaiEntity small = allocate(type);
+			GoalSelector selector = new GoalSelector(() -> InactiveProfiler.INSTANCE);
+			set(Mob.class, small, "goalSelector", selector);
+			var register = GeneralYoukaiEntity.class.getDeclaredMethod("registerCombatGoals");
+			register.setAccessible(true);
+			register.invoke(small);
+			Set<WrappedGoal> goals = selector.getAvailableGoals();
+			check(type.getSimpleName() + " registers the original attack Goal at priority four", goals.stream().anyMatch(g ->
+					g.getGoal().getClass() == YoukaiAttackGoal.class && g.getPriority() == 4));
+			check(type.getSimpleName() + " retains explicit routes ahead of its legacy attack", goals.stream().anyMatch(g ->
+					g.getGoal() == small.flightGoal() && g.getPriority() == 3));
+			check(type.getSimpleName() + " retains its original lower companion priority", goals.stream().anyMatch(g ->
+					g.getGoal() == small.companionFlightGoal() && g.getPriority() == 5));
+		}
+
+		TestActor actor = actor(level, Vec3.ZERO);
+		TestActor enemy = actor(level, new Vec3(60, 0, 0));
+		actor.enemy = enemy;
+		actor.registerCombatGoalsForTest(false);
+		YoukaiFlightGoal flight = actor.flightGoal();
+		check("legacy combat does not activate autonomous flight", !flight.canUse());
+		actor.selectorTick();
+		check("legacy combat follows the original navigation instead of random orbiting", actor.legacyAttackRunning()
+				&& actor.nav.moveCalls > 0 && !actor.isFlightControlled());
+		check("small-fairy policy still accepts an explicit route", flight.activate("fairy-route", new FlightRouteRequest(
+				Level.OVERWORLD.location(), List.of(new Vec3(20, 5, 0)), SETTINGS)));
+		advance(actor);
+		actor.selectorTick();
+		check("explicit route preempts legacy attack without a second movement writer", actor.isFlightControlled() && !actor.legacyAttackRunning());
+		check("small-fairy route can be cancelled", flight.cancel("fairy-route"));
+		advance(actor);
+		actor.selectorTick();
+		check("legacy attack resumes after the explicit route", !actor.isFlightControlled() && actor.legacyAttackRunning());
+		enemy.enemy = actor;
+		YoukaiFlightGoal opponent = new YoukaiFlightGoal(enemy);
+		set(GeneralYoukaiEntity.class, enemy, "flightGoal", opponent);
+		opponent.start();
+		for (int tick = 0; tick < 500; tick++) { advance(enemy); opponent.tick(); travel(enemy); }
+		check("a legacy combat opponent also breaks reciprocal height feedback", Math.abs(enemy.getY() - actor.getY()) < .25);
+		opponent.stop();
+	}
+
+	private static void testMutualCombatHeight(TestLevel level) throws Exception {
+		for (double separation : new double[]{32, 100}) {
+			for (double elevation : new double[]{0, 16}) {
+				TestActor a = actor(level, new Vec3(0, 64, 0));
+				TestActor b = actor(level, new Vec3(separation, 64 + elevation, 0));
+				b.random = RandomSource.create(5678);
+				a.enemy = b;
+				b.enemy = a;
+				YoukaiFlightGoal first = new YoukaiFlightGoal(a);
+				YoukaiFlightGoal second = new YoukaiFlightGoal(b);
+				set(GeneralYoukaiEntity.class, a, "flightGoal", first);
+				set(GeneralYoukaiEntity.class, b, "flightGoal", second);
+				first.start();
+				second.start();
+				double ceiling = Math.max(a.getY(), b.getY()) + Math.abs(YHModConfig.COMMON.flightCombatHeight.get()) + 8;
+				double maximum = Math.max(a.getY(), b.getY());
+				double floor = Math.min(a.getY(), b.getY()) - 8;
+				for (int tick = 0; tick < 1200; tick++) {
+					a.tickCount++;
+					b.tickCount++;
+					level.gameTime++;
+					// Holding spells must not reset the anchor and ratchet it upward on every resume.
+					if (tick % 160 >= 80 && tick % 160 < 100) { a.claimSpellMovement(); a.velocity = Vec3.ZERO; }
+					if (tick % 160 >= 120 && tick % 160 < 140) { b.claimSpellMovement(); b.velocity = Vec3.ZERO; }
+					if ((tick & 1) == 0) { first.tick(); second.tick(); }
+					else { second.tick(); first.tick(); }
+					travel(a);
+					travel(b);
+					maximum = Math.max(maximum, Math.max(a.getY(), b.getY()));
+					check("mutual automatic combat cannot ratchet toward the build ceiling", maximum <= ceiling);
+					check("mutual automatic combat cannot ratchet downward either", Math.min(a.getY(), b.getY()) >= floor);
+				}
+				check("mutual combat still moves instead of freezing", a.position().subtract(new Vec3(0, 64, 0)).horizontalDistance() > 4
+						&& b.position().subtract(new Vec3(separation, 64 + elevation, 0)).horizontalDistance() > 4);
+				System.out.println("Mutual combat: separation=" + separation + ", elevation=" + elevation + ", peakY=" + maximum);
+				first.stop();
+				second.stop();
+			}
+		}
+	}
+
+	private static void testNonReciprocalCombatHeight(TestLevel level) throws Exception {
+		TestActor actor = actor(level, new Vec3(0, 64, 0));
+		actor.enemy = actor(level, new Vec3(32, 64, 0));
+		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
+		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+		goal.start();
+		for (int tick = 0; tick < 500; tick++) { advance(actor); goal.tick(); travel(actor); }
+		check("ordinary target retains the configured height offset", Math.abs(actor.getY() - actor.enemy.getY()
+				- YHModConfig.COMMON.flightCombatHeight.get()) < 2);
+		position(actor.enemy, actor.enemy.position().add(0, 20, 0));
+		for (int tick = 0; tick < 500; tick++) { advance(actor); goal.tick(); travel(actor); }
+		check("nonreciprocal vertical pursuit remains responsive", Math.abs(actor.getY() - actor.enemy.getY()
+				- YHModConfig.COMMON.flightCombatHeight.get()) < 2);
+		goal.stop();
 	}
 
 	private static void testMasterSparkMovement(TestLevel level) throws Exception {
@@ -533,6 +670,74 @@ public final class FlightGoalTest {
 		}
 	}
 
+	private static void testReverseObstacleAhead(TestLevel level) throws Exception {
+		TestActor actor = actor(level, new Vec3(16, 0, 0));
+		var follower = new FlightFollower(new FlightPath(Vec3.ZERO, Vec3.ZERO,
+				List.of(new Vec3(40, 0, 0), new Vec3(80, 0, 0))), actor.position(), FlightFollower.Pacing.COMBAT);
+		set(FlightFollower.class, follower, "distance", 16.0);
+		var settings = new FlightSettings(.35, 3.2, .2, 4, 1, 32, .12, FlightSettings.Facing.TARGET);
+		var desired = follower.desiredVelocity(actor.position(), Vec3.ZERO, settings, new Vec3(-100, 0, 0));
+		level.wall = new AABB(12, -20, -4, 13, 20, 4);
+		try {
+			check("reverse guidance is active and the rear wall is beyond the next step", desired.x < 0
+					&& level.noCollision(actor, actor.getBoundingBox().expandTowards(new Vec3(-.2, 0, 0))));
+			String obstruction = new FlightAvoidance().obstruction(follower, actor.position(), Vec3.ZERO, actor.getBoundingBox(),
+					settings, box -> level.noCollision(actor, box) ? null : "BLOCKED_TERRAIN", level, level.getGameTime(), false);
+			check("reverse guidance checks the rear wall before physically reaching it", "BLOCKED_TERRAIN".equals(obstruction));
+		} finally { level.wall = null; }
+	}
+
+	private static FlightPath combatPlan(TestLevel level, double targetX) throws Exception {
+		TestActor actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(targetX, 0, 0));
+		return new CombatProbeGoal(actor).plan(actor.enemy);
+	}
+
+	private static void testCombatClearance(TestLevel level) throws Exception {
+		double original = YHModConfig.COMMON.flightCombatClearance.get();
+		try {
+			YHModConfig.COMMON.flightCombatClearance.set(0.0);
+			FlightPath first = combatPlan(level, 32);
+			double sign = Math.signum(first.waypoint(0).z), extreme = 0;
+			for (double s = 0; s <= first.length() + .025; s += .025)
+				extreme = Math.max(extreme, first.sample(s).position().z * sign);
+			level.wall = sign > 0 ? new AABB(-100, -20, extreme + .45, 100, 20, extreme + 1.45)
+					: new AABB(-100, -20, -extreme - 1.45, 100, 20, -extreme - .45);
+			FlightPath unranked = combatPlan(level, 32);
+			check("nearby wall still allows the old first candidate", unranked != null && unranked.waypoint(0).equals(first.waypoint(0)));
+			YHModConfig.COMMON.flightCombatClearance.set(2.0);
+			FlightPath open = combatPlan(level, 32);
+			check("orbit selects the open side instead of the first wall-hugging candidate", open != null && open.waypoint(0).z * sign < 0);
+			check("clearance selection does not raise combat altitude", open.waypoint(0).y == first.waypoint(0).y);
+			level.wall = null;
+			check("fully open space retains the original first candidate", combatPlan(level, 32).waypoint(0).equals(first.waypoint(0)));
+
+			YHModConfig.COMMON.flightCombatClearance.set(0.0);
+			level.wall = new AABB(-10, -20, .8, 200, 20, 1.8);
+			FlightPath direct = combatPlan(level, 100);
+			check("clearance disabled keeps the safe direct pursuit", direct != null && direct.waypoint(0).z == 0);
+			YHModConfig.COMMON.flightCombatClearance.set(2.0);
+			FlightPath pursuit = combatPlan(level, 100);
+			check("pursuit bends away from an adjacent wall", pursuit != null && pursuit.waypoint(0).z < 0);
+			check("pursuit clearance preserves its intended destination", pursuit.waypoint(2).equals(direct.waypoint(2)));
+			check("pursuit clearance preserves waypoint altitude", pursuit.waypoint(0).y == direct.waypoint(0).y);
+			level.otherWall = new AABB(-10, -20, -1.8, 200, 20, -.8);
+			FlightPath narrow = combatPlan(level, 100);
+			check("soft clearance still allows a narrow traversable corridor", narrow != null && narrow.waypoint(0).z == 0);
+			level.loaded = false;
+			check("candidate ranking cannot treat unloaded terrain as open space", combatPlan(level, 100) == null);
+		} finally {
+			YHModConfig.COMMON.flightCombatClearance.set(original);
+			level.wall = level.otherWall = null;
+			level.loaded = true;
+		}
+	}
+
+	private static final class CombatProbeGoal extends YoukaiFlightGoal {
+		CombatProbeGoal(YoukaiEntity actor) { super(actor); settings = combatSettings(); }
+		FlightPath plan(LivingEntity target) { return planCombat(target); }
+	}
+
 	private static void testObstacleDetour(TestLevel level) throws Exception {
 		TestActor actor = actor(level, new Vec3(.5, 0, .5));
 		actor.enemy = actor(level, new Vec3(60, 0, .5));
@@ -541,14 +746,11 @@ public final class FlightGoalTest {
 		YoukaiFlightGoal goal = new YoukaiFlightGoal(actor);
 		set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
 		goal.start();
-		boolean usedDetour = false;
 		for (int i = 0; i < 500 && actor.getX() < 7; i++) {
 			advance(actor); goal.tick();
-			usedDetour |= status(goal, "movement_status").equals("AVOIDING_TERRAIN");
 			check("detour output never crosses wall", !actor.getBoundingBox().expandTowards(actor.velocity).intersects(level.wall));
 			travel(actor);
 		}
-		check("ordinary combat requests a native flying detour", actor.nav.pathCalls > 0 && usedDetour);
 		check("detour actually passes the wall instead of waiting at its corner", actor.getX() >= 7);
 		check("obstacle avoidance never turns on noPhysics", !actor.noPhysics);
 		check("combat detours do not invent explicit route receipts", status(goal, "route_status").equals("NONE"));
@@ -620,7 +822,7 @@ public final class FlightGoalTest {
 							|| !status(goal, "movement_status").equals("ACTIVE") && !status(goal, "movement_status").equals("AVOIDING_TERRAIN"));
 					travel(actor);
 				}
-				check("script route actually invokes native obstacle search", navigation.pathCalls > 0 && avoiding);
+				check("script route actually uses shared obstacle guidance", avoiding);
 				check("open detour uses a collision-checked smooth curve", curved);
 				check("script returns to the route and reaches every waypoint", status(goal, "route_status").equals("COMPLETED") && reached == 2);
 				check("script detour keeps its combat target", !combat || actor.getTarget() == actor.enemy && yielded);
@@ -658,6 +860,494 @@ public final class FlightGoalTest {
 					&& status(goal, "route_status").equals("COMPLETED") && status(goal, "reached_waypoints").equals("2"));
 			goal.stop();
 		} finally { level.solids = null; }
+	}
+
+	private static void testTerrainScenes(TestLevel level) throws Exception {
+		try {
+			for (var scene : FlightTerrainScenarios.create()) {
+				level.scene = scene;
+				TestActor actor = actor(level, scene.start);
+				actor.followRange = 128;
+				NativeNavigation navigation = nativeNavigation(actor, level);
+				var goal = new YoukaiFlightGoal(actor);
+				set(GeneralYoukaiEntity.class, actor, "flightGoal", goal);
+				goal.activate("terrain-scene", new FlightRouteRequest(Level.OVERWORLD.location(), scene.waypoints, SETTINGS));
+				goal.start();
+				int reached = 0, tick = 0, stationary = 0, longestWait = 0;
+				double highest = actor.getY();
+				for (; tick < 2800 && goal.hasRoute(); tick++) {
+					scene.update(tick, actor.position());
+					advance(actor); goal.tick();
+					check(scene.name + " NPC complete-body collision", scene.clear(actor.getBoundingBox().expandTowards(actor.velocity)));
+					int next = Integer.parseInt(status(goal, "reached_waypoints"));
+					check(scene.name + " NPC ordered receipts", next >= reached && next <= reached + 1);
+					reached = next;
+					stationary = actor.velocity.lengthSqr() < 1e-8 ? stationary + 1 : 0;
+					longestWait = Math.max(longestWait, stationary);
+					travel(actor); highest = Math.max(highest, actor.getY());
+				}
+				System.out.println("NPC scene=" + scene.name + " ticks=" + tick + " searches=" + navigation.pathCalls + " maxY=" + highest
+						+ " longestWait=" + longestWait + " doorChanges=" + scene.changes + " end=" + actor.position() + " status=" + goal.statusJson());
+				check(scene.name + " NPC completes", status(goal, "route_status").equals("COMPLETED") && reached == scene.waypoints.size());
+				check(scene.name + " NPC no upward drift", highest < 66);
+				check(scene.name + " NPC retries stay bounded", navigation.pathCalls <= tick / YHModConfig.COMMON.flightCombatObstacleRetryTicks.get() + 2);
+				if (scene.dynamic) check("NPC changes doorway and resumes after temporary full closure", scene.changes == 4 && scene.allClosedTicks >= 80);
+				goal.stop();
+			}
+		} finally { level.scene = null; }
+	}
+
+	/** Reuses terrain and moving-target stimuli, but leaves the boss on automatic combat AI. */
+	private static void testAutomaticCombatTerrainScenes(TestLevel level) throws Exception {
+		double originalHeight = YHModConfig.COMMON.flightCombatHeight.get();
+		try {
+			testAvoidanceFollowerLooksThroughSamples();
+			YHModConfig.COMMON.flightCombatHeight.set(0.0);
+			for (var scene : FlightTerrainScenarios.create()) {
+				level.scene = scene;
+				TestActor boss = actor(level, scene.start);
+				boss.followRange = 256;
+				boolean tunnel = scene.name.contains("tunnel");
+				double targetX = scene.name.equals("city-tower-slalom") ? 104.5 : tunnel ? 73.6 : 70.5;
+				double targetZ = tunnel ? 18 : .5;
+				TestActor target = actor(level, new Vec3(targetX, 64, targetZ));
+				boss.enemy = target;
+				nativeNavigation(boss, level);
+				var goal = new YoukaiFlightGoal(boss);
+				set(GeneralYoukaiEntity.class, boss, "flightGoal", goal);
+				goal.start();
+				var speeds = new java.util.ArrayList<Double>();
+				var turns = new java.util.ArrayList<Double>();
+				int nearWallSteps = 0;
+				var speedEvents = new java.util.ArrayList<String>();
+				var pauseWindows = new java.util.ArrayList<String>();
+				int hardStops = 0, unsafeHardStops = 0, abruptDrops = 0, unsafeAbruptDrops = 0;
+				int closedHardStops = 0, closedStationaryTicks = 0, pausedTicks = 0, stationary = 0, longestPause = 0;
+				int openStationary = 0, longestOpenPause = 0;
+				int planningTicks = 0, avoidingTicks = 0, tick = 0;
+				int pauseStart = -1;
+				double peakSpeed = 0, maxVelocityChange = 0, highest = boss.getY();
+				double exitX = scene.name.equals("city-tower-slalom") ? 70 : tunnel ? 40 : 34;
+				for (; tick < 1600 && (boss.getX() < exitX || tunnel && boss.getZ() < 8.5); tick++) {
+					scene.update(tick, boss.position());
+					position(target, new Vec3(targetX + tick * .1, 64, targetZ + Math.sin(tick * .02) * .2));
+					advance(boss);
+					Vec3 before = boss.getDeltaMovement();
+					goal.tick();
+					check(scene.name + " automatic boss uses no authored route", !goal.hasRoute() && status(goal, "mode").equals("COMBAT"));
+					check(scene.name + " automatic boss full-body sweep is collision safe", scene.clear(boss.getBoundingBox().expandTowards(boss.getDeltaMovement())));
+					double speed = boss.getDeltaMovement().length();
+					double change = boss.getDeltaMovement().distanceTo(before);
+					speeds.add(speed);
+					Vec3 after = boss.getDeltaMovement();
+					if (before.horizontalDistance() >= .25 && after.horizontalDistance() >= .25) {
+						double dot = before.multiply(1, 0, 1).normalize().dot(after.multiply(1, 0, 1).normalize());
+						turns.add(Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, dot)))));
+					}
+					if (speed >= .25 && !scene.clear(boss.getBoundingBox().expandTowards(after).inflate(.5, 0, .5))) nearWallSteps++;
+					peakSpeed = Math.max(peakSpeed, speed);
+					maxVelocityChange = Math.max(maxVelocityChange, change);
+					String movement = status(goal, "movement_status");
+					boolean closed = scene.allDoorsClosed();
+					if (before.length() > .5 && speed < .05) {
+						hardStops++;
+						if (closed) closedHardStops++; else unsafeHardStops++;
+						speedEvents.add("hard-stop@" + tick + " pos=" + boss.position() + " before=" + before.length()
+								+ " after=" + speed + " state=" + movement + "/" + status(goal, "avoidance_path_status")
+								+ (closed ? " all-doors-closed" : ""));
+					}
+					if (before.length() - speed > YHModConfig.COMMON.flightCombatMaxAcceleration.get() + .05) {
+						abruptDrops++;
+						if (!closed) unsafeAbruptDrops++;
+						speedEvents.add("speed-drop@" + tick + " pos=" + boss.position() + " before=" + before.length()
+								+ " after=" + speed + " state=" + movement + "/" + status(goal, "avoidance_path_status")
+								+ (closed ? " all-doors-closed" : ""));
+					}
+					if (closed && speed < .1) closedStationaryTicks++;
+					if (speed < .1) {
+						pausedTicks++; stationary++;
+						if (!closed) openStationary++;
+						else {
+							longestOpenPause = Math.max(longestOpenPause, openStationary);
+							openStationary = 0;
+						}
+						if (pauseStart < 0) pauseStart = tick;
+					} else {
+						if (pauseStart >= 0) pauseWindows.add(pauseStart + "-" + (tick - 1));
+						pauseStart = -1; stationary = 0;
+						longestOpenPause = Math.max(longestOpenPause, openStationary);
+						openStationary = 0;
+					}
+					longestPause = Math.max(longestPause, stationary);
+					if (movement.equals("PLANNING_ROUTE")) planningTicks++;
+					if (movement.equals("AVOIDING_TERRAIN")) avoidingTicks++;
+					travel(boss);
+					highest = Math.max(highest, boss.getY());
+				}
+				if (pauseStart >= 0) pauseWindows.add(pauseStart + "-" + (tick - 1));
+				longestOpenPause = Math.max(longestOpenPause, openStationary);
+				speeds.sort(Double::compare);
+				turns.sort(Double::compare);
+				double turnP95 = turns.isEmpty() ? 0 : turns.get((turns.size() - 1) * 95 / 100);
+				double p10 = speeds.isEmpty() ? 0 : speeds.get((speeds.size() - 1) / 10);
+				System.out.println("Automatic combat terrain=" + scene.name + " ticks=" + tick + " x=" + boss.getX()
+						+ " targetDistance=" + boss.distanceTo(target) + " speedP10=" + p10 + " peakSpeed=" + peakSpeed
+						+ " hardStops=" + hardStops + " unsafeHardStops=" + unsafeHardStops + " closedHardStops=" + closedHardStops
+						+ " abruptDrops=" + abruptDrops + " unsafeAbruptDrops=" + unsafeAbruptDrops + " pausedTicks=" + pausedTicks
+						+ " closedStationaryTicks=" + closedStationaryTicks
+						+ " longestPause=" + longestPause + " longestOpenPause=" + longestOpenPause
+						+ " planningTicks=" + planningTicks + " avoidingTicks=" + avoidingTicks
+						+ " maxVelocityChange=" + maxVelocityChange + " maxY=" + highest + " doorChanges=" + scene.changes
+						+ " turnP95=" + turnP95 + " nearWallSteps=" + nearWallSteps
+						+ " pauseWindows=" + pauseWindows + " speedEvents=" + speedEvents);
+				check(scene.name + " automatic boss makes terrain progress without route orders",
+						boss.getX() >= exitX && (!tunnel || boss.getZ() >= 8.5));
+				check(scene.name + " automatic boss never teleports through the terrain", boss.getX() - scene.start.x < tick * YHModConfig.COMMON.flightCombatMaxSpeed.get() + 1);
+				if (scene.dynamic) {
+					check("dynamic doors switch and reopen through all four transitions", scene.changes == 4 && scene.routeSwitchDistance.size() == 2
+							&& scene.routeSwitchDistance.get(0) >= 6 && scene.routeSwitchDistance.get(0) <= 8
+							&& scene.routeSwitchDistance.get(1) >= 6 && scene.routeSwitchDistance.get(1) <= 8);
+					check("dynamic open-route changes do not hard-stop or exceed deceleration", unsafeHardStops == 0 && unsafeAbruptDrops == 0);
+					check("dynamic open routes never stall for more than ten ticks", longestOpenPause <= 10);
+					check("fully closed doors still force a safe stop", scene.allClosedTicks >= 80 && closedStationaryTicks >= 60);
+				} else {
+					check(scene.name + " traversable combat route has no hard stop", hardStops == 0);
+					check(scene.name + " traversable combat route respects acceleration on speed drops", abruptDrops == 0);
+					if (scene.name.equals("city-tower-slalom")) {
+						check("a truncated route across the city does not stall at a building", longestOpenPause <= 6);
+						check("urban detours distribute horizontal turning over several flight steps", turnP95 <= 8.5);
+						check("urban detours keep lateral room around the tower corners", nearWallSteps <= 2);
+					}
+				}
+				goal.stop();
+			}
+		} finally {
+			level.scene = null;
+			YHModConfig.COMMON.flightCombatHeight.set(originalHeight);
+		}
+	}
+
+	private static void testCityPressureAndReversal(TestLevel level) throws Exception {
+		var scene = FlightTerrainScenarios.create().get(0);
+		level.scene = scene;
+		try {
+			TestActor boss = actor(level, scene.start);
+			TestActor player = actor(level, new Vec3(-14, 64, -11.5));
+			boss.enemy = player;
+			boss.followRange = 256;
+			nativeNavigation(boss, level);
+			var goal = new YoukaiFlightGoal(boss);
+			set(GeneralYoukaiEntity.class, boss, "flightGoal", goal);
+			goal.start();
+			int retreatTicks = 0, pursuitTicks = 0, lowSpeed = 0, longestPause = 0, nearWallTicks = 0;
+			double maximumHeight = boss.getY(), previousSpeed = 0;
+			for (int tick = 0; tick < 100; tick++) {
+				// The target flies down a clear parallel street, then reverses and pulls away.
+				double x = tick < 25 ? -14 + tick * .65 : 1.6 - (tick - 24) * 1.1;
+				position(player, new Vec3(x, 64, -11.5));
+				advance(boss);
+				Vec3 before = boss.getDeltaMovement();
+				goal.tick();
+				Vec3 motion = boss.getDeltaMovement();
+				double speed = motion.length();
+				Vec3 radial = boss.position().subtract(player.position()).multiply(1, 0, 1).normalize();
+				AABB sweep = boss.getBoundingBox().expandTowards(motion);
+				check("city pursuit and retreat keep the whole body clear", scene.clear(sweep));
+				check("city turn obeys the acceleration limit", motion.distanceTo(before) <= YHModConfig.COMMON.flightCombatMaxAcceleration.get() + 1e-8);
+				if (tick >= 10 && tick < 25 && motion.dot(radial) > .1) retreatTicks++;
+				if (tick >= 46 && motion.dot(radial) < -.1) pursuitTicks++;
+				if (tick >= 10) {
+					check("city pursuit and retreat do not hit an emergency stop", previousSpeed < .5 || speed >= .05);
+					lowSpeed = speed < .1 ? lowSpeed + 1 : 0;
+					longestPause = Math.max(longestPause, lowSpeed);
+					if (speed >= .1 && !scene.clear(sweep.inflate(.25, 0, .25))) nearWallTicks++;
+				}
+				previousSpeed = speed;
+				travel(boss);
+				maximumHeight = Math.max(maximumHeight, boss.getY());
+			}
+			System.out.println("City pressure and reversal: retreatTicks=" + retreatTicks + ", pursuitTicks=" + pursuitTicks
+					+ ", longestPause=" + longestPause + ", nearWallTicks=" + nearWallTicks + ", maxY=" + maximumHeight);
+			check("boss retreats from a closing target in the city", retreatTicks >= 10);
+			check("boss turns and chases a withdrawing target in the city", pursuitTicks >= 35);
+			check("boss stays in motion through the city turn", longestPause <= 6);
+			check("boss keeps room from skyscrapers where the streets are open", nearWallTicks == 0);
+			check("floor-constrained boss keeps an altitude advantage", maximumHeight >= 71 && maximumHeight <= 78);
+			goal.stop();
+		} finally { level.scene = null; }
+	}
+
+	private static void testDelayedDetourJoin() {
+		Vec3 position = new Vec3(18, 0, 0);
+		var route = new FlightPath(Vec3.ZERO, new Vec3(1, 0, 0), List.of(new Vec3(40, 0, 0)));
+		var follower = new FlightFollower(route, position, FlightFollower.Pacing.ROUTE, false);
+		check("reject delayed curve across an obstruction", !follower.joinValidatedDetour(position, 4, .5, point -> false));
+		check("reject curve after diverging into another lane", !follower.joinValidatedDetour(position.add(0, 0, 3), 4, .5, point -> true));
+		check("join at current position after crossing the old preview", follower.joinValidatedDetour(position, 4, .5, point -> true));
+		check("first commanded motion still advances", follower.desiredVelocity(position, new Vec3(1, 0, 0), SETTINGS, null).x > 0);
+	}
+
+	private static void testCanopyBypass() {
+		Vec3 start = new Vec3(0, 68, 0), end = start.add(32, 0, 0);
+		AABB body = new AABB(-.3, 68, -.3, .3, 69.8, .3);
+		for (int open : new int[]{1, -1, 0}) {
+			AABB canopy = new AABB(12, open == 1 ? 40 : 67, -28, 20, open == -1 ? 96 : 70, 28);
+			var planner = new FlightAvoidance().combatPlanner();
+			planner.begin(start, Vec3.ZERO, body, List.of(start.lerp(end, .33), start.lerp(end, .67), end),
+					List.of(), false, Vec3.ZERO, SETTINGS, 0);
+			FlightPath path = null;
+			for (int tick = 0; planner.pending() && tick < 25; tick++) path = planner.advance(start, Vec3.ZERO, body,
+					SETTINGS, box -> box.intersects(canopy) ? "BLOCKED_TERRAIN" : null, null, canopy, tick);
+			check("canopy main planner finds a vertical route", path != null);
+			Vec3 previous = start;
+			for (double d = 0; d <= path.length(); d += .25) {
+				Vec3 next = path.sample(d).position();
+				check("canopy flight clears the solid slab", !body.move(previous.subtract(start)).expandTowards(next.subtract(previous)).intersects(canopy));
+				previous = next;
+			}
+			check("canopy bypass returns to encounter altitude", path.waypoint(path.size() - 1).equals(end));
+		}
+	}
+
+	private static void testCombatAnchorVisibility(TestLevel level) throws Exception {
+		var scene = new FlightTerrainScenarios.Scene("combat-anchor-sight", Vec3.ZERO, List.of(), false);
+		level.scene = scene;
+		double clearance = YHModConfig.COMMON.flightCombatClearance.get();
+		YHModConfig.COMMON.flightCombatClearance.set(0.0);
+		try {
+			FlightPath clear = combatPlan(level, 32);
+			check("open combat space has a curve", clear != null);
+			int side = clear.waypoint(0).z > 0 ? 1 : -1;
+			// Both arcs fit. Only rays beyond the actor's orbit toward its enemy hit this wall.
+			scene.fill(24, -1, side > 0 ? 1 : -30, 24, 8, side > 0 ? 30 : -1, true);
+			FlightPath visible = combatPlan(level, 32);
+			check("equal combat curves prefer the anchors visible to both opponents", visible != null && visible.waypoint(0).z * side < 0);
+			scene.fill(24, -1, -30, 24, 8, 30, true);
+			check("opaque enemy cover does not forbid a collision-free transit curve", combatPlan(level, 32) != null);
+			scene.solids.clear();
+			// A block inside the orbit, between the actor and the final anchor, misses the arc itself.
+			scene.solids.add(BlockPos.containing(clear.waypoint(2).scale(.5)));
+			FlightPath fromActor = combatPlan(level, 32);
+			check("the actor-to-anchor ray influences the choice independently of the target ray",
+					fromActor != null && fromActor.waypoint(0).z * side < 0);
+		} finally {
+			YHModConfig.COMMON.flightCombatClearance.set(clearance);
+			level.scene = null;
+		}
+	}
+
+	private static void testCombatFacadeAndHighPursuer(TestLevel level) throws Exception {
+		double oldHeight = YHModConfig.COMMON.flightCombatHeight.get();
+		YHModConfig.COMMON.flightCombatHeight.set(0.0);
+		try {
+			// A stationary pursuer destination behind a facade wider than one wall-exit leg.
+			var broad = new FlightTerrainScenarios.Scene("successive-wall-exits", new Vec3(.5, 68, .5), List.of(), false);
+			broad.fill(10, 40, -42, 33, 104, 42, true);
+			level.scene = broad;
+			TestActor chaser = actor(level, broad.start);
+			chaser.enemy = flightTestPlayer(level, new Vec3(90, 68, .5));
+			chaser.followRange = 256;
+			nativeNavigation(chaser, level);
+			var pursuit = new YoukaiFlightGoal(chaser);
+			set(GeneralYoukaiEntity.class, chaser, "flightGoal", pursuit);
+			pursuit.start();
+			double chosenSide = 0, furthest = 0;
+			for (int tick = 0; tick < 320 && chaser.getX() < 35; tick++) {
+				advance(chaser);
+				pursuit.tick();
+				check("successive detours clear the facade", broad.clear(chaser.getBoundingBox().expandTowards(chaser.velocity)));
+				travel(chaser);
+				double lateral = chaser.getZ() - .5;
+				if (chosenSide == 0 && Math.abs(lateral) > 6) chosenSide = Math.signum(lateral);
+				if (furthest < 42 && chosenSide != 0) {
+					check("do not retrace a whole lateral leg before clearing wall", lateral * chosenSide >= furthest - 8);
+					furthest = Math.max(furthest, lateral * chosenSide);
+				}
+			}
+			check("reach far side of multi-leg facade", chaser.getX() >= 35);
+			for (int scenario = 0; scenario < 4; scenario++) {
+				boolean retreat = scenario == 2;
+				boolean near = scenario == 3;
+				var scene = new FlightTerrainScenarios.Scene("perpendicular-facade", new Vec3(near ? 11.25 : .5, 68, .5), List.of(), false);
+				scene.fill(-32, 63, -32, 64, 63, 32, true);
+				scene.fill(12, 64, -14, 33, 108, 14, true);
+				level.scene = scene;
+				TestActor boss = actor(level, scene.start);
+				set(Entity.class, boss, "eyeHeight", 1.62f);
+				TestPlayer player = flightTestPlayer(level, new Vec3(retreat ? -5 : scenario == 0 ? 56 : 90, 68, .5));
+				boss.enemy = player;
+				boss.followRange = 256;
+				nativeNavigation(boss, level);
+				var goal = new YoukaiFlightGoal(boss);
+				set(GeneralYoukaiEntity.class, boss, "flightGoal", goal);
+				goal.start();
+				boss.velocity = near ? Vec3.ZERO : new Vec3(1.2, 0, 0);
+				double nearest = Double.POSITIVE_INFINITY, side = 0;
+				int stops = 0;
+				for (int tick = 0; tick < 135 && boss.getX() < (retreat ? 20 : 35); tick++) {
+					if (retreat) position(player, new Vec3(-5 + Math.min(tick, 24) * .18, 68, .5));
+					advance(boss);
+					Vec3 before = boss.velocity;
+					goal.tick();
+					if (before.length() > .5 && boss.velocity.length() < .05) stops++;
+					AABB sweep = boss.getBoundingBox().expandTowards(boss.velocity);
+					check("facade flight respects the complete collision box", scene.clear(sweep));
+					if (Math.abs(boss.getZ() - .5) < 13) nearest = Math.min(nearest, 12 - sweep.maxX);
+					travel(boss);
+					side = Math.max(side, Math.abs(boss.getZ() - .5));
+				}
+				System.out.println("Perpendicular facade scenario=" + scenario + " retreat=" + retreat + " position=" + boss.position() + " side=" + side + " room=" + nearest + " hardStops=" + stops);
+				check("free combat leaves the obstructed line rather than waiting at the facade", side >= 15);
+				check("free combat avoids an emergency stop at the facade", stops == 0);
+				check("flight steers before the full body is flush with the facade", nearest >= (near ? .3 : 1));
+				check("pursuit rounds the building and crosses its far side", scenario == 0 || retreat || boss.getX() >= 35);
+				goal.stop();
+			}
+			level.scene = null;
+			for (boolean floor : new boolean[]{false, true}) {
+				if (floor) level.wall = new AABB(-128, 60, -128, 128, 68, 128);
+				TestActor boss = actor(level, new Vec3(0, 68, 0));
+				set(Entity.class, boss, "eyeHeight", 1.62f);
+				TestPlayer player = flightTestPlayer(level, new Vec3(-1, 78, 0));
+				boss.enemy = player;
+				boss.followRange = 256;
+				var goal = new YoukaiFlightGoal(boss);
+				set(GeneralYoukaiEntity.class, boss, "flightGoal", goal);
+				goal.start();
+				double minY = boss.getY(), maxY = minY;
+				for (int tick = 0; tick < 48; tick++) {
+					position(player, new Vec3(boss.getX() - 1, 78, boss.getZ()));
+					advance(boss);
+					goal.tick();
+					check("retreat under the pursuer remains collision safe", level.noCollision(boss, boss.getBoundingBox().expandTowards(boss.velocity)));
+					travel(boss);
+					minY = Math.min(minY, boss.getY());
+					maxY = Math.max(maxY, boss.getY());
+				}
+				System.out.println("High pursuer floor=" + floor + " minY=" + minY + " maxY=" + maxY + " x=" + boss.getX());
+				check("retreat does not dive toward an overhead pursuer",
+						floor ? maxY > player.getY() : minY >= 67);
+				check("retreat honors ground clearance while maintaining escape motion",
+						maxY >= player.getY() - 2 && boss.getX() > 12);
+				if (!floor) {
+					for (int tick = 0; tick < 50; tick++) {
+						position(player, new Vec3(boss.getX() - 1, 63, boss.getZ()));
+						advance(boss); goal.tick(); travel(boss);
+					}
+					check("retreat follows a descending pursuer while maintaining horizontal flight", boss.getY() < 69 && boss.getX() > 24);
+				}
+				goal.stop();
+				level.wall = null;
+			}
+			level.wall = new AABB(-128, 60, -128, 128, 68, 128);
+			TestActor pursuingBoss = actor(level, new Vec3(0, 68, 0));
+			set(Entity.class, pursuingBoss, "eyeHeight", 1.62f);
+			TestPlayer pursuedPlayer = flightTestPlayer(level, new Vec3(80, 68, 0));
+			pursuingBoss.enemy = pursuedPlayer;
+			pursuingBoss.followRange = 256;
+			var pursuitGoal = new YoukaiFlightGoal(pursuingBoss);
+			set(GeneralYoukaiEntity.class, pursuingBoss, "flightGoal", pursuitGoal);
+			pursuitGoal.start();
+			double maxPursuitY = pursuingBoss.getY();
+			for (int tick = 0; tick < 180; tick++) {
+				advance(pursuingBoss);
+				pursuitGoal.tick();
+				check("low-ground pursuit remains collision safe", level.noCollision(pursuingBoss,
+						pursuingBoss.getBoundingBox().expandTowards(pursuingBoss.velocity)));
+				travel(pursuingBoss);
+				maxPursuitY = Math.max(maxPursuitY, pursuingBoss.getY());
+			}
+			System.out.println("Low-ground pursuit maxY=" + maxPursuitY + " boss=" + pursuingBoss.position());
+			check("low-ground pursuit gains a clear altitude advantage", maxPursuitY >= pursuedPlayer.getY() + 6);
+			check("low-ground pursuit descends back near player altitude",
+					Math.abs(pursuingBoss.getY() - pursuedPlayer.getY()) <= 2.5);
+			check("low-ground pursuit keeps closing horizontal distance", pursuingBoss.getX() > 0);
+			pursuitGoal.stop();
+			level.wall = null;
+
+			TestActor groundedBoss = actor(level, new Vec3(0, 68, 0));
+			set(Entity.class, groundedBoss, "onGround", true);
+			set(Entity.class, groundedBoss, "eyeHeight", 1.62f);
+			TestPlayer groundedTarget = flightTestPlayer(level, new Vec3(80, 68, 0));
+			groundedBoss.enemy = groundedTarget;
+			groundedBoss.followRange = 256;
+			var groundedGoal = new YoukaiFlightGoal(groundedBoss);
+			set(GeneralYoukaiEntity.class, groundedBoss, "flightGoal", groundedGoal);
+			groundedGoal.start();
+			double groundedPeakY = groundedBoss.getY();
+			for (int tick = 0; tick < 48; tick++) {
+				advance(groundedBoss);
+				groundedGoal.tick();
+				travel(groundedBoss);
+				groundedPeakY = Math.max(groundedPeakY, groundedBoss.getY());
+				}
+			check("native grounded state triggers an ascent even when the floor probe is clear",
+				groundedPeakY >= groundedTarget.getY() + 6);
+			groundedGoal.stop();
+		} finally {
+			level.scene = null;
+			level.wall = null;
+			YHModConfig.COMMON.flightCombatHeight.set(oldHeight);
+		}
+	}
+
+	private static void testRetreatBehindFacade(TestLevel level) throws Exception {
+		var scene = new FlightTerrainScenarios.Scene("retreat-behind-facade", new Vec3(.5, 68, .5), List.of(), false);
+		scene.fill(-12, 67, -40, 70, 67, 40, true);
+		scene.fill(12, 68, -14, 33, 108, 14, true);
+		level.scene = scene;
+		try {
+			TestActor boss = actor(level, scene.start);
+			set(Entity.class, boss, "eyeHeight", 1.62f);
+			TestPlayer player = flightTestPlayer(level, new Vec3(-7, 68, .5));
+			boss.enemy = player;
+			boss.followRange = 256;
+			nativeNavigation(boss, level);
+			var goal = new YoukaiFlightGoal(boss);
+			set(GeneralYoukaiEntity.class, boss, "flightGoal", goal);
+			goal.start();
+			boss.velocity = new Vec3(1.2, 0, 0);
+			double maxHeight = boss.getY();
+			int tick = 0;
+			for (; tick < 150 && boss.getX() < 35; tick++) {
+				// Keep pressing from the front of the facade; neither combatant needs to go through the wall.
+				double z = player.getZ() + Math.max(-.7, Math.min(.7, boss.getZ() * .55 - player.getZ()));
+				position(player, new Vec3(Math.min(10.5, player.getX() + .55), 68, z));
+				advance(boss);
+				Vec3 before = boss.velocity;
+				goal.tick();
+				check("retreat to building cover remains collision safe", scene.clear(boss.getBoundingBox().expandTowards(boss.velocity)));
+				check("escape around the facade never emergency-stops", before.length() < .5 || boss.velocity.length() >= .05);
+				travel(boss);
+				maxHeight = Math.max(maxHeight, boss.getY());
+			}
+			System.out.println("Retreat behind facade ticks=" + tick + " boss=" + boss.position() + " pursuer=" + player.position() + " maxY=" + maxHeight);
+			check("a pursued boss makes progress beyond the back of the building", boss.getX() >= 35);
+			check("a floor-constrained retreat climbs above a same-height pursuer", maxHeight >= player.getY() + 2.5);
+			goal.stop();
+		} finally { level.scene = null; }
+	}
+
+	private static TestPlayer flightTestPlayer(TestLevel level, Vec3 start) throws Exception {
+		TestPlayer player = allocate(TestPlayer.class);
+		player.testLevel = level;
+		player.setUUID(UUID.randomUUID());
+		player.setDeltaMovement(Vec3.ZERO);
+		set(Entity.class, player, "eyeHeight", 1.62f);
+		position(player, start);
+		return player;
+	}
+
+	private static void testAvoidanceFollowerLooksThroughSamples() {
+		var path = new FlightPath(Vec3.ZERO, Vec3.ZERO, List.of(
+				new Vec3(2, 0, 0), new Vec3(2, 0, 2), new Vec3(4, 0, 2)));
+		var settings = new FlightSettings(1, 3.2, .2, 4, .3, 24, 0, FlightSettings.Facing.TRAVEL);
+		var authored = new FlightFollower(path, Vec3.ZERO, FlightFollower.Pacing.ROUTE);
+		var detour = new FlightFollower(path, Vec3.ZERO, FlightFollower.Pacing.ROUTE, false);
+		Vec3 authoredVelocity = authored.desiredVelocity(Vec3.ZERO, Vec3.ZERO, settings, null);
+		Vec3 detourVelocity = detour.desiredVelocity(Vec3.ZERO, Vec3.ZERO, settings, null);
+		check("authored waypoint following retains sequential turns", Math.abs(authoredVelocity.z) < 1e-8);
+		check("local avoidance follows its validated curve beyond sample points", detourVelocity.z > .1);
 	}
 
 	private static NativeNavigation nativeNavigation(TestActor actor, TestLevel level) throws Exception {
@@ -1063,7 +1753,9 @@ public final class FlightGoalTest {
 	private static final class TestLevel extends ServerLevel {
 		boolean blocked;
 		AABB wall;
+		AABB otherWall;
 		Set<BlockPos> solids;
+		FlightTerrainScenarios.Scene scene;
 		boolean loaded = true;
 		WorldBorder border;
 		TestPlayer player;
@@ -1079,12 +1771,13 @@ public final class FlightGoalTest {
 		@Override public void gameEvent(GameEvent event, Vec3 position, GameEvent.Context context) {}
 		@Override public boolean isPositionEntityTicking(BlockPos pos) { return loaded; }
 		@Override public boolean noCollision(Entity entity, AABB box) {
-			if (blocked || wall != null && box.intersects(wall)) return false;
+			if (scene != null && !scene.clear(box)) return false;
+			if (blocked || wall != null && box.intersects(wall) || otherWall != null && box.intersects(otherWall)) return false;
 			if (solids != null) for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ)))
 				if (solids.contains(pos) && box.intersects(new AABB(pos))) return false;
 			return true;
 		}
-		@Override public BlockState getBlockState(BlockPos pos) { return solids != null && solids.contains(pos) ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(); }
+		@Override public BlockState getBlockState(BlockPos pos) { return scene != null ? scene.state(pos) : solids != null && solids.contains(pos) ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(); }
 		@Override public int getMinBuildHeight() { return -64; }
 		@Override public int getHeight() { return 384; }
 		@Override public WorldBorder getWorldBorder() { return border; }
@@ -1157,7 +1850,7 @@ public final class FlightGoalTest {
 		MoveControl control;
 		TestSensing sensing;
 		LookControl look;
-		TestActor enemy;
+		LivingEntity enemy;
 		RandomSource random;
 		CompoundTag data;
 		int meleeAttacks;
@@ -1238,6 +1931,9 @@ public final class FlightGoalTest {
 		@Override public void resetFlightDodge() {}
 		@Override public SpellRuntime getSpellRuntime() { runtimeReads++; return spellRuntime; }
 		void attach(YoukaiFlightGoal goal) { goalSelector.addGoal(4, goal); }
+		void registerCombatGoalsForTest(boolean automatic) { super.registerCombatGoals(automatic); goalSelector.setNewGoalRate(1); }
+		boolean legacyAttackRunning() { return goalSelector.getAvailableGoals().stream().anyMatch(g ->
+				g.getGoal().getClass() == YoukaiAttackGoal.class && g.isRunning()); }
 		void attach(YoukaiFlyCompanionGoal<?> companion, YoukaiFlightGoal flight) {
 			goalSelector.addGoal(4, companion);
 			goalSelector.addGoal(5, flight);

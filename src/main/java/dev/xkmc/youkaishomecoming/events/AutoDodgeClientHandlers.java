@@ -93,6 +93,22 @@ public class AutoDodgeClientHandlers {
 	private static boolean lastFreeFlight;
 	private static HudState hudState = HudState.HIDDEN;
 
+	public static boolean isControllingVelocity() {
+		return pilotAppliedVelocity && trackedPlayer == Minecraft.getInstance().player;
+	}
+
+	public enum RouteAssessment { NOT_EVALUATED, CLEAR, PREDICTED_HIT }
+
+	private static RouteAssessment assessment = RouteAssessment.NOT_EVALUATED;
+	private static int assessedTick = -1;
+
+	/** Forecast for the final, terrain-clipped movement through the next simulation tick. */
+	public static RouteAssessment routeAssessment() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		return player != null && player == trackedPlayer && player.tickCount == assessedTick
+				&& isControllingVelocity() ? assessment : RouteAssessment.NOT_EVALUATED;
+	}
+
 	public static HudState hudState() {
 		return hudState;
 	}
@@ -131,6 +147,7 @@ public class AutoDodgeClientHandlers {
 	@SubscribeEvent
 	public static void onClientTick(TickEvent.ClientTickEvent event) {
 		if (event.phase != TickEvent.Phase.END) return;
+		assessedTick = -1;
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.isPaused() || minecraft.player == null || minecraft.level == null) return;
 		LocalPlayer player = minecraft.player;
@@ -219,6 +236,7 @@ public class AutoDodgeClientHandlers {
 	}
 
 	private static boolean tryDodge(LocalPlayer player, int amplifier, Entity extra, Vec3 inputPreference) {
+		assessedTick = -1;
 		var config = YHModConfig.COMMON;
 		double scanRadius = config.autoDodgeBaseScanRadius.get()
 				+ amplifier * config.autoDodgeScanRadiusPerTier.get();
@@ -323,7 +341,10 @@ public class AutoDodgeClientHandlers {
 		boolean activeFlight = canVerticalFlight(player);
 		if (activeFlight) desired = PilotMotion.limitSpeed(desired, pilot.profile().highSpeed());
 		else if (desired.y < 0) desired = new Vec3(desired.x, 0, desired.z);
-		applyVelocity(player, desired, activeFlight);
+		Vec3 movement = applyVelocity(player, desired, activeFlight);
+		var selected = pilot.scorer().score(snapshot, box, feet, movement, 0);
+		assessment = selected.hardHit() ? RouteAssessment.PREDICTED_HIT : RouteAssessment.CLEAR;
+		assessedTick = player.tickCount;
 		return true;
 	}
 
@@ -334,7 +355,7 @@ public class AutoDodgeClientHandlers {
 		state.wallClearanceSafeDist = profile.wallClearanceSafeDist();
 	}
 
-	private static void applyVelocity(LocalPlayer player, Vec3 desired, boolean freeFlight) {
+	private static Vec3 applyVelocity(LocalPlayer player, Vec3 desired, boolean freeFlight) {
 		Vec3 requested = PilotMotion.playerVelocity(desired, player.getDeltaMovement(), freeFlight, player.onGround());
 		var oracle = new LevelCollisionOracle(player.level(), player);
 		AABB body = player.getBoundingBox();
@@ -347,6 +368,7 @@ public class AutoDodgeClientHandlers {
 		player.hurtMarked = true;
 		player.hasImpulse = true;
 		pilotAppliedVelocity = true;
+		return player.getDeltaMovement();
 	}
 
 	private static boolean canVerticalFlight(LocalPlayer player) {
@@ -354,7 +376,8 @@ public class AutoDodgeClientHandlers {
 	}
 
 	private static boolean canControl(LocalPlayer player) {
-		return player.isAlive() && !player.isSpectator() && !player.isPassenger()
+		return !dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(player)
+				&& player.isAlive() && !player.isSpectator() && !player.isPassenger()
 				&& !player.isSleeping() && !player.hasEffect(YHEffects.BEATEN.get());
 	}
 

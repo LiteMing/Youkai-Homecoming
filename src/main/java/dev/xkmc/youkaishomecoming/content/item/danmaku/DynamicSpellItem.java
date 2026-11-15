@@ -1,10 +1,9 @@
 package dev.xkmc.youkaishomecoming.content.item.danmaku;
 
-import dev.xkmc.l2library.util.raytrace.IGlowingTarget;
-import dev.xkmc.l2library.util.raytrace.RayTraceUtil;
 import dev.xkmc.youkaishomecoming.compat.kubejs.spell.DynamicSpellCastEventJS;
 import dev.xkmc.youkaishomecoming.compat.kubejs.spell.DynamicSpellSingleUseEventJS;
 import dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents;
+import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
@@ -13,7 +12,6 @@ import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellVali
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellValidator;
-import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellLimiterBypass;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisException;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftBudget;
@@ -50,7 +48,7 @@ import java.util.Locale;
  * A generic spell item that reads its SpellDefinition from NBT.
  * Used for datapack/KJS-defined spells that don't have dedicated Java item classes.
  */
-public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem {
+public class DynamicSpellItem extends Item implements ISpellItem {
 
 	private static final String TAG_SPELL_ID = "spell_id";
 	private static final String TAG_DURATION = "duration";
@@ -560,7 +558,7 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 			try {
 				// spellcard_init is incompatible with the sustained non-spell proxy and
 				// remains forbidden when the developer performance bypass is enabled.
-				if (NonSpellLimiterBypass.isEnabled(sp)) {
+				if (SpellPermissionService.bypassesNonSpellLimiter(sp)) {
 					NonSpellValidator.validateStructure(def);
 				} else {
 					NonSpellValidator.validateForPlayer(def, getRank(stack), GrazeHelper.getEffectivePowerLevel(sp),
@@ -789,16 +787,12 @@ public class DynamicSpellItem extends Item implements IGlowingTarget, ISpellItem
 
 	@Override
 	public void inventoryTick(ItemStack stack, Level level, Entity user, int slot, boolean sel) {
-		// Only cast-ready cards maintain the client/server lock-on target. This keeps
+		// Only cast-ready cards maintain the server lock-on target. This keeps
 		// ordinary unfinished drafts inert while allowing draft-form non-spells,
 		// which intentionally cast without certification, to acquire a target.
-		if (user instanceof Player player && level.isClientSide && sel && isCastReady(stack)) {
-			RayTraceUtil.clientUpdateTarget(player, GrazeHelper.SPELL_TARGET_RANGE);
+		if (user instanceof ServerPlayer player && sel && isCastReady(stack)) {
+			ClassicControlService.updateHeldCardAim(player);
 		}
 	}
 
-	@Override
-	public int getDistance(ItemStack itemStack) {
-		return GrazeHelper.SPELL_TARGET_RANGE;
-	}
 }

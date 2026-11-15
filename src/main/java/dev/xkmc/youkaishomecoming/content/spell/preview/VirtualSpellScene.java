@@ -92,6 +92,7 @@ public class VirtualSpellScene {
 	}
 
 	public void releaseYsmPreview() {
+		holder.releaseYsmPreviews();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentationBridge.forgetPreview(holder.getFakeCaster());
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentation.forgetPreview(holder.getFakeCaster());
 	}

@@ -4,11 +4,19 @@ import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import dev.xkmc.fastprojectileapi.render.effect.EffectRenderState;
 import dev.xkmc.fastprojectileapi.render.effect.EffectTexture;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PathPackResources;
 import net.minecraft.server.packs.resources.Resource;
@@ -21,11 +29,13 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
+import sun.misc.Unsafe;
 
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.Map;
 
 /** Tiny hidden GL test, not a Minecraft/Oculus visual acceptance test. */
 public final class SpellCircleOverlayTest {
@@ -45,6 +55,7 @@ public final class SpellCircleOverlayTest {
 			GLFW.glfwMakeContextCurrent(window);
 			GL.createCapabilities();
 			RenderSystem.initRenderThread();
+			net.minecraft.SharedConstants.tryDetectVersion(); net.minecraft.server.Bootstrap.bootStrap();
 			verifyCompatibilityConfig();
 			int vertex = shader(GL20.GL_VERTEX_SHADER, """
 					#version 150
@@ -71,6 +82,10 @@ public final class SpellCircleOverlayTest {
 					verifyDepth(format);
 				}
 				verifyPoseSnapshot();
+				verifyAuxiliarySnapshot();
+				verifyCardDepth();
+				verifyCardQueue(program);
+				verifyTextureState();
 				verifyEmissionLayer();
 			} finally {
 				GL30.glDeleteVertexArrays(vao);
@@ -85,6 +100,143 @@ public final class SpellCircleOverlayTest {
 			GLFW.glfwDestroyWindow(window);
 			GLFW.glfwTerminate();
 		}
+	}
+
+	private static void verifyCardDepth() throws Exception {
+		TestTarget scene = new TestTarget(GL30.GL_DEPTH_COMPONENT32F, 16, 16);
+		SpellCircleDepthTarget overlay = new SpellCircleDepthTarget();
+		try {
+			RenderSystem.disableScissor(); RenderSystem.depthMask(true); GL11.glDepthMask(true);
+			GL11.glClearColor(.1f, .3f, .7f, 1); GL11.glClearDepth(.9);
+			GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+			RenderSystem.enableScissor(0, 0, 8, 16);
+			GL11.glClearDepth(.2); GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+			RenderSystem.disableScissor();
+			check(overlay.capture(scene), "card captures the opaque scene without any circles");
+			RenderSystem.enableScissor(8, 0, 8, 16);
+			GL11.glClearDepth(.1); GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+			RenderSystem.disableScissor();
+			check(overlay.bindSceneColor(scene), "card borrows final color and private depth");
+			GL11.glViewport(0, 0, 16, 16); GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+			RenderSystem.enableDepthTest(); RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc();
+			RenderType card = SpellRenderState.getCard(new ResourceLocation("youkaishomecoming", "card-test"));
+			shard(card, "writeMaskState").setupRenderState();
+			shard(card, "depthTestState").setupRenderState();
+			GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
+			near(color(8)[0], .55f, "card blends over the later glass depth");
+			near(color(4)[0], .1f, "opaque wall still hides the card");
+			float[] depth = new float[1];
+			GL11.glReadPixels(8, 8, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+			near(depth[0], .5f, "card writes its own depth for native foil");
+			shard(RenderType.entityGlintDirect(), "depthTestState").setupRenderState();
+			check(GL11.glGetInteger(GL11.GL_DEPTH_FUNC) == GL11.GL_EQUAL, "native foil uses equal depth");
+			RenderSystem.depthMask(false); GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
+			near(color(8)[0], .775f, "foil passes equal-depth test over the card face");
+			near(color(4)[0], .1f, "foil cannot reveal a card behind an opaque wall");
+			GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, scene.frameBufferId);
+			GL11.glReadPixels(8, 8, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+			near(depth[0], .1f, "world card and foil never write main scene depth");
+			GL11.glReadPixels(4, 8, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
+			near(depth[0], .2f, "world card preserves main opaque depth");
+			check(GL11.glGetError() == GL11.GL_NO_ERROR, "card and foil depth have no GL errors");
+		} finally { RenderSystem.depthFunc(GL11.GL_LEQUAL); overlay.close(); scene.destroyBuffers(); }
+	}
+
+	/** Only the state shards are applied: no mocked texture manager or replacement card material. */
+	private static RenderStateShard shard(RenderType type, String name) throws Exception {
+		var stateField = type.getClass().getDeclaredField("state"); stateField.setAccessible(true);
+		Object state = stateField.get(type);
+		var field = state.getClass().getDeclaredField(name); field.setAccessible(true);
+		return (RenderStateShard) field.get(state);
+	}
+
+	private static void verifyCardQueue(int program) throws Exception {
+		var unsafeField = Unsafe.class.getDeclaredField("theUnsafe"); unsafeField.setAccessible(true);
+		Unsafe allocator = (Unsafe) unsafeField.get(null);
+		Minecraft fixture = (Minecraft) allocator.allocateInstance(Minecraft.class);
+		fixture.level = (ClientLevel) allocator.allocateInstance(ClientLevel.class);
+		var instance = Minecraft.class.getDeclaredField("instance"); instance.setAccessible(true);
+		var target = Minecraft.class.getDeclaredField("mainRenderTarget"); target.setAccessible(true);
+		var texture = SpellCircleShader.class.getDeclaredField("texture"); texture.setAccessible(true);
+		Object oldInstance = instance.get(null), oldTexture = texture.get(null);
+		TestTarget scene = new TestTarget(GL30.GL_DEPTH_COMPONENT32F, 16, 16);
+		SpellCircleShader.LayerTexture exported = new SpellCircleShader.LayerTexture();
+		int[] calls = {0};
+		java.util.function.BiConsumer<PoseStack, MultiBufferSource.BufferSource> draw = (pose, buffers) -> {
+			calls[0]++;
+			GlStateManager._glUseProgram(program);
+			RenderSystem.enableDepthTest(); RenderSystem.depthFunc(GL11.GL_LEQUAL); RenderSystem.depthMask(true);
+			RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc();
+			GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6);
+		};
+		try {
+			instance.set(null, fixture); target.set(fixture, scene); texture.set(null, null);
+			RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
+			RenderSystem.getModelViewStack().setIdentity(); RenderSystem.applyModelViewMatrix();
+			SpellCircleOverlay.beginFrame();
+			check(SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw), "card-only frame accepts world items");
+			check(SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw), "multiple cards are not deduplicated by a null owner");
+			prepareCardScene(scene);
+			SpellCircleOverlay.render();
+			check(calls[0] == 2, "card-only queue draws every card without a circle");
+			near(color(8)[0], .775f, "card-only capture survives nearer translucent terrain");
+			check(!SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw), "inventory and later frames cannot join a closed queue");
+			SpellCircleOverlay.render();
+			check(calls[0] == 2, "finished frame cannot replay stale cards");
+			SpellCircleOverlay.beginFrame();
+			SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw);
+			SpellCircleOverlay.beginFrame();
+			SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw);
+			prepareCardScene(scene); SpellCircleOverlay.render();
+			check(calls[0] == 3, "new frame drops an abandoned frame's cards");
+			texture.set(null, exported);
+			for (boolean consume : new boolean[]{true, false}) {
+				exported.getId(); SpellCircleOverlay.beginFrame();
+				check(SpellCircleShader.wantsLayer(), "card-only export honors a shader sampler request");
+				SpellCircleOverlay.deferPresentation(null, new PoseStack(), draw);
+				prepareCardScene(scene);
+				int before = calls[0];
+				SpellCircleOverlay.renderShaderLayer();
+				check(calls[0] == before + 1, "card-only queue renders to the shared emissive layer");
+				near(color(8)[0], .1f, "export leaves the main scene color unchanged");
+				if (consume) {
+					int id = exported.getId(); float[] pixels = new float[16 * 16 * 4];
+					GlStateManager._bindTexture(id); GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
+					near(pixels[(8 * 16 + 8) * 4 + 3], .5f, "shared export includes the card alpha");
+				}
+				SpellCircleOverlay.render();
+				check(calls[0] == before + (consume ? 1 : 2), "only an actually consumed layer suppresses final card replay");
+				near(color(8)[0], consume ? .1f : .55f, "unused export falls back once without double blending");
+			}
+			check(GL11.glGetError() == GL11.GL_NO_ERROR, "card-only export and fallback have no GL errors");
+		} finally {
+			SpellCircleOverlay.close(); texture.set(null, oldTexture); instance.set(null, oldInstance);
+			exported.close(); scene.destroyBuffers();
+		}
+	}
+
+	private static void prepareCardScene(TestTarget scene) {
+		GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, scene.frameBufferId);
+		RenderSystem.disableScissor(); RenderSystem.depthMask(true); GL11.glDepthMask(true);
+		GL11.glClearColor(.1f, .3f, .7f, 1); GL11.glClearDepth(.9);
+		GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+		SpellCircleOverlay.captureDepth(); SpellCircleOverlay.endCollection();
+		GL11.glClearDepth(.1); GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+		GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
+	}
+
+	private static void verifyTextureState() {
+		Matrix4f original = new Matrix4f(RenderSystem.getTextureMatrix());
+		int sampler = RenderSystem.getShaderTexture(0);
+		Matrix4f expected = new Matrix4f().translation(.2f, .3f, 0).scale(2);
+		try {
+			RenderSystem.setTextureMatrix(expected); RenderSystem.setShaderTexture(0, 17);
+			try (EffectRenderState state = new EffectRenderState()) {
+				RenderSystem.resetTextureMatrix(); RenderSystem.setShaderTexture(0, 19);
+			}
+			check(RenderSystem.getTextureMatrix().equals(expected), "foil cannot leak its scrolling texture matrix");
+			check(RenderSystem.getShaderTexture(0) == 17, "card and foil cannot leak their sampler binding");
+		} finally { RenderSystem.setTextureMatrix(original); RenderSystem.setShaderTexture(0, sampler); }
 	}
 
 	private static void verifyCompatibilityConfig() {
@@ -334,6 +486,31 @@ public final class SpellCircleOverlayTest {
 		check(draw.front.equals(expectedFront), "camera orientation copied");
 		check(draw.light == 123 && draw.partialTick == 0.25f, "render parameters preserved");
 		check(new SpellCircleOverlay.Draw(null, pose, 0, 0, null).front == null, "nullable front preserved");
+	}
+
+	private static void verifyAuxiliarySnapshot() {
+		PoseStack pose = new PoseStack();
+		pose.translate(2, 3, 4);
+		pose.mulPose(new Quaternionf().rotateY(0.3f));
+		pose.scale(2, 3, 4);
+		Matrix4f expectedPose = new Matrix4f(pose.last().pose());
+		Matrix3f expectedNormal = new Matrix3f(pose.last().normal());
+		MultiBufferSource.BufferSource buffers = new MultiBufferSource.BufferSource(new BufferBuilder(256), Map.of()) { };
+		int[] calls = {0};
+		SpellCircleOverlay.OverlayDraw draw = new SpellCircleOverlay.OverlayDraw(null, pose, (replay, target) -> {
+			check(replay != pose, "auxiliary callback receives an independent pose stack");
+			check(replay.last().pose().equals(expectedPose), "auxiliary camera pose restored for each replay");
+			check(replay.last().normal().equals(expectedNormal), "auxiliary normals restored for each replay");
+			check(target == buffers, "auxiliary callback uses the final pass buffer");
+			replay.translate(99, 99, 99);
+			replay.scale(9, 9, 9);
+			calls[0]++;
+		});
+		pose.setIdentity();
+		draw.render(buffers);
+		draw.render(buffers);
+		check(calls[0] == 2, "auxiliary draws replay without mutating their captured transform");
+		check(pose.last().pose().equals(new Matrix4f()), "auxiliary callback leaves the source stack untouched");
 	}
 
 	private static int shader(int type, String source) {

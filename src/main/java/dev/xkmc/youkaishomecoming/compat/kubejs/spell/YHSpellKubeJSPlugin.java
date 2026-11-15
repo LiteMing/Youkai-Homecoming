@@ -6,6 +6,9 @@ import dev.latvian.mods.kubejs.script.ScriptType;
 import dev.latvian.mods.kubejs.util.ClassFilter;
 import dev.xkmc.youkaishomecoming.compat.kubejs.stg.YHStgKubeJSClientBridge;
 import dev.xkmc.youkaishomecoming.compat.kubejs.stg.YHStgKubeJSEvents;
+import dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuClient;
+import dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuKubeJSClientBridge;
+import dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuKubeJSEvents;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStg;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
 import dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi;
@@ -23,6 +26,7 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 	public void registerEvents() {
 		YHSpellKubeJSEvents.GROUP.register();
 		YHStgKubeJSEvents.GROUP.register();
+		YHDanmakuKubeJSEvents.GROUP.register();
 	}
 
 	@Override
@@ -39,12 +43,23 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 		event.add("SpellActions", SpellActions.class);
 		if (event.getType() == ScriptType.CLIENT) {
 			event.add("YHStgClient", YHStgClient.class);
+			event.add("YHDanmakuClient", YHDanmakuClient.class);
 		}
 	}
 
 	@Override
 	public void registerClasses(ScriptType type, ClassFilter filter) {
 		filter.allow("dev.xkmc.youkaishomecoming.compat.stg");
+		if (type == ScriptType.CLIENT) {
+			filter.deny("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuClient");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectileSnapshot");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectileSpawnEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectileEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectileRemovedEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectilesResetEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuWorldProjectileEventJS");
+		}
         if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi");
 		if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHFlightApi");
 		if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHDanmakuApi");
@@ -61,5 +76,6 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 	@Override
 	public void clientInit() {
 		YHStgKubeJSClientBridge.register();
+		YHDanmakuKubeJSClientBridge.register();
 	}
 }

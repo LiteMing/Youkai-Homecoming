@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.stg;
 
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,6 +23,16 @@ public final class YHStgClient {
 
 	public static String getControlMode() {
 		return isClassicControlEnabled() ? "classic" : "modern";
+	}
+
+	/** Combined client config and session-local script gate; not a cast or target permission. */
+	public static boolean isTargetHighlightEnabled() {
+		return SpellTargetHighlightClient.isEnabled();
+	}
+
+	/** Allows client integrations to suppress YH spell target highlighting until disconnect. */
+	public static void setTargetHighlightEnabled(boolean enabled) {
+		SpellTargetHighlightClient.setEnabled(enabled);
 	}
 
 	/** Requests an explicit spell aim target; null releases it. True means queued, not accepted. */

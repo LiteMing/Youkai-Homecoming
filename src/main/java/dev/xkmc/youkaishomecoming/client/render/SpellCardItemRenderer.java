@@ -2,21 +2,21 @@ package dev.xkmc.youkaishomecoming.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleOverlay;
+import dev.xkmc.fastprojectileapi.spellcircle.SpellRenderState;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
-import net.minecraftforge.client.ForgeRenderTypes;
-import org.joml.Matrix4f;
 
 /**
  * 符卡自定义卡面物品渲染器 (BEWLR)。
@@ -36,7 +36,21 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 	public void renderByItem(ItemStack stack, ItemDisplayContext transformType,
 							 PoseStack poseStack, MultiBufferSource buffer,
 							 int packedLight, int packedOverlay) {
+		if (SpellCardMesh.isWorldItemContext(transformType)) {
+			ItemStack snapshot = stack.copy();
+			if (SpellCircleOverlay.deferPresentation(null, poseStack,
+					(pose, buffers) -> renderCard(snapshot, transformType, pose, buffers, true, 1))) return;
+		}
 		renderCard(stack, transformType, poseStack, buffer, true, 1.0f);
+	}
+
+	/** Only real world actors defer; inventory/editor previews retain immediate rendering. */
+	public void renderWorldPresentation(Entity entity, ItemStack stack, PoseStack pose,
+			MultiBufferSource buffers, float alpha) {
+		ItemStack snapshot = stack.copy();
+		if (!SpellCircleOverlay.deferPresentation(entity, pose,
+				(replay, target) -> renderPresentation(snapshot, replay, target, alpha)))
+			renderPresentation(stack, pose, buffers, alpha);
 	}
 
 	/** Draws the existing spell-card face at the caller's world-space origin. */
@@ -69,10 +83,6 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 
 		// 渲染 84x128 统一比例的双面卡牌
 		poseStack.pushPose();
-
-		float w = 84f / 128f * 0.5f;
-		float h = 0.5f;
-		float thickness = 0.005f;
 
 		// 视角与手持位置变换：统一采用规范的 84x128 卡牌斜持与展示变换
 		if (!applyItemTransform) {
@@ -115,47 +125,23 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 			poseStack.scale(0.6f, 0.6f, 0.6f);
 		}
 
-		RenderType cardRenderType = ForgeRenderTypes.getUnlitTranslucent(cardTexture, false);
+		RenderType cardRenderType = SpellRenderState.getCard(cardTexture);
 		boolean foil = applyItemTransform && stack.hasFoil();
 		// Independent 0..1 texture UVs need vanilla's entity-model foil path (like
 		// the trident), not the atlas-sprite path used by baked item models.
 		VertexConsumer cardBuilder = ItemRenderer.getFoilBufferDirect(buffer, cardRenderType, false, foil);
-		Matrix4f mat = poseStack.last().pose();
 
 		// 正面（弹幕快照或默认 84x128 底纹）
 		int color = (textureLoc == null) ? DynamicSpellItem.getColor(stack).argb() : 0xFFFFFFFF;
-		int a = Math.round(((color >>> 24) & 0xFF) * alpha);
-		int r = (color >>> 16) & 0xFF;
-		int g = (color >>> 8) & 0xFF;
-		int b = color & 0xFF;
-		quadColor(cardBuilder, mat, -w, w, -h, h, thickness, 0, 1, 0, 1,
-				LightTexture.FULL_BRIGHT, r, g, b, a);
-
-		// 背面（与正面保持一致材质，镜像贴附）
-		quadColor(cardBuilder, mat, w, -w, -h, h, -thickness, 0, 1, 0, 1,
-				LightTexture.FULL_BRIGHT, r, g, b, a);
+		SpellCardMesh.faces(cardBuilder, poseStack.last(), 0, color, alpha);
 
 		if (frameTexture != null) {
-			RenderType frameRenderType = ForgeRenderTypes.getUnlitTranslucent(frameTexture, false);
+			RenderType frameRenderType = SpellRenderState.getCard(frameTexture);
 			VertexConsumer frameBuilder = buffer.getBuffer(frameRenderType);
 			float frameOffset = 0.0005f;
-			int frameAlpha = Math.round(255 * alpha);
-			quadColor(frameBuilder, mat, -w, w, -h, h, thickness + frameOffset,
-					0, 1, 0, 1, LightTexture.FULL_BRIGHT, 255, 255, 255, frameAlpha);
-			quadColor(frameBuilder, mat, w, -w, -h, h, -thickness - frameOffset,
-					0, 1, 0, 1, LightTexture.FULL_BRIGHT, 255, 255, 255, frameAlpha);
+			SpellCardMesh.faces(frameBuilder, poseStack.last(), frameOffset, 0xFFFFFFFF, alpha);
 		}
 
 		poseStack.popPose();
-	}
-
-	private static void quadColor(VertexConsumer builder, Matrix4f mat,
-								 float minX, float maxX, float minY, float maxY, float z,
-								 float minU, float maxU, float minV, float maxV, int light,
-								 int r, int g, int b, int a) {
-		builder.vertex(mat, minX, minY, z).color(r, g, b, a).uv(minU, maxV).overlayCoords(0, 10).uv2(light).normal(0, 0, 1).endVertex();
-		builder.vertex(mat, maxX, minY, z).color(r, g, b, a).uv(maxU, maxV).overlayCoords(0, 10).uv2(light).normal(0, 0, 1).endVertex();
-		builder.vertex(mat, maxX, maxY, z).color(r, g, b, a).uv(maxU, minV).overlayCoords(0, 10).uv2(light).normal(0, 0, 1).endVertex();
-		builder.vertex(mat, minX, maxY, z).color(r, g, b, a).uv(minU, minV).overlayCoords(0, 10).uv2(light).normal(0, 0, 1).endVertex();
 	}
 }

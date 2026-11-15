@@ -28,8 +28,8 @@
   "youkaishomecoming.spell_editor.action.disabled": "禁用动作",
   "youkaishomecoming.spell_editor.action.broken": "损坏动作",
   "youkaishomecoming.spell_editor.action.confine_target": "限制目标",
-	"youkaishomecoming.spell_editor.action.set_invulnerable": "Boss 定时无敌",
-	"youkaishomecoming.spell_editor.action.freeze_on_tick": "冻结 onTick 时钟",
+  "youkaishomecoming.spell_editor.action.set_invulnerable": "Boss 定时无敌",
+  "youkaishomecoming.spell_editor.action.freeze_on_tick": "冻结 onTick 时钟",
   "youkaishomecoming.spell_editor.action.teleport_random": "随机传送",
   "youkaishomecoming.spell_editor.action.ysm_render": "YSM 动画提示",
   "youkaishomecoming.spell_editor.action.caster_moves": "施法者移动",
@@ -48,5 +48,10 @@
   "youkaishomecoming.spell_editor.entity_nbt.target.hit_entity": "命中者",
   "youkaishomecoming.spell_editor.entity_nbt.target.target": "目标",
   "youkaishomecoming.spell_editor.entity_nbt.help": "输入 SNBT 复合标签，按原版 data merge 合并指定字段，例如 {NoGravity:1b}。支持嵌套字段，未指定字段保留；不修改玩家 NBT。无命中者或目标时不执行。",
-  "youkaishomecoming.spell_editor.performance_exempt.help": "特权节点：body 内发射及其延时、Shooter、弹幕回调不计入每 tick、累计生成、同时存活、弹幕存活 tick 和回调执行预算。结构与权限检查仍生效。"
+  "youkaishomecoming.spell_editor.performance_exempt.help": "特权节点：body 内发射及其延时、Shooter、弹幕回调不计入每 tick、累计生成、同时存活、弹幕存活 tick 和回调执行预算。结构与权限检查仍生效。",
+  "youkaishomecoming.spell_editor.action.set_danmaku_protection": "弹幕保护",
+  "youkaishomecoming.spell_editor.danmaku_protection.help": "为实际施法者提供限时弹幕保护，可合法闪避认证弹幕。期间无擦弹奖励；0 仅解除本次施法的保护。",
+  "youkaishomecoming.spell_editor.action.ysm_projectile.preset": "YSM 预设",
+  "youkaishomecoming.spell_editor.action.ysm_projectile.animation_priority": "动画选择",
+  "youkaishomecoming.spell_editor.action.ysm_projectile.animation_priority_hint": "指定片段优先于预设；留空沿用模型状态"
 }

@@ -4,6 +4,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
@@ -22,6 +23,18 @@ public final class YHStg {
 	};
 
 	private YHStg() {
+	}
+
+	public static void grantDanmakuProtection(LivingEntity entity, String source, int ticks) {
+		YHStgApi.grantDanmakuProtection(entity, source, ticks);
+	}
+
+	public static void clearDanmakuProtection(LivingEntity entity, String source) {
+		YHStgApi.clearDanmakuProtection(entity, source);
+	}
+
+	public static boolean hasDanmakuProtection(LivingEntity entity) {
+		return YHStgApi.hasDanmakuProtection(entity);
 	}
 
 	public static String getMode(Object player) {

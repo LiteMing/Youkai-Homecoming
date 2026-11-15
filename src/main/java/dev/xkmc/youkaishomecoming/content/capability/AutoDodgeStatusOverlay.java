@@ -29,19 +29,27 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 			case GUIDED -> YHLangData.AUTO_DODGE_STATUS_GUIDED.get(directionText(state.directions()));
 		};
 		Component controlText = null;
-		if (GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
+		if (!YHModConfig.CLIENT.combatStatusAutoDodge.get()) dodgeText = null;
+		if (YHModConfig.CLIENT.combatStatusControlMode.get() && GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
 			controlText = ClassicControlClient.isEnabled()
 					? YHLangData.CLASSIC_CONTROL_STATUS_CLASSIC.get()
 					: YHLangData.CLASSIC_CONTROL_STATUS_MODERN.get();
 		}
-		if (dodgeText == null && controlText == null) return;
+		Component routeText = null;
+		if (YHModConfig.CLIENT.combatStatusRoute.get() && dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(minecraft.player)) {
+			routeText = Component.translatable("youkaishomecoming.message.flight.status.route",
+					dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.reached(minecraft.player),
+					dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.count(minecraft.player));
+		}
+		if (dodgeText == null && controlText == null && routeText == null) return;
 
 		var font = gui.getFont();
 		float scale = YHModConfig.CLIENT.combatStatusHudScale.get().floatValue();
 		int lineStep = font.lineHeight + 5;
-		java.util.List<Component> lines = new java.util.ArrayList<>(2);
+		java.util.List<Component> lines = new java.util.ArrayList<>(3);
 		if (controlText != null) lines.add(controlText);
 		if (dodgeText != null) lines.add(dodgeText);
+		if (routeText != null) lines.add(routeText);
 		int panelWidth = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
 		int panelHeight = lines.size() * lineStep - 1;
 		int renderedWidth = Math.round(panelWidth * scale);

@@ -72,6 +72,8 @@ public class ClientDanmakuCache {
 	private static final int MAX_TICK_THREADS = 4;
 
 	private static ClientDanmakuCache CACHE = null;
+	@Nullable
+	private static ClientDanmakuLifecycleListener LIFECYCLE_LISTENER;
 	private static EntityRenderer[] RENDERERS;
 
 	private static <T extends SimplifiedProjectile> EntityRenderer<T> getRenderer(EntityRenderDispatcher disp, T e) {
@@ -87,14 +89,42 @@ public class ClientDanmakuCache {
 
 	public static ClientDanmakuCache get(Level level) {
 		if (CACHE == null || CACHE.level != level) {
+			if (CACHE != null) CACHE.resetTracking("world_change");
 			CACHE = new ClientDanmakuCache(level);
 		}
 		return CACHE;
 	}
 
+	public static void setLifecycleListener(@Nullable ClientDanmakuLifecycleListener listener) {
+		LIFECYCLE_LISTENER = listener;
+	}
+
+	public static void unload(Level level) {
+		if (CACHE != null && CACHE.level == level) {
+			CACHE.resetTracking("world_unload");
+			CACHE = null;
+		}
+	}
+
+	public static void disconnect() {
+		if (CACHE != null) {
+			CACHE.resetTracking("disconnect");
+			CACHE = null;
+		}
+	}
+
+	public static void clearCurrentTracking() {
+		if (CACHE == null) {
+			if (LIFECYCLE_LISTENER != null) LIFECYCLE_LISTENER.onReset("script");
+			return;
+		}
+		CACHE.resetTracking("script");
+	}
+
 	private final Level level;
 	private final LinkedList<SimplifiedProjectile> all = new LinkedList<>();
 	private final Int2ObjectOpenHashMap<SimplifiedProjectile> map = new Int2ObjectOpenHashMap<>(2048);
+	private final Int2ObjectOpenHashMap<SimplifiedProjectile> tracked = new Int2ObjectOpenHashMap<>();
 	/**
 	 * IDs erased before their spawn packet was processed.  Network packets are
 	 * normally ordered, but spawn and batched erase requests can be produced by
@@ -130,6 +160,26 @@ public class ClientDanmakuCache {
 		if (projection != null && projection.expiresAt >= now && sp instanceof YHBaseLaserEntity laser) {
 			laser.applyServerHitProjection(projection.disposition, projection.wallDistance);
 		}
+		if (LIFECYCLE_LISTENER != null) LIFECYCLE_LISTENER.onSpawn(this, sp);
+	}
+
+	public boolean track(SimplifiedProjectile projectile) {
+		if (projectile == null || !projectile.isValid() || map.get(projectile.getId()) != projectile) return false;
+		tracked.put(projectile.getId(), projectile);
+		return true;
+	}
+
+	public boolean track(int id) {
+		return track(map.get(id));
+	}
+
+	public void untrack(int id) {
+		tracked.remove(id);
+	}
+
+	private void resetTracking(String reason) {
+		tracked.clear();
+		if (LIFECYCLE_LISTENER != null) LIFECYCLE_LISTENER.onReset(reason);
 	}
 
 	/**
@@ -154,11 +204,29 @@ public class ClientDanmakuCache {
 		pendingLaserProjections.remove(id);
 		var e = map.get(id);
 		if (e != null) {
+			var finalSnapshot = tracked.get(id) == e ? e : null;
 			e.markErased(kill);
 			// Erase packets are authoritative. Remove the entry before the next
 			// render pass so a discarded laser cannot leave a one-frame afterimage.
 			map.remove(id);
 			all.remove(e);
+			if (finalSnapshot != null) notifyRemoved(finalSnapshot, kill);
+		}
+	}
+
+	private void notifyRemoved(SimplifiedProjectile projectile, boolean kill) {
+		if (tracked.get(projectile.getId()) != projectile) return;
+		tracked.remove(projectile.getId());
+		if (LIFECYCLE_LISTENER != null) LIFECYCLE_LISTENER.onRemoved(projectile, kill);
+	}
+
+	private void notifyUpdated() {
+		if (LIFECYCLE_LISTENER == null || tracked.isEmpty()) return;
+		for (SimplifiedProjectile projectile : new ArrayList<>(tracked.values())) {
+			if (tracked.get(projectile.getId()) == projectile && map.get(projectile.getId()) == projectile
+					&& projectile.isValid()) {
+				LIFECYCLE_LISTENER.onUpdate(projectile);
+			}
 		}
 	}
 
@@ -187,6 +255,7 @@ public class ClientDanmakuCache {
 
 		if (size < PARALLEL_TICK_THRESHOLD) {
 			// Single-threaded path: original behavior
+			List<SimplifiedProjectile> removed = null;
 			var itr = all.iterator();
 			while (itr.hasNext()) {
 				var e = itr.next();
@@ -196,8 +265,14 @@ public class ClientDanmakuCache {
 				if (!e.isValid()) {
 					itr.remove();
 					map.remove(e.getId());
+					if (tracked.get(e.getId()) == e) {
+						if (removed == null) removed = new ArrayList<>();
+						removed.add(e);
+					}
 				}
 			}
+			if (removed != null) for (var e : removed) notifyRemoved(e, false);
+			notifyUpdated();
 			return;
 		}
 
@@ -218,19 +293,22 @@ public class ClientDanmakuCache {
 			}
 		}
 
-		// Parallel: full tick for each entity
+		// Parallel: full tick for each entity. If one chunk fails, finish joining
+		// every worker before resuming only the entities no worker had started.
+		int threads = Math.min(MAX_TICK_THREADS, Runtime.getRuntime().availableProcessors());
+		if (threads <= 1) threads = 2;
+		int chunkSize = (size + threads - 1) / threads;
+		ForkJoinTask<?>[] tasks = new ForkJoinTask<?>[threads];
+		boolean[] attempted = new boolean[size];
+		Throwable failure = null;
 		try {
-			int threads = Math.min(MAX_TICK_THREADS, Runtime.getRuntime().availableProcessors());
-			if (threads <= 1) threads = 2;
-			int chunkSize = (size + threads - 1) / threads;
-			ForkJoinTask<?>[] tasks = new ForkJoinTask<?>[threads];
-
 			for (int t = 0; t < threads; t++) {
 				int from = t * chunkSize;
 				int to = Math.min(from + chunkSize, size);
 				if (from >= to) continue;
 				tasks[t] = ForkJoinPool.commonPool().submit(() -> {
 					for (int i = from; i < to; i++) {
+						attempted[i] = true;
 						var e = snapshot.get(i);
 						e.setOldPosAndRot();
 						++e.tickCount;
@@ -239,12 +317,24 @@ public class ClientDanmakuCache {
 					}
 				});
 			}
-			for (var task : tasks) {
-				if (task != null) task.join();
+		} catch (Throwable ex) {
+			failure = ex;
+		}
+		for (var task : tasks) {
+			if (task == null) continue;
+			try {
+				task.join();
+			} catch (Throwable ex) {
+				if (failure == null) failure = ex;
+				else if (failure != ex) failure.addSuppressed(ex);
 			}
-		} catch (Exception ex) {
-			LOGGER.warn("Parallel client tick failed, falling back to single-threaded", ex);
-			for (var e : snapshot) {
+		}
+		if (failure instanceof Error error) throw error;
+		if (failure != null) {
+			LOGGER.warn("Parallel client tick failed, resuming unstarted entities sequentially", failure);
+			for (int i = 0; i < size; i++) {
+				if (attempted[i]) continue;
+				var e = snapshot.get(i);
 				e.setOldPosAndRot();
 				++e.tickCount;
 				if (e instanceof AsyncProjectile async) async.tickAfterParallelPreparation();
@@ -252,15 +342,22 @@ public class ClientDanmakuCache {
 			}
 		}
 
-		// Single-threaded: remove invalid entities
+		// Remove invalid entities only after every parallel tick has joined.
+		List<SimplifiedProjectile> removed = null;
 		var itr = all.iterator();
 		while (itr.hasNext()) {
 			var e = itr.next();
 			if (!e.isValid()) {
 				itr.remove();
 				map.remove(e.getId());
+				if (tracked.get(e.getId()) == e) {
+					if (removed == null) removed = new ArrayList<>();
+					removed.add(e);
+				}
 			}
 		}
+		if (removed != null) for (var e : removed) notifyRemoved(e, false);
+		notifyUpdated();
 	}
 
 	private record PendingLaserProjection(LaserHitDispositionEffect disposition,

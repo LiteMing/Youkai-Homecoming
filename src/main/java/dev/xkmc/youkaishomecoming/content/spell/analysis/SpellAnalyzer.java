@@ -755,6 +755,8 @@ public final class SpellAnalyzer {
 			addCap(SpellCapability.CLEAR_SCREEN);
 		} else if (action instanceof SetEntityNbtAction) {
 			addCap(SpellCapability.SET_ENTITY_NBT);
+		} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SetDanmakuProtectionAction) {
+			addCap(SpellCapability.SET_DANMAKU_PROTECTION);
 		} else if (action instanceof SetInvulnerableAction) {
 			addCap(SpellCapability.SET_INVULNERABLE);
 		} else if (action instanceof FreezeOnTickAction) {

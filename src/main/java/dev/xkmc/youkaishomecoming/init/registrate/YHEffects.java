@@ -141,6 +141,9 @@ public class YHEffects {
 			() -> new AutoDodgeEffect(MobEffectCategory.BENEFICIAL, 0x88CCFF),
 			"Automatically dodge projectiles and danmaku. Higher levels move and search farther.");
 
+	public static final RegistryEntry<MobEffect> FLOATING = genEffect("floating", FloatingEffect::new,
+			"Float near surfaces. Sneak to descend; hold jump to slow falling. Does not grant creative flight.");
+
 	private static <T extends MobEffect> RegistryEntry<T> genEffect(String name, NonNullSupplier<T> sup, String desc) {
 		return YoukaisHomecoming.REGISTRATE.effect(name, sup, desc).lang(MobEffect::getDescriptionId).register();
 	}

@@ -9,9 +9,11 @@ import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfig;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider;
 import dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PatternType;
+import dev.xkmc.youkaishomecoming.content.spell.definition.YsmProjectileConfig;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterData;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterFacing;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ProjectileHealthEntity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
@@ -22,9 +24,9 @@ import java.util.Optional;
  * Spawns ShooterEntity instances with the same pattern emitter model used by danmaku actions.
  * Each shooter executes its own data-driven tick actions from its current position.
  *
- * <p>The initial YSM override is one shared {@link YsmRenderConfig}. It is the
- * same model/texture/animation-hint route used by spell-side YSM context hints;
- * the OYSM editor owns model catalogs and presets.
+ * <p>The initial YSM presentation uses the same {@link YsmProjectileConfig}
+ * contract as danmaku and lasers. The physical Shooter remains a YH entity;
+ * this configuration only controls its client-side model presentation.
  */
 public record SpawnShooterAction(
         int health,
@@ -43,7 +45,7 @@ public record SpawnShooterAction(
         Optional<NumberProvider> tiltAngle,
         Optional<GroupRotation> groupRotation,
         Optional<MoverConfig> mover,
-        YsmRenderConfig ysm,
+        YsmProjectileConfig ysm,
         boolean targetable,
         List<SpellAction> body,
         boolean randomAxis,
@@ -72,23 +74,25 @@ public record SpawnShooterAction(
             ResourceLocation.CODEC.optionalFieldOf("circle", ShooterData.DEFAULT_CIRCLE).forGetter(SpawnShooterAction::circle),
             GroupRotation.CODEC.optionalFieldOf("group_rotation").forGetter(SpawnShooterAction::groupRotation),
             MoverConfig.CODEC.optionalFieldOf("mover").forGetter(SpawnShooterAction::mover),
-			YsmRenderConfig.CODEC.optionalFieldOf("ysm").forGetter(ssa ->
+			YsmProjectileConfig.CODEC.optionalFieldOf("ysm_projectile").forGetter(ssa ->
 					ssa.ysm().enabled() ? Optional.of(ssa.ysm()) : Optional.empty()),
+			YsmRenderConfig.CODEC.optionalFieldOf("ysm").forGetter(ssa -> Optional.empty()),
 			Codec.BOOL.optionalFieldOf("targetable", true).forGetter(SpawnShooterAction::targetable),
 			SpellAction.CODEC.listOf().fieldOf("body").forGetter(SpawnShooterAction::body),
 			Codec.BOOL.optionalFieldOf("random_axis", true).forGetter(SpawnShooterAction::randomAxis),
             Codec.BOOL.optionalFieldOf("show_circle", true).forGetter(SpawnShooterAction::showCircle),
             ShooterFacing.CODEC.optionalFieldOf("facing", ShooterFacing.DEFAULT).forGetter(SpawnShooterAction::facing)
-	).apply(i, (base, circle, groupRotation, mover, nestedYsm, targetable, body, randomAxis, showCircle, facing) -> new SpawnShooterAction(
+	).apply(i, (base, circle, groupRotation, mover, nestedYsm, legacyYsm, targetable, body, randomAxis, showCircle, facing) -> new SpawnShooterAction(
 			base.health, base.damage, base.lifetime, circle, base.origin,
 			base.count, base.speed, base.angleOffset, base.spread, base.elevation,
 			base.pattern, base.aimMode, base.outerCount, base.tiltAngle, groupRotation, mover,
-			nestedYsm.orElse(YsmRenderConfig.EMPTY), targetable, body, randomAxis, showCircle, facing
+			nestedYsm.orElseGet(() -> legacyYsm.map(SpawnShooterAction::migrateLegacyYsm)
+				.orElse(YsmProjectileConfig.EMPTY)), targetable, body, randomAxis, showCircle, facing
 	)));
 
     public SpawnShooterAction {
         if (circle == null) circle = ShooterData.DEFAULT_CIRCLE;
-        ysm = ysm == null ? YsmRenderConfig.EMPTY : ysm;
+        ysm = ysm == null ? YsmProjectileConfig.EMPTY : ysm;
         body = List.copyOf(body);
     }
 
@@ -99,7 +103,7 @@ public record SpawnShooterAction(
             AimMode aimMode, Optional<NumberProvider> outerCount, Optional<NumberProvider> tiltAngle) {
         this(health, damage, lifetime, ShooterData.DEFAULT_CIRCLE, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, Optional.empty(), Optional.empty(),
-                YsmRenderConfig.EMPTY, true, List.of(), true, true, ShooterFacing.DEFAULT);
+                YsmProjectileConfig.EMPTY, true, List.of(), true, true, ShooterFacing.DEFAULT);
     }
 
     public SpawnShooterAction(
@@ -110,14 +114,10 @@ public record SpawnShooterAction(
             Optional<GroupRotation> groupRotation, Optional<MoverConfig> mover, List<SpellAction> body) {
         this(health, damage, lifetime, ShooterData.DEFAULT_CIRCLE, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
-                YsmRenderConfig.EMPTY, true, body, true, true, ShooterFacing.DEFAULT);
+                YsmProjectileConfig.EMPTY, true, body, true, true, ShooterFacing.DEFAULT);
     }
 
     public String ysmModel() { return ysm.model(); }
-    public String ysmTexture() { return ysm.texture(); }
-    public String ysmAnimation() { return ysm.clip(); }
-    public int ysmDuration() { return ysm.duration(); }
-    public String ysmClearTarget() { return ysm.clearTarget(); }
 
     public SpawnShooterAction withTargetable(boolean v) {
         return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation,
@@ -160,18 +160,14 @@ public record SpawnShooterAction(
     public SpawnShooterAction withGroupRotation(Optional<GroupRotation> value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, value, mover, ysm, targetable, body); }
     public SpawnShooterAction withMover(Optional<MoverConfig> value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, value, ysm, targetable, body); }
 
-    public SpawnShooterAction withYsm(YsmRenderConfig value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover, value == null ? YsmRenderConfig.EMPTY : value, targetable, body); }
+    public SpawnShooterAction withYsm(YsmProjectileConfig value) { return all(health, damage, lifetime, circle, origin, count, speed, angleOffset, spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover, value == null ? YsmProjectileConfig.EMPTY : value, targetable, body); }
     public SpawnShooterAction withYsmModel(String value) { return withYsm(ysm.withModel(value)); }
-    public SpawnShooterAction withYsmTexture(String value) { return withYsm(ysm.withTexture(value)); }
-    public SpawnShooterAction withYsmAnimation(String value) { return withYsm(ysm.withClip(value)); }
-    public SpawnShooterAction withYsmDuration(int value) { return withYsm(ysm.withDuration(value)); }
-    public SpawnShooterAction withYsmClearTarget(String value) { return withYsm(ysm.withClearTarget(value)); }
 
     private SpawnShooterAction all(int health, float damage, int lifetime, ResourceLocation circle,
             OriginConfig origin, NumberProvider count, NumberProvider speed, NumberProvider angleOffset,
             NumberProvider spread, NumberProvider elevation, PatternType pattern, AimMode aimMode,
             Optional<NumberProvider> outerCount, Optional<NumberProvider> tiltAngle,
-            Optional<GroupRotation> groupRotation, Optional<MoverConfig> mover, YsmRenderConfig ysm,
+            Optional<GroupRotation> groupRotation, Optional<MoverConfig> mover, YsmProjectileConfig ysm,
             boolean targetable, List<SpellAction> body) {
         return new SpawnShooterAction(health, damage, lifetime, circle, origin, count, speed, angleOffset,
                 spread, elevation, pattern, aimMode, outerCount, tiltAngle, groupRotation, mover,
@@ -191,6 +187,7 @@ public record SpawnShooterAction(
         var shooterSpell = new DataDrivenShooterSpell(body, ctx.runtime());
         var data = new ShooterData(health, damage, Math.max(1, lifetime), showCircle ? circle : null, targetable);
         var entity = holder.prepareShooter(data, shooterSpell);
+        if (!ProjectileHealthEntity.canOccupyPosition(entity.level(), spawnPos)) return;
         entity.inheritDamageFrom(holder);
         entity.setPos(spawnPos);
         if (vel.lengthSqr() > 1e-8) entity.setDeltaMovement(vel);
@@ -201,7 +198,13 @@ public record SpawnShooterAction(
             entity.mover = moverConfig.create(ctx, spawnPos, vel, baseDir, targetPos, casterPos);
         }
         entity.configureFacing(facing, ctx.self());
-        ysm.apply(entity);
+        entity.configureYsmProjectile(ysm);
         holder.shoot(entity);
     }
+
+	private static YsmProjectileConfig migrateLegacyYsm(YsmRenderConfig legacy) {
+		if (legacy == null || legacy.model().isBlank()) return YsmProjectileConfig.EMPTY;
+		return new YsmProjectileConfig(YsmProjectileConfig.ModelSource.FIXED, legacy.model(),
+				1.0f, 8, YsmProjectileConfig.Fallback.YH, false).withClip(legacy.clip());
+	}
 }

@@ -96,7 +96,7 @@ public class YoukaisHomecoming {
 	public static final L2Registrate REGISTRATE = new L2Registrate(MODID);
 
 	public static final PacketHandlerWithConfig HANDLER = new PacketHandlerWithConfig(
-			loc("main"), 6,
+			loc("main"), 7,
 			e -> e.create(dev.xkmc.youkaishomecoming.content.entity.flight.PlayerFlightMotionToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(FrogSyncPacket.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.effect.FloatingInputToServer.class, NetworkDirection.PLAY_TO_SERVER),
@@ -138,6 +138,8 @@ public class YoukaisHomecoming {
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.feedback.SpellFeedbackPacket.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(PvpDuelInviteToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer.class, NetworkDirection.PLAY_TO_SERVER),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.PlayerTargetLockToServer.class, NetworkDirection.PLAY_TO_SERVER),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.PlayerTargetLockToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.preview.SpellDraftContextRequestToServer.class, NetworkDirection.PLAY_TO_SERVER),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.preview.SpellDraftContextToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteErrorToClient.class, NetworkDirection.PLAY_TO_CLIENT),

@@ -318,6 +318,37 @@ Focused headless regression: `./gradlew.bat runClassicSpellAimTargetTest`. This
 does not launch Minecraft or verify live packet delivery/rendering.
 
 
+### Native combat lock and mouse movement (0.38.2)
+
+Client scripts use the existing `YHStgClient` binding.
+
+- `setPlayerLockTarget(entityOrNull)` queues a lock or unlock request in either
+  combat control mode. `getPlayerLockTarget()` reads the confirmed local lock,
+  and `getCombatPreLockTarget()` reads the current reticle candidate. Both getters
+  may return null. The server checks spell permissions, the combat session and
+  the existing spell target rules, including PvP consent.
+- `setCombatTargetMarkersEnabled(boolean)` controls combat target diamonds
+  until the local world or connection resets. `areCombatTargetMarkersEnabled()`
+  reads the script switch. Display also depends on the client reticle setting
+  and whether the player can use a carried card or already has output active.
+- `getMouseMovementMode()` reads the requested plane, and
+  `getEffectiveMouseMovementMode()` reads the plane after combat and flight
+  checks. `setMouseMovementMode(mode)` accepts `off`, `horizontal` or
+  `vertical`. A vertical request uses the horizontal plane on the ground until
+  the player can fly or float.
+- `setMouseMovementSuppressed(source, boolean)` temporarily yields mouse input
+  for a named integration. Release the same source after handling the gesture.
+  `isMouseMovementSuppressed()` includes the configured middle-button guard.
+
+`YHStgEvents.mouseMovementModeChanged` fires when the requested or effective
+plane changes. It exposes `mode` (requested), `effectiveMode`, `previousMode`
+(previous effective plane), and the effective-plane flags `off`, `horizontal`
+and `vertical`. Read the current state before subscribing if a script can reload
+mid-combat. A camera or radar integration may use the effective plane.
+
+The native lock is prioritized ahead of the existing classic script aim. The two
+native lock packets use main network protocol 7. Update both ends for multiplayer.
+
 ## Danmaku contact protection (0.38.0)
 
 The server-side `YHStg` binding and typed `YHStgApi` expose:

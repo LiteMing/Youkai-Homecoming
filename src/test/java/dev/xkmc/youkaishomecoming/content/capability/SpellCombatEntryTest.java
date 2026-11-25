@@ -271,6 +271,14 @@ public final class SpellCombatEntryTest {
 		check("allied shooter's owner cannot bypass friendship", !SpellTargetHighlightClient.isEligibleTarget(player, shooter));
 		player.alliedEntity = null;
 		check("enemy shooter can highlight", SpellTargetHighlightClient.isEligibleTarget(player, shooter));
+		check("target cycle shares the YH shooter eligibility rule",
+				dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient.isEligibleTarget(player, shooter));
+		var center = dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerProjection.project(
+				new Vec3(0, 0, -1), new org.joml.Matrix4f(), new org.joml.Matrix4f(), 200, 100, 20);
+		check("target marker projects the screen center", center != null && !center.offscreen() && center.x() == 100 && center.y() == 50);
+		var edge = dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerProjection.project(
+				new Vec3(2, 0, -1), new org.joml.Matrix4f(), new org.joml.Matrix4f(), 200, 100, 20);
+		check("offscreen target marker clamps to the screen edge", edge != null && edge.offscreen() && edge.x() == 180 && edge.y() == 50 && edge.directionX() > 0);
 	}
 
 	private static void testSpellKeyActions() throws Exception {
@@ -378,6 +386,7 @@ public final class SpellCombatEntryTest {
 		setStatic(YHEffects.class, "BEATEN", allocate(TestEffectEntry.class));
 		ClassicControlService.clearAll();
 		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
 		TestSessionLevel level = (TestSessionLevel) player.testLevel;
 		TestAimEnemy enemy = allocate(TestAimEnemy.class);
 		enemy.testLevel = level;
@@ -385,7 +394,32 @@ public final class SpellCombatEntryTest {
 		enemy.setUUID(UUID.randomUUID());
 		level.entities = new java.util.HashMap<>(Map.of(enemy.getUUID(), enemy));
 		check("modern mode rejects explicit aim", !ClassicControlService.setSpellAimTarget(player, enemy));
+		check("non-combat rejects player lock target",
+				!ClassicControlService.setPlayerLockTarget(player, enemy)
+						&& ClassicControlService.getPlayerLockTarget(player) == null
+						&& ClassicControlService.getSpellAimTarget(player) == null);
 		set(player.graze, "forcedDanmakuCombat", true);
+		check("combat modern mode accepts player lock target via shared YH rules",
+				ClassicControlService.setPlayerLockTarget(player, enemy)
+						&& ClassicControlService.getPlayerLockTarget(player) == enemy
+						&& ClassicControlService.getSpellAimTarget(player) == enemy);
+		check("combat lock can be released without changing classic mode",
+				ClassicControlService.setPlayerLockTarget(player, null)
+						&& ClassicControlService.getPlayerLockTarget(player) == null
+						&& ClassicControlService.getSpellAimTarget(player) == null);
+		check("chamfered lock box includes center and clips 45-degree corner",
+				dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer.isInsideLockBox(0f, 0f, 100f)
+						&& dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer.isInsideLockBox(80f, 80f, 100f)
+						&& !dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer.isInsideLockBox(95f, 95f, 100f)
+						&& !dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer.isInsideLockBox(105f, 0f, 100f));
+		check("mouse movement mode enum parses and cycles cleanly",
+				dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.fromName("horizontal") == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.HORIZONTAL
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.fromName("VERTICAL") == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.VERTICAL
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.fromName("top_down") == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.HORIZONTAL
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.fromName("none_val") == null
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.OFF.next() == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.HORIZONTAL
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.HORIZONTAL.next() == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.VERTICAL
+						&& dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.VERTICAL.next() == dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.OFF);
 		ClassicControlService.setEnabled(player, true);
 		check("classic accepts eligible enemy at the range boundary", ClassicControlService.setSpellAimTarget(player, enemy)
 				&& ClassicControlService.getSpellAimTarget(player) == enemy);

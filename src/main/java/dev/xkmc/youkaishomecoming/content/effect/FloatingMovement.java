@@ -118,7 +118,7 @@ public final class FloatingMovement {
 	}
 
 	/** Narrow exemption for an authorized surface-relative hover, never for arbitrary flight. */
-	public static boolean allowsHover(ServerPlayer player) {
+	public static boolean allowsHover(Player player) {
 		if (!eligible(player) || player.onGround() || input(player).descend()) return false;
 		double height = height(player, settings(player));
 		double distance = distance(player, height, true);

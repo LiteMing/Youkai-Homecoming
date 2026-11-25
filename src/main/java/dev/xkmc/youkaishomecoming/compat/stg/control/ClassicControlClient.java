@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.stg.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.xkmc.youkaishomecoming.compat.stg.event.ClassicControlModeEvent;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
@@ -61,9 +62,17 @@ public final class ClassicControlClient {
 		enabled = value;
 		// Keep the held edge across mode syncs so the next tick can send OFF.
 		if (previous != value) {
-			MinecraftForge.EVENT_BUS.post(new ClassicControlModeEvent(previous, value));
+			ClassicControlModeEvent event = new ClassicControlModeEvent(previous, value);
+			MinecraftForge.EVENT_BUS.post(event);
+			CombatMouseMovementClient.onClassicControlChanged(event);
 		}
 		showNotice(notice);
+	}
+
+	public static void requestClassicMode(boolean desired) {
+		if (enabled != desired) {
+			send(ClassicControlRequestToServer.TOGGLE_MODE);
+		}
 	}
 
 	private static void showNotice(int notice) {
@@ -90,7 +99,11 @@ public final class ClassicControlClient {
 		String key = contents.getKey();
 		return key.equals(YHLangData.STG_ENTER.key()) || key.equals(YHLangData.STG_EXIT.key())
 				|| key.equals(YHLangData.CLASSIC_CONTROL_ENABLED.key()) || key.equals(YHLangData.CLASSIC_CONTROL_DISABLED.key())
-				|| key.equals(YHLangData.CLASSIC_CONTROL_AVAILABLE.key());
+				|| key.equals(YHLangData.CLASSIC_CONTROL_AVAILABLE.key())
+				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_OFF.key())
+				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_HORIZONTAL.key())
+				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_VERTICAL.key())
+				|| key.equals(YHLangData.COMBAT_MOUSE_VERTICAL_GROUND_FALLBACK.key());
 	}
 
 	public static void handleKey(InputEvent.Key event) {
@@ -114,10 +127,12 @@ public final class ClassicControlClient {
 		}
 		boolean standardCastSent = false;
 		while (CAST_NEXT_SPELL.consumeClick()) {
+			SpellTargetLockClient.commitCastLock();
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 			standardCastSent = true;
 		}
 		if (configuredSpellKeysEnabled() && !standardCastSent && ControlKey.CLASSIC_NEXT_SPELL.matches(event)) {
+			SpellTargetLockClient.commitCastLock();
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 		}
 	}
@@ -137,6 +152,9 @@ public final class ClassicControlClient {
 				|| configuredSpellKeysEnabled() && ControlKey.CLASSIC_NON_SPELL.isDown(minecraft));
 		if (held == nonSpellHeldSent) return;
 		nonSpellHeldSent = held;
+		if (held) {
+			SpellTargetLockClient.commitCastLock();
+		}
 		send(held ? ClassicControlRequestToServer.NON_SPELL_ON
 				: ClassicControlRequestToServer.NON_SPELL_OFF);
 	}
@@ -173,6 +191,19 @@ public final class ClassicControlClient {
 		}
 		event.getInput().jumping |= ControlKey.ASCEND.isDown(minecraft);
 		event.getEntity().setSprinting(!focused && Math.abs(forward) + Math.abs(left) > 0.01f);
+	}
+
+	public static boolean isFocusHeld() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return enabled && minecraft.player != null && minecraft.screen == null
+				&& ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
+	}
+
+	public static boolean isDirectionalKeyHeld() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (!enabled || minecraft.player == null || minecraft.screen != null) return false;
+		return ControlKey.FORWARD.isDown(minecraft) || ControlKey.BACKWARD.isDown(minecraft)
+				|| ControlKey.LEFT.isDown(minecraft) || ControlKey.RIGHT.isDown(minecraft);
 	}
 
 	public static boolean shouldRenderFocusHitbox() {

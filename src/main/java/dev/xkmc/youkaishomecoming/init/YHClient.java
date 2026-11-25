@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.xkmc.fastprojectileapi.render.core.ProjectileRenderHelper;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.TLMRenderHandler;
 import dev.xkmc.youkaishomecoming.compat.ysm.YSMClientCompat;
 import dev.xkmc.youkaishomecoming.compat.ysm.YSMCompatConfig;
@@ -142,6 +143,8 @@ public class YHClient {
 		event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "info_tile", new TileInfoDisplay());
 		event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "cuisine_hint", new HintOverlay());
 		event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "power_info", new PowerInfoOverlay());
+		event.registerAboveAll("spell_target_markers", SpellTargetMarkerRenderer::render);
+		event.registerAboveAll("combat_control_wheel", CombatControlWheelOverlay::render);
 		event.registerAbove(VanillaGuiOverlay.HOTBAR.id(), "auto_dodge_status", new AutoDodgeStatusOverlay());
 		event.registerAbove(VanillaGuiOverlay.BOSS_EVENT_PROGRESS.id(), "pvp_danmaku_status", new PvpDanmakuStatusOverlay());
 		event.registerAbove(VanillaGuiOverlay.POTION_ICONS.id(), "active_spell_hud", new ActiveSpellHudOverlay());
@@ -151,6 +154,9 @@ public class YHClient {
 	public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
 		event.register(OPEN_SPELL_EDITOR);
 		ClassicControlClient.registerKeyMappings(event);
+		SpellTargetLockClient.registerKeyMappings(event);
+		CombatMouseMovementClient.registerKeyMappings(event);
+		CombatControlWheelOverlay.registerKeyMappings(event);
 	}
 
 	@SubscribeEvent

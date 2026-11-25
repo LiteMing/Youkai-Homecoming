@@ -31,6 +31,7 @@ public final class ClassicControlService {
 	private static final Set<UUID> ENABLED = new HashSet<>();
 	private static final Set<UUID> HINTED = new HashSet<>();
 	private static final Map<UUID, UUID> SPELL_AIM_TARGETS = new HashMap<>();
+	private static final Map<UUID, UUID> PLAYER_LOCK_TARGETS = new HashMap<>();
 	// Retain the last eligible held-card aim only while spell/non-spell output is running.
 	private static final Map<UUID, UUID> CARD_AIM_TARGETS = new HashMap<>();
 
@@ -50,9 +51,44 @@ public final class ClassicControlService {
 		return true;
 	}
 
+	/** Server-validated combat target lock used by YH's native lock-on controls (both modern and classic). */
+	public static boolean setPlayerLockTarget(ServerPlayer player, @Nullable LivingEntity target) {
+		UUID previous = PLAYER_LOCK_TARGETS.remove(player.getUUID());
+		if (target == null) {
+			if (previous != null) syncPlayerLock(player, null);
+			return true;
+		}
+		if (!canUseNativeLock(player) || !isEligibleTarget(player, target)) {
+			if (previous != null) PLAYER_LOCK_TARGETS.put(player.getUUID(), previous);
+			syncPlayerLock(player, getPlayerLockTarget(player));
+			return false;
+		}
+		PLAYER_LOCK_TARGETS.put(player.getUUID(), target.getUUID());
+		syncPlayerLock(player, target);
+		return true;
+	}
+
+	@Nullable
+	public static LivingEntity getPlayerLockTarget(ServerPlayer player) {
+		UUID id = PLAYER_LOCK_TARGETS.get(player.getUUID());
+		if (id == null) return null;
+		if (canUseNativeLock(player)
+				&& player.serverLevel().getEntity(id) instanceof LivingEntity target
+				&& isReachableTarget(player, target) && GrazeHelper.isValidPlayerSpellTarget(player, target)) return target;
+		PLAYER_LOCK_TARGETS.remove(player.getUUID());
+		syncPlayerLock(player, null);
+		return null;
+	}
+
+	private static void syncPlayerLock(ServerPlayer player, @Nullable LivingEntity target) {
+		YoukaisHomecoming.HANDLER.toClientPlayer(new PlayerTargetLockToClient(target == null ? -1 : target.getId()), player);
+	}
+
 	@Nullable
 	public static LivingEntity getSpellAimTarget(@Nullable Player player) {
 		if (!(player instanceof ServerPlayer sp)) return null;
+		LivingEntity nativeTarget = getPlayerLockTarget(sp);
+		if (nativeTarget != null) return nativeTarget;
 		LivingEntity explicitTarget = null;
 		UUID id = SPELL_AIM_TARGETS.get(sp.getUUID());
 		if (id != null) {
@@ -72,6 +108,10 @@ public final class ClassicControlService {
 		return explicitTarget;
 	}
 
+	private static boolean canUseNativeLock(ServerPlayer player) {
+		return YHStgApi.isInDanmakuSession(player) && SpellPermissionService.canCast(player) && GrazeHelper.canReceiveDanmaku(player);
+	}
+
 	private static boolean canAimAt(ServerPlayer player, LivingEntity target) {
 		return isEnabled(player) && YHStgApi.isInDanmakuSession(player) && isEligibleTarget(player, target);
 	}
@@ -81,7 +121,7 @@ public final class ClassicControlService {
 	}
 
 	private static boolean isReachableTarget(ServerPlayer player, LivingEntity target) {
-		return player.isAlive() && !player.isSpectator() && target != player && target.isAlive()
+		return player.isAlive() && !player.isSpectator() && target != player && target.isAlive() && !target.isRemoved()
 				&& target.level() == player.level() && !target.isSpectator() && target.isPickable()
 				&& !(target instanceof DanmakuHostProxy) && !target.isAlliedTo(player) && !player.isAlliedTo(target)
 				&& player.distanceToSqr(target) <= (double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE
@@ -151,6 +191,7 @@ public final class ClassicControlService {
 	/** Removes transient state without presenting a toggle message. */
 	public static void reset(ServerPlayer player) {
 		SPELL_AIM_TARGETS.remove(player.getUUID());
+		PLAYER_LOCK_TARGETS.remove(player.getUUID());
 		CARD_AIM_TARGETS.remove(player.getUUID());
 		boolean removed = ENABLED.remove(player.getUUID());
 		HINTED.remove(player.getUUID());
@@ -158,10 +199,12 @@ public final class ClassicControlService {
 			SpellContainer.clearActiveNonSpell(player);
 		}
 		sync(player, false, ClassicControlSyncToClient.NOTICE_NONE);
+		syncPlayerLock(player, null);
 	}
 
 	public static void clearAll() {
 		SPELL_AIM_TARGETS.clear();
+		PLAYER_LOCK_TARGETS.clear();
 		CARD_AIM_TARGETS.clear();
 		ENABLED.clear();
 		HINTED.clear();

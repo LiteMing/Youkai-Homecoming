@@ -77,7 +77,8 @@ public class GrazeHelper {
 		if (!(player instanceof ServerPlayer sp) || !isSpellStack(stack)) return false;
 		var cap = GrazeCapability.HOLDER.get(sp);
 		if (cap.isNonSpellActive(spellCardKey(stack))) return false;
-		LivingEntity aimed = clickedTarget != null ? clickedTarget : getAimedSpellTarget(sp);
+		LivingEntity aimed = ClassicControlService.getPlayerLockTarget(sp);
+		if (aimed == null) aimed = clickedTarget != null ? clickedTarget : getAimedSpellTarget(sp);
 		if (aimed instanceof ServerPlayer opponent) return PvpDuelService.handleCardUse(sp, opponent);
 		if (aimed != null && dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService.canCast(sp)
 				&& !forbidDanmaku(sp)) cap.selectDanmakuTarget(aimed);

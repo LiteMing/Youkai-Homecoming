@@ -82,6 +82,26 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue photoOverlayCorner;
 		public final ForgeConfigSpec.IntValue photoOverlayDuration;
 
+		// Combat targeting reticle & mouse movement
+		public final ForgeConfigSpec.BooleanValue combatReticleEnabled;
+		public final ForgeConfigSpec.BooleanValue combatReplaceVanillaCrosshair;
+		public final ForgeConfigSpec.DoubleValue combatLockBoxScale;
+		public final ForgeConfigSpec.ConfigValue<String> combatMarkerColor;
+		public final ForgeConfigSpec.ConfigValue<String> combatLockColor;
+		public final ForgeConfigSpec.BooleanValue combatShowTargetDistance;
+		public final ForgeConfigSpec.BooleanValue combatShowOffscreenIndicators;
+		public final ForgeConfigSpec.IntValue combatMarkerEdgePadding;
+		public final ForgeConfigSpec.BooleanValue combatClassicAutoHorizontalMouse;
+		public final ForgeConfigSpec.BooleanValue combatMouseYieldOnMiddleButton;
+		public final ForgeConfigSpec.DoubleValue combatMouseSensitivity;
+		public final ForgeConfigSpec.DoubleValue combatMouseGroundSpeedMultiplier;
+		public final ForgeConfigSpec.DoubleValue combatMouseGroundMovementScale;
+		public final ForgeConfigSpec.DoubleValue combatMouseFlyingSpeedMultiplier;
+		public final ForgeConfigSpec.DoubleValue combatMouseFlyingMovementScale;
+		public final ForgeConfigSpec.EnumValue<dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.ControlStyle> combatMouseControlStyle;
+		public final ForgeConfigSpec.BooleanValue combatMouseSphericalVertical;
+		public final ForgeConfigSpec.BooleanValue combatMouseMaintainLockDistance;
+
 		Client(ForgeConfigSpec.Builder builder) {
 			spellTargetHighlightEnabled = builder.comment("Highlight the aimed living target while a usable spell/non-spell is carried in either hand, inventory or Curios, or spell output is active. Client-only; does not change targeting or PvP consent.")
 					.translation("config.youkaishomecoming.client.spellTargetHighlightEnabled")
@@ -314,6 +334,65 @@ public class YHModConfig {
 				photoOverlayDuration = builder.comment("Duration (ticks) to display the photo overlay")
 						.translation("config.youkaishomecoming.client.exposure_compat.photoOverlayDuration")
 						.defineInRange("photoOverlayDuration", 80, 20, 600);
+			}
+			builder.pop();
+
+			builder.translation("config.youkaishomecoming.client.combat_targeting").push("combat_targeting");
+			{
+				combatReticleEnabled = builder.comment("Show minimalist diamond target markers and tactical lock-on reticle during danmaku combat.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatReticleEnabled")
+						.define("combatReticleEnabled", true);
+				combatReplaceVanillaCrosshair = builder.comment("Hide the vanilla crosshair during danmaku combat while the custom combat reticle is active.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatReplaceVanillaCrosshair")
+						.define("combatReplaceVanillaCrosshair", true);
+				combatLockBoxScale = builder.comment("Half-size of the tactical missile lock box relative to the shorter screen dimension.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatLockBoxScale")
+						.defineInRange("combatLockBoxScale", 0.24, 0.10, 0.45);
+				combatMarkerColor = builder.comment("Candidate diamond marker color in #AARRGGBB format.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMarkerColor")
+						.define("combatMarkerColor", "#B8DCE8F5");
+				combatLockColor = builder.comment("Locked target solid diamond accent color in #AARRGGBB format.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatLockColor")
+						.define("combatLockColor", "#F2F4CA64");
+				combatShowTargetDistance = builder.comment("Display a compact distance readout next to the locked combat target.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatShowTargetDistance")
+						.define("combatShowTargetDistance", true);
+				combatShowOffscreenIndicators = builder.comment("Show minimalist screen-edge chevrons for offscreen combat targets.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatShowOffscreenIndicators")
+						.define("combatShowOffscreenIndicators", true);
+				combatMarkerEdgePadding = builder.comment("Inset padding in GUI pixels for offscreen target edge chevrons.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMarkerEdgePadding")
+						.defineInRange("combatMarkerEdgePadding", 24, 8, 128);
+				combatClassicAutoHorizontalMouse = builder.comment("Automatically enable horizontal-plane mouse movement when entering classic controls (combines with keyboard arrows/WASD).")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatClassicAutoHorizontalMouse")
+						.define("combatClassicAutoHorizontalMouse", true);
+				combatMouseYieldOnMiddleButton = builder.comment("Pause mouse displacement while holding Middle Mouse so external camera mods (such as CMDCam) can adjust the camera.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseYieldOnMiddleButton")
+						.define("combatMouseYieldOnMiddleButton", true);
+				combatMouseSensitivity = builder.comment("Mouse displacement sensitivity during combat mouse movement.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseSensitivity")
+						.defineInRange("combatMouseSensitivity", 0.18, 0.01, 1.0);
+				combatMouseGroundSpeedMultiplier = builder.comment("Maximum per-tick ground mouse movement speed multiplier relative to base flying speed.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseGroundSpeedMultiplier")
+						.defineInRange("combatMouseGroundSpeedMultiplier", 2.0, 0.1, 10.0);
+				combatMouseGroundMovementScale = builder.comment("Scale factor for ground mouse displacement.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseGroundMovementScale")
+						.defineInRange("combatMouseGroundMovementScale", 2.2, 0.1, 10.0);
+				combatMouseFlyingSpeedMultiplier = builder.comment("Maximum per-tick flying/floating mouse movement speed multiplier.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseFlyingSpeedMultiplier")
+						.defineInRange("combatMouseFlyingSpeedMultiplier", 4.0, 0.1, 20.0);
+				combatMouseFlyingMovementScale = builder.comment("Scale factor for flying/floating mouse displacement.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseFlyingMovementScale")
+						.defineInRange("combatMouseFlyingMovementScale", 1.0, 0.1, 10.0);
+				combatMouseControlStyle = builder.comment("Flying/floating mouse movement feel: NATIVE = zero-inertia displacement, SMOOTH_LEGACY = velocity accumulation.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseControlStyle")
+						.defineEnum("combatMouseControlStyle", dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode.ControlStyle.NATIVE);
+				combatMouseSphericalVertical = builder.comment("In vertical mouse mode with a locked target, move along a sphere around the target instead of flat screen axes.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseSphericalVertical")
+						.define("combatMouseSphericalVertical", false);
+				combatMouseMaintainLockDistance = builder.comment("In vertical mouse mode without WASD/arrow input, gently maintain straight-line distance to the locked target.")
+						.translation("config.youkaishomecoming.client.combat_targeting.combatMouseMaintainLockDistance")
+						.define("combatMouseMaintainLockDistance", true);
 			}
 			builder.pop();
 		}

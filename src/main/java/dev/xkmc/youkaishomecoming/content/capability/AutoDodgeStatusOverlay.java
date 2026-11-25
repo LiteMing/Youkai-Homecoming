@@ -1,6 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.capability;
 
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers.GuidanceDirection;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -31,9 +33,8 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 		Component controlText = null;
 		if (!YHModConfig.CLIENT.combatStatusAutoDodge.get()) dodgeText = null;
 		if (YHModConfig.CLIENT.combatStatusControlMode.get() && GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
-			controlText = ClassicControlClient.isEnabled()
-					? YHLangData.CLASSIC_CONTROL_STATUS_CLASSIC.get()
-					: YHLangData.CLASSIC_CONTROL_STATUS_MODERN.get();
+			controlText = resolveControlStatusText(ClassicControlClient.isEnabled(),
+					CombatMouseMovementClient.getEffectiveMode());
 		}
 		Component routeText = null;
 		if (YHModConfig.CLIENT.combatStatusRoute.get() && dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(minecraft.player)) {
@@ -66,6 +67,21 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 			graphics.pose().translate(0, lineStep, 0);
 		}
 		graphics.pose().popPose();
+	}
+
+	private static Component resolveControlStatusText(boolean classic, MouseMovementMode mouseMode) {
+		if (classic) {
+			return switch (mouseMode) {
+				case OFF -> YHLangData.COMBAT_STATUS_CLASSIC_KEY.get();
+				case HORIZONTAL -> YHLangData.COMBAT_STATUS_CLASSIC_MOUSE_H.get();
+				case VERTICAL -> YHLangData.COMBAT_STATUS_CLASSIC_MOUSE_V.get();
+			};
+		}
+		return switch (mouseMode) {
+			case OFF -> YHLangData.COMBAT_STATUS_MODERN_BOX.get();
+			case HORIZONTAL -> YHLangData.COMBAT_STATUS_MODERN_MOUSE_H.get();
+			case VERTICAL -> YHLangData.COMBAT_STATUS_MODERN_MOUSE_V.get();
+		};
 	}
 
 	private static int anchored(int anchor, int offset, int viewport, int content) {

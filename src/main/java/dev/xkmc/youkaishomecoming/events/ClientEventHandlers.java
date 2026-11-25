@@ -4,8 +4,11 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.xkmc.l2damagetracker.contents.curios.AttrTooltip;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.CombatProgress;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.effect.BeatenEffect;
@@ -24,6 +27,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
@@ -52,6 +56,9 @@ public class ClientEventHandlers {
 		tilt = Mth.lerp(0.03f, tilt, lv);
 		if (event.phase == TickEvent.Phase.END) {
 			ClassicControlClient.tick();
+			CombatControlWheelOverlay.tick();
+			SpellTargetLockClient.tick();
+			CombatMouseMovementClient.tickEnd();
 			SpellTargetHighlightClient.tick();
 			if (Minecraft.getInstance().level == null) CameraShakeManager.clear();
 			else CameraShakeManager.tick();
@@ -63,8 +70,24 @@ public class ClientEventHandlers {
 	}
 
 	@SubscribeEvent
+	public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
+		if (!event.isUseItem()) return;
+		Minecraft mc = Minecraft.getInstance();
+		Player player = mc.player;
+		if (player == null || mc.screen != null) return;
+		if (!SpellTargetLockClient.isCombatActive(player, mc)) return;
+		var stack = player.getItemInHand(event.getHand());
+		if (GrazeHelper.isSpellStack(stack) || stack.getItem() instanceof ISpellItem) {
+			SpellTargetLockClient.commitCastLock();
+		}
+	}
+
+	@SubscribeEvent
 	public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
 		SpellTargetHighlightClient.reset();
+		SpellTargetLockClient.reset();
+		CombatControlWheelOverlay.reset();
+		CombatMouseMovementClient.reset();
 		dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 	}
@@ -73,6 +96,9 @@ public class ClientEventHandlers {
 	public static void onClientLevelUnload(LevelEvent.Unload event) {
 		if (event.getLevel().isClientSide()) {
 			SpellTargetHighlightClient.clearTarget();
+			SpellTargetLockClient.reset();
+			CombatControlWheelOverlay.reset();
+			CombatMouseMovementClient.reset();
 			dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 			dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 		}
@@ -162,20 +188,20 @@ public class ClientEventHandlers {
 									 @org.jetbrains.annotations.Nullable ResourceLocation phaseId,
 									 int phaseTick,
 									 boolean inDanmakuCombat,
-								 int spellMaxHealth, int spellElapsedTicks, int spellDurationTicks) {
+									 int spellMaxHealth, int spellElapsedTicks, int spellDurationTicks) {
 		setSpellState(entityId, spellId, phaseId, phaseTick, inDanmakuCombat,
 				spellMaxHealth, spellElapsedTicks, spellDurationTicks, spellMaxHealth, 0, 1,
 				spellMaxHealth > 0 ? new int[]{spellMaxHealth} : new int[0]);
 	}
 
 	public static void setSpellState(int entityId,
-								 @org.jetbrains.annotations.Nullable ResourceLocation spellId,
-								 @org.jetbrains.annotations.Nullable ResourceLocation phaseId,
-								 int phaseTick,
-								 boolean inDanmakuCombat,
-								 int spellMaxHealth, int spellElapsedTicks, int spellDurationTicks,
-								 int spellHealthTotal, int spellHealthCompleted, int spellHealthSegmentCount,
-								 int[] spellHealthSegments) {
+									 @org.jetbrains.annotations.Nullable ResourceLocation spellId,
+									 @org.jetbrains.annotations.Nullable ResourceLocation phaseId,
+									 int phaseTick,
+									 boolean inDanmakuCombat,
+									 int spellMaxHealth, int spellElapsedTicks, int spellDurationTicks,
+									 int spellHealthTotal, int spellHealthCompleted, int spellHealthSegmentCount,
+									 int[] spellHealthSegments) {
 		var level = Minecraft.getInstance().level;
 		if (level == null) return;
 		if (level.getEntity(entityId) instanceof YoukaiEntity e) {

@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.events;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.ClientDanmakuCache;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity;
 import dev.xkmc.youkaishomecoming.content.spell.pilot.DodgePilot;
@@ -180,7 +181,7 @@ public class AutoDodgeClientHandlers {
 		Vec3 input = readInputWish(player);
 		List<GuidanceDirection> directions = readInputDirections(player);
 		boolean controlBias = isPilotControlDown(minecraft);
-		if (!controlBias && input.lengthSqr() > INPUT_EPSILON) {
+		if (!controlBias && (input.lengthSqr() > INPUT_EPSILON || CombatMouseMovementClient.isActivelyMoving())) {
 			if (!manualOverride) resetControllers();
 			manualOverride = true;
 			pilotAppliedVelocity = false;
@@ -222,7 +223,7 @@ public class AutoDodgeClientHandlers {
 		Vec3 input = readInputWish(player);
 		List<GuidanceDirection> directions = readInputDirections(player);
 		boolean controlBias = isPilotControlDown(minecraft);
-		if (!controlBias && input.lengthSqr() > INPUT_EPSILON) return;
+		if (!controlBias && (input.lengthSqr() > INPUT_EPSILON || CombatMouseMovementClient.isActivelyMoving())) return;
 		ensureProviders();
 		refreshProfilesIfNeeded();
 		MobEffectInstance effect = player.getEffect(YHEffects.AUTO_DODGE.get());

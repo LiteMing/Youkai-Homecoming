@@ -30,7 +30,7 @@ import java.util.List;
 /**
  * Combat-only native YH soft-lock state machine.
  * - Never forces camera rotation (decoupled from camera mods such as CMDCam).
- * - Modern combat: missile lock-box pre-lock + instant lock on spell/non-spell cast.
+ * - Modern combat: pre-lock on aim, capture on cast, and reacquire during active output.
  * - Classic combat: automatic soft lock within the same screen-space lock box.
  * - Non-combat: completely idle so existing non-combat highlight remains unchanged.
  */
@@ -111,7 +111,7 @@ public final class SpellTargetLockClient {
 
 		// Detect spell activation edges for ceremonial cast confirmation pulse.
 		var cap = GrazeCapability.HOLDER.get(player);
-		boolean spellActive = cap.isPlayerSpellActive() || cap.getActiveNonSpellCardKey() != null;
+		boolean spellActive = DanmakuClientState.hasActiveSpellOutput(cap);
 		if (spellActive && !lastSpellActive) {
 			castPulseNanos = Util.getNanos();
 		}
@@ -122,14 +122,14 @@ public final class SpellTargetLockClient {
 			scanDelay = 3;
 		}
 
-		if (lockedTarget != null && !isCandidate(player, lockedTarget)) {
-			requestTarget(null, false);
-		}
 		if (preLockTarget != null && !isCandidate(player, preLockTarget)) {
 			preLockTarget = null;
 		}
 
 		if (mc.screen != null || !mc.isWindowActive() || mc.isPaused()) {
+			if (!requestPending && lockedTarget != null && !isCandidate(player, lockedTarget)) {
+				requestTarget(null, false);
+			}
 			drainKeyClicks();
 			return;
 		}
@@ -143,15 +143,17 @@ public final class SpellTargetLockClient {
 				requestTarget(next, true);
 			}
 		}
-		if (!manuallyPinned && !requestPending) {
-			LivingEntity candidate = ClassicControlClient.isEnabled() && !autoLockPaused
-					? capturableTarget(player) : null;
-			if (candidate != null && candidate != lockedTarget) {
-				requestTarget(candidate, false);
-			} else if (lockedTarget != null && !lockedInBox) {
-				requestTarget(null, false);
-			}
+		if (!requestPending) {
+			LivingEntity next = selectOngoingTarget(player, cap);
+			if (next != lockedTarget) requestTarget(next, false);
 		}
+	}
+
+	@Nullable
+	private static LivingEntity selectOngoingTarget(Player player, GrazeCapability cap) {
+		if ((manuallyPinned || lockedInBox) && isCandidate(player, lockedTarget)) return lockedTarget;
+		return !autoLockPaused && (ClassicControlClient.isEnabled() || DanmakuClientState.hasActiveSpellOutput(cap))
+				? capturableTarget(player) : null;
 	}
 
 	private static void handleToggleLock(Player player) {
@@ -298,7 +300,8 @@ public final class SpellTargetLockClient {
 		if (next != null && next != lockedTarget) {
 			lockAcquireNanos = Util.getNanos();
 		}
-		if (next != lockedTarget) lockedInBox = next != null && next == preLockTarget;
+		// The next projection checks the confirmed target against the box itself.
+		if (next != lockedTarget) lockedInBox = next != null;
 		lockedTarget = next;
 		if (next == null) {
 			manuallyPinned = false;

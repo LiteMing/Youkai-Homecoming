@@ -497,7 +497,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 			LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
 			if (locked != null) return locked;
 		}
-		return target;
+		return target != null && GrazeHelper.canReceiveDanmaku(target) ? target : null;
 	}
 
 	@Override

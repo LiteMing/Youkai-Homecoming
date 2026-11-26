@@ -762,7 +762,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void setTarget(@Nullable LivingEntity e) {
-		if (e != null && shouldIgnore(e)) return;
+		if (e != null && (!GrazeHelper.canReceiveDanmaku(this) || shouldIgnore(e))) return;
 		super.setTarget(e);
 	}
 

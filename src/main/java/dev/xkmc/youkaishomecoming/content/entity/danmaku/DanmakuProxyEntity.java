@@ -279,7 +279,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 
 	private void refreshTarget() {
 		if (targetCache != null) {
-			if (targetCache.isAlive()) {
+			if (targetCache.isAlive() && GrazeHelper.canReceiveDanmaku(targetCache)) {
 				targetPos = targetCache.getEyePosition();
 				return;
 			} else {
@@ -293,7 +293,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 		}
 		if (!(level() instanceof ServerLevel sl)) return;
 		var entity = sl.getEntity(targetId);
-		if (entity instanceof LivingEntity le && le.isAlive()) {
+		if (entity instanceof LivingEntity le && le.isAlive() && GrazeHelper.canReceiveDanmaku(le)) {
 			targetCache = le;
 			targetPos = le.getEyePosition();
 		} else {

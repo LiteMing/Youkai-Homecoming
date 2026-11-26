@@ -349,6 +349,12 @@ mid-combat. A camera or radar integration may use the effective plane.
 The native lock is prioritized ahead of the existing classic script aim. The two
 native lock packets use main network protocol 7. Update both ends for multiplayer.
 
+During active spell or non-spell output, both control modes reacquire a target
+from the lock box when the current automatic lock is lost. A valid manual pin
+can stay outside the box. The beaten effect invalidates both native and classic
+aim targets, and prevents starting a new danmaku session. This includes forced
+entry through `YHStgApi.setDanmakuCombat(player, true)`.
+
 ## Danmaku contact protection (0.38.0)
 
 The server-side `YHStg` binding and typed `YHStgApi` expose:

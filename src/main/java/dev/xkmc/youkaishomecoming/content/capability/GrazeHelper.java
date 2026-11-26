@@ -66,9 +66,8 @@ public class GrazeHelper {
 			return dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient.findAimedTarget(player);
 		}
 		var hit = RayTraceUtil.rayTraceEntity(player, SPELL_TARGET_RANGE,
-				e -> e != player && e instanceof LivingEntity && e.isAlive() && e.isPickable()
-						&& !e.isSpectator()
-						&& !(e instanceof LivingEntity living && isForbiddenSpellAimTarget(player, living)));
+				e -> e != player && e instanceof LivingEntity living && e.isAlive() && e.isPickable()
+						&& !e.isSpectator() && canAimSpellAt(player, living));
 		return hit != null && hit.getEntity() instanceof LivingEntity living ? living : null;
 	}
 
@@ -104,9 +103,8 @@ public class GrazeHelper {
 	}
 
 	public static boolean isValidPlayerSpellTarget(Player player, @Nullable LivingEntity target) {
-		if (isForbiddenSpellAimTarget(player, target)
-				|| target == null || target == player || !target.isAlive() || target.level() != player.level()
-				|| player.isAlliedTo(target)) {
+		if (target == null || target == player || !target.isAlive() || target.level() != player.level()
+				|| player.isAlliedTo(target) || !canAimSpellAt(player, target)) {
 			return false;
 		}
 		if (target instanceof ShooterEntity shooter) {
@@ -131,6 +129,10 @@ public class GrazeHelper {
 		return owner == player;
 	}
 
+	public static boolean canAimSpellAt(Player player, LivingEntity target) {
+		return !isForbiddenSpellAimTarget(player, target) && canReceiveDanmaku(target);
+	}
+
 	/**
 	 * Static combat category used by untargeted player spells. Order matters:
 	 * Marked small fairies are combat targets, other YH characters stay neutral, and the
@@ -147,13 +149,17 @@ public class GrazeHelper {
 	}
 
 	public static boolean canReceiveDanmaku(Player player) {
-		return PlayerDanmakuPolicy.canReceiveDanmaku(player.hasEffect(YHEffects.BEATEN.get()));
+		return canReceiveDanmaku((LivingEntity) player);
+	}
+
+	public static boolean canReceiveDanmaku(LivingEntity entity) {
+		return PlayerDanmakuPolicy.canReceiveDanmaku(entity.hasEffect(YHEffects.BEATEN.get()));
 	}
 
 	/** True when an untargeted spell may hit this candidate right now. */
 	public static boolean isUntargetedPlayerSpellTarget(Player player, @Nullable LivingEntity target) {
 		if (target == null || target == player || !target.isAlive() || target.level() != player.level()
-				|| player.isAlliedTo(target)) {
+				|| player.isAlliedTo(target) || !canReceiveDanmaku(target)) {
 			return false;
 		}
 		if (target instanceof Player opponent) return PvpDuelService.canFight(player, opponent);

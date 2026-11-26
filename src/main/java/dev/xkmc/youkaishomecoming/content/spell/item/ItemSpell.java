@@ -46,7 +46,7 @@ public class ItemSpell {
 	@Nullable
 	LivingEntity getTarget(ServerLevel sl) {
 		if (targetCache != null) {
-			if (targetCache.isAlive()) {
+			if (targetCache.isAlive() && GrazeHelper.canReceiveDanmaku(targetCache)) {
 				return targetCache;
 			} else {
 				targetId = null;
@@ -54,7 +54,7 @@ public class ItemSpell {
 		}
 		if (targetId == null) return null;
 		var e = sl.getEntity(targetId);
-		if (e instanceof LivingEntity le && le.isAlive()) {
+		if (e instanceof LivingEntity le && le.isAlive() && GrazeHelper.canReceiveDanmaku(le)) {
 			targetCache = le;
 			return le;
 		} else {

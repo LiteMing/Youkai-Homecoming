@@ -13,6 +13,7 @@ import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlRequestToServ
 import dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChordTest;
 import dev.xkmc.youkaishomecoming.content.client.DanmakuClientState;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerProjection;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
@@ -153,6 +154,7 @@ public final class SpellCombatEntryTest {
 		}
 		if (Boolean.getBoolean("yh.test.classicSpellAimOnly")) {
 			testClassicSpellAimTarget();
+			testOngoingCombatTargetTransfer();
 			testHeldCardAimTarget();
 			testNeutralHeldCardAimTarget();
 			System.out.println("ClassicSpellAimTargetTest: " + checks + " checks passed");
@@ -170,6 +172,7 @@ public final class SpellCombatEntryTest {
 		testPvpConfirmationAndSelectedTargets();
 		testPvpRosterAndLayout();
 		testClassicSpellAimTarget();
+		testOngoingCombatTargetTransfer();
 		testHeldCardAimTarget();
 		testNeutralHeldCardAimTarget();
 		System.out.println("SpellCombatEntryTest: " + checks + " checks passed");
@@ -229,6 +232,9 @@ public final class SpellCombatEntryTest {
 		check("running spell keeps its mark after spending its source or resource", DanmakuClientState.canUseSpellAttacks(player));
 		set(player.graze, "playerSpellActive", false);
 		check("ending output without another card hides the mark", !DanmakuClientState.canUseSpellAttacks(player));
+		player.graze.setActiveNonSpellCard("yh_test:active_non_spell");
+		check("running non-spell keeps tracking without a fresh cast-ready stack", DanmakuClientState.canUseSpellAttacks(player));
+		player.graze.clearActiveNonSpellCard();
 
 		TestPassive neutral = passive((TestSessionLevel) player.testLevel, new Vec3(0, 0, 6));
 		check("aimed neutral mob is highlightable", SpellTargetHighlightClient.isEligibleTarget(player, neutral));
@@ -578,6 +584,86 @@ public final class SpellCombatEntryTest {
 		ClassicControlService.clearAll();
 	}
 
+	private static void testOngoingCombatTargetTransfer() throws Exception {
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		set(player.graze, "forcedDanmakuCombat", true);
+		var level = (TestSessionLevel) player.testLevel;
+		TestAimEnemy previous = allocate(TestAimEnemy.class), candidate = allocate(TestAimEnemy.class);
+		previous.testLevel = candidate.testLevel = level;
+		previous.positionAt(new Vec3(0, 0, 6));
+		candidate.positionAt(new Vec3(3, 0, 8));
+		previous.setUUID(UUID.randomUUID());
+		candidate.setUUID(UUID.randomUUID());
+		level.entities = Map.of(previous.getUUID(), previous, candidate.getUUID(), candidate);
+		var select = SpellTargetLockClient.class.getDeclaredMethod("selectOngoingTarget", Player.class, GrazeCapability.class);
+		select.setAccessible(true);
+		Field current = SpellTargetLockClient.class.getDeclaredField("lockedTarget");
+		Field inBox = SpellTargetLockClient.class.getDeclaredField("lockedInBox");
+		Field pinned = SpellTargetLockClient.class.getDeclaredField("manuallyPinned");
+		for (Field field : List.of(current, inBox, pinned)) field.setAccessible(true);
+		player.visibleTarget = candidate;
+		current.set(null, previous);
+		setStatic(SpellTargetLockClient.class, "preLockTarget", candidate);
+		try {
+			check("idle modern mode leaves the candidate in pre-lock",
+					select.invoke(null, player, player.graze) == null);
+			player.graze.setActiveNonSpellCard("yh_test:held_or_toggled");
+			inBox.setBoolean(null, true);
+			check("held or toggled non-spell retains a valid lock in the box",
+					select.invoke(null, player, player.graze) == previous);
+			inBox.setBoolean(null, false);
+			check("ongoing non-spell acquires an in-box target when the old one leaves",
+					select.invoke(null, player, player.graze) == candidate);
+			pinned.setBoolean(null, true);
+			check("explicit offscreen pin is retained while valid",
+					select.invoke(null, player, player.graze) == previous);
+			ClassicControlService.setPlayerLockTarget(player, previous);
+			previous.beaten = true;
+			check("beaten target loses client eligibility and the server lock",
+					!SpellTargetHighlightClient.isEligibleTarget(player, previous)
+							&& !ClassicControlService.setPlayerLockTarget(player, previous)
+							&& ClassicControlService.getPlayerLockTarget(player) == null);
+			check("ongoing non-spell transfers even when a defeated target had been pinned",
+					select.invoke(null, player, player.graze) == candidate);
+			var attack = allocate(TestNonSpellProxy.class);
+			Field owner = DanmakuProxyEntity.class.getDeclaredField("ownerPlayer");
+			owner.setAccessible(true);
+			owner.set(attack, player);
+			check("running non-spell uses the confirmed replacement target",
+					ClassicControlService.setPlayerLockTarget(player, candidate) && attack.targetEntity() == candidate);
+			player.graze.clearActiveNonSpellCard();
+			set(player.graze, "playerSpellActive", true);
+			var spell = allocate(TestCardProxy.class);
+			owner.set(spell, player);
+			check("running spell uses the same replacement and continues to acquire it",
+					select.invoke(null, player, player.graze) == candidate && spell.targetEntity() == candidate);
+			candidate.beaten = true;
+			check("no replacement is acquired when the in-box candidate is also beaten",
+					select.invoke(null, player, player.graze) == null);
+			candidate.beaten = false;
+			check("recovering restores target eligibility", SpellTargetLockClient.isEligibleTarget(player, candidate));
+		} finally {
+			current.set(null, null);
+			inBox.setBoolean(null, false);
+			pinned.setBoolean(null, false);
+			setStatic(SpellTargetLockClient.class, "preLockTarget", null);
+			ClassicControlService.clearAll();
+		}
+
+		TestSessionFairy fairy = allocate(TestSessionFairy.class);
+		fairy.health = 10;
+		fairy.beaten = true;
+		fairy.setUUID(UUID.randomUUID());
+		player.graze.initSession(fairy);
+		check("session admission rejects a defeated youkai before touching its target list",
+				!player.graze.isInSession(fairy.getUUID()) && !player.graze.shouldHurt(fairy));
+		TestPlayer defeated = player();
+		defeated.beaten = true;
+		defeated.graze.setForcedDanmakuCombat(true, true);
+		check("beaten player cannot start forced combat", !defeated.graze.isInDanmakuCombat());
+	}
+
 	private static TestPassive passive(TestSessionLevel level, Vec3 position) throws Exception {
 		TestPassive target = allocate(TestPassive.class);
 		target.testLevel = level;
@@ -702,6 +788,7 @@ public final class SpellCombatEntryTest {
 		@Override public Vec3 position() { return new Vec3(0, 0, 5); }
 		@Override public boolean isAlive() { return true; }
 		@Override public boolean isPickable() { return true; }
+		@Override public boolean hasEffect(MobEffect effect) { return false; }
 		@Override public boolean isAlliedTo(Entity entity) { return false; }
 	}
 
@@ -717,7 +804,7 @@ public final class SpellCombatEntryTest {
 	private static final class TestAimEnemy extends net.minecraft.world.entity.monster.Zombie {
 		ServerLevel testLevel;
 		Vec3 testPosition;
-		boolean dead, ally, unpickable;
+		boolean dead, ally, unpickable, beaten;
 		private TestAimEnemy() { super(null, null); }
 		void positionAt(Vec3 value) throws Exception {
 			testPosition = value;
@@ -731,6 +818,7 @@ public final class SpellCombatEntryTest {
 		@Override public Vec3 position() { return testPosition; }
 		@Override public boolean isAlive() { return !dead; }
 		@Override public boolean isPickable() { return !unpickable; }
+		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
 		@Override public boolean isAlliedTo(Entity entity) { return ally; }
 	}
 
@@ -931,6 +1019,7 @@ public final class SpellCombatEntryTest {
 		a.graze.selectDanmakuTarget(passive);
 		check("selection enables aimed and untargeted spells", GrazeHelper.isValidPlayerSpellTarget(a, passive)
 				&& GrazeHelper.isUntargetedPlayerSpellTarget(a, passive));
+		level.server = allocate(TestCollisionServer.class);
 		var candidate = new dev.xkmc.fastprojectileapi.collision.EntityInfo(a, passive);
 		check("selection reaches actual player spell collision", dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku
 				.canPlayerSpellHit(null, candidate, true, null) && a.graze.shouldHurt(passive));
@@ -1019,6 +1108,7 @@ public final class SpellCombatEntryTest {
 		@Override public Vec3 position() { return testPosition == null ? Vec3.ZERO : testPosition; }
 		@Override public boolean isAlive() { return alive; }
 		@Override public boolean isPickable() { return !unpickable; }
+		@Override public boolean hasEffect(MobEffect effect) { return false; }
 		@Override public boolean isAlliedTo(Entity entity) { return ally; }
 		@Override public boolean canBeHitByProjectile() { return true; }
 		@Override public Vec3 getDeltaMovement() { return Vec3.ZERO; }
@@ -1128,8 +1218,10 @@ public final class SpellCombatEntryTest {
 
 	private static final class TestSessionLevel extends ServerLevel {
 		Map<UUID, Entity> entities;
+		net.minecraft.server.MinecraftServer server;
 		long time;
 		private TestSessionLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
+		@Override public net.minecraft.server.MinecraftServer getServer() { return server; }
 		@Override public Entity getEntity(UUID id) { return entities.get(id); }
 		@Override public long getGameTime() { return time; }
 		@Override public List<Entity> getEntities(Entity except, AABB box, Predicate<? super Entity> predicate) {
@@ -1142,13 +1234,20 @@ public final class SpellCombatEntryTest {
 		}
 	}
 
+	private static final class TestCollisionServer extends net.minecraft.server.dedicated.DedicatedServer {
+		private TestCollisionServer() { super(null, null, null, null, null, null, null, null); }
+		@Override public boolean isSameThread() { return true; }
+	}
+
 	private static final class TestSessionFairy extends SmallFairy {
 		TestSessionLevel testLevel;
 		float health;
+		boolean beaten;
 		int resets;
 		private TestSessionFairy() { super(null, null); }
 		@Override public Level level() { return testLevel; }
 		@Override public boolean isAlive() { return health > 0; }
+		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
 		@Override public LivingEntity getTarget() { return null; }
 		@Override public boolean shouldIgnore(LivingEntity entity) { return false; }
 		@Override public boolean canAttack(LivingEntity entity) { return entity.canBeSeenAsEnemy(); }
@@ -1434,6 +1533,7 @@ public final class SpellCombatEntryTest {
 		boolean operator;
 		boolean spectator, dead, beaten;
 		Entity alliedEntity;
+		Entity visibleTarget;
 		Component lastMessage;
 		ItemCooldowns cooldowns;
 		int sounds;
@@ -1455,6 +1555,7 @@ public final class SpellCombatEntryTest {
 		@Override public boolean hasPermissions(int level) { return operator; }
 		@Override public boolean isAlive() { return !dead; }
 		@Override public boolean isSpectator() { return spectator; }
+		@Override public boolean hasLineOfSight(Entity entity) { return entity == visibleTarget; }
 		@Override public boolean isShiftKeyDown() { return false; }
 		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
 		@Override public ItemCooldowns getCooldowns() { return cooldowns; }

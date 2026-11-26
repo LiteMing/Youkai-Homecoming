@@ -213,7 +213,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	}
 
 	public void setTarget(@Nullable LivingEntity target) {
-		if (target == null) {
+		if (target == null || !GrazeHelper.canReceiveDanmaku(target)) {
 			targetId = null;
 			targetCache = null;
 			targetPos = null;
@@ -367,14 +367,15 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	}
 
 	private boolean canAutoTarget(Player player) {
-		if (!player.isAlive() || !player.isAddedToWorld() || player.isSpectator()) return false;
+		if (!player.isAlive() || !player.isAddedToWorld() || player.isSpectator()
+				|| !GrazeHelper.canReceiveDanmaku(player)) return false;
 		if (player == hostEntity) return false;
 		return !(hostEntity instanceof LivingEntity owner) || !owner.isAlliedTo(player);
 	}
 
 	private void refreshTarget() {
 		if (targetCache != null) {
-			if (targetCache.isAlive()) {
+			if (targetCache.isAlive() && GrazeHelper.canReceiveDanmaku(targetCache)) {
 				targetPos = targetCache.position().add(0, targetCache.getBbHeight() / 2, 0);
 				return;
 			} else {
@@ -389,7 +390,7 @@ public class EntitySpellProxyEntity extends PathfinderMob
 		}
 		if (!(level() instanceof ServerLevel sl)) return;
 		var entity = sl.getEntity(targetId);
-		if (entity instanceof LivingEntity le && le.isAlive()) {
+		if (entity instanceof LivingEntity le && le.isAlive() && GrazeHelper.canReceiveDanmaku(le)) {
 			targetCache = le;
 			targetPos = le.position().add(0, le.getBbHeight() / 2, 0);
 		} else {

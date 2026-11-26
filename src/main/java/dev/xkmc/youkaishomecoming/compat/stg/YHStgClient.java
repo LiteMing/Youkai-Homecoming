@@ -4,6 +4,7 @@ import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
+import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
@@ -43,7 +44,8 @@ public final class YHStgClient {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return false;
 		if (target != null && (!isClassicControlEnabled() || !target.isAlive()
-				|| target.level() != minecraft.level || target == minecraft.player)) return false;
+				|| target.level() != minecraft.level || target == minecraft.player
+				|| !GrazeHelper.canAimSpellAt(minecraft.player, target))) return false;
 		YoukaisHomecoming.HANDLER.toServer(new ClassicSpellTargetToServer(target == null ? -1 : target.getId()));
 		return true;
 	}
@@ -54,7 +56,7 @@ public final class YHStgClient {
 		if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return false;
 		if (target != null && (!SpellTargetLockClient.isCombatActive(minecraft.player, minecraft)
 				|| !target.isAlive() || target.level() != minecraft.level
-				|| SpellTargetHighlightClient.isForbiddenSpellTarget(minecraft.player, target))) return false;
+				|| !GrazeHelper.canAimSpellAt(minecraft.player, target))) return false;
 		SpellTargetLockClient.requestTarget(target, target != null);
 		return true;
 	}

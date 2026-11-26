@@ -61,9 +61,8 @@ public final class SpellTargetHighlightClient {
 		var ray = player.getViewVector(1).scale(GrazeHelper.SPELL_TARGET_RANGE);
 		var hit = ProjectileUtil.getEntityHitResult(player, start, start.add(ray),
 				player.getBoundingBox().expandTowards(ray).inflate(1),
-				entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable()
-						&& !entity.isSpectator()
-						&& !(entity instanceof LivingEntity living && GrazeHelper.isForbiddenSpellAimTarget(player, living)),
+				entity -> entity instanceof LivingEntity living && entity.isAlive() && entity.isPickable()
+						&& !entity.isSpectator() && GrazeHelper.canAimSpellAt(player, living),
 				(double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE);
 		return hit != null && hit.getEntity() instanceof LivingEntity target
 				&& isEligibleTarget(player, target) ? target : null;
@@ -72,7 +71,7 @@ public final class SpellTargetHighlightClient {
 	public static boolean isEligibleTarget(Player player, @Nullable LivingEntity target) {
 		if (target == null || target == player || !target.isAlive() || target.isRemoved()
 				|| target.level() != player.level() || !target.isPickable() || target.isSpectator()
-				|| GrazeHelper.isForbiddenSpellAimTarget(player, target)
+				|| !GrazeHelper.canAimSpellAt(player, target)
 				|| target.isAlliedTo(player) || player.isAlliedTo(target)
 				|| player.distanceToSqr(target) > (double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE) return false;
 		// Aimed neutral mobs are valid attack intents. Player highlighting also supports invitations;

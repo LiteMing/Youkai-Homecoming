@@ -4,7 +4,6 @@ import dev.xkmc.youkaishomecoming.compat.stg.YHStgApi;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.capability.PvpDuelService;
-import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
@@ -74,7 +73,7 @@ public final class ClassicControlService {
 		if (id == null) return null;
 		if (canUseNativeLock(player)
 				&& player.serverLevel().getEntity(id) instanceof LivingEntity target
-				&& isReachableTarget(player, target) && GrazeHelper.isValidPlayerSpellTarget(player, target)) return target;
+				&& isEligibleTarget(player, target)) return target;
 		PLAYER_LOCK_TARGETS.remove(player.getUUID());
 		syncPlayerLock(player, null);
 		return null;
@@ -113,7 +112,8 @@ public final class ClassicControlService {
 	}
 
 	private static boolean canAimAt(ServerPlayer player, LivingEntity target) {
-		return isEnabled(player) && YHStgApi.isInDanmakuSession(player) && isEligibleTarget(player, target);
+		return isEnabled(player) && YHStgApi.isInDanmakuSession(player)
+				&& GrazeHelper.canReceiveDanmaku(player) && isEligibleTarget(player, target);
 	}
 
 	private static boolean isEligibleTarget(ServerPlayer player, LivingEntity target) {
@@ -123,7 +123,7 @@ public final class ClassicControlService {
 	private static boolean isReachableTarget(ServerPlayer player, LivingEntity target) {
 		return player.isAlive() && !player.isSpectator() && target != player && target.isAlive() && !target.isRemoved()
 				&& target.level() == player.level() && !target.isSpectator() && target.isPickable()
-				&& !(target instanceof DanmakuHostProxy) && !target.isAlliedTo(player) && !player.isAlliedTo(target)
+				&& !target.isAlliedTo(player) && !player.isAlliedTo(target)
 				&& player.distanceToSqr(target) <= (double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE
 				&& (!(target instanceof Player opponent) || PvpDuelService.canFight(player, opponent));
 	}
@@ -137,7 +137,7 @@ public final class ClassicControlService {
 		var hit = ProjectileUtil.getEntityHitResult(player, start, start.add(ray),
 				player.getBoundingBox().expandTowards(ray).inflate(1),
 				entity -> entity instanceof LivingEntity living && !entity.isSpectator()
-						&& !GrazeHelper.isForbiddenSpellAimTarget(player, living),
+						&& GrazeHelper.canAimSpellAt(player, living),
 				(double) GrazeHelper.SPELL_TARGET_RANGE * GrazeHelper.SPELL_TARGET_RANGE);
 		if (hit == null || !(hit.getEntity() instanceof LivingEntity target) || !isReachableTarget(player, target)) return null;
 		// A Shooter's owner can make it friendly even when the entity itself has no team.

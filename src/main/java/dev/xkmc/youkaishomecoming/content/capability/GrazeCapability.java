@@ -641,6 +641,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	public void setForcedDanmakuCombat(boolean enabled, boolean adminBypass) {
 		if (enabled) {
+			if (!GrazeHelper.canReceiveDanmaku(player)) return;
 			if (!isInDanmakuCombat()) {
 				if (player instanceof ServerPlayer sp) {
 					SpellContainer.clearOutsideCombat(sp);
@@ -670,7 +671,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	public void initSession(YoukaiEntity youkai) {
-		if (!GrazeHelper.canReceiveDanmaku(player)) return;
+		if (!GrazeHelper.canReceiveDanmaku(player) || !GrazeHelper.canReceiveDanmaku(youkai)) return;
 		if (youkai instanceof SpellCertificationEntity) return;
 		if (sessions.containsKey(youkai.getUUID())) return;
 		// Creative/invulnerable players can deal damage without becoming AI targets.
@@ -732,6 +733,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	public boolean shouldHurt(LivingEntity le) {
+		if (!GrazeHelper.canReceiveDanmaku(le)) return false;
 		if (le instanceof YoukaiEntity youkai) {
 			if (youkai instanceof SpellCertificationEntity) return true;
 			if (weak > 0) return false;
@@ -763,15 +765,14 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	public void selectDanmakuTarget(LivingEntity target) {
-		if (GrazeHelper.isForbiddenSpellAimTarget(player, target)
-				|| target == player || target instanceof Player || !target.isAlive()
+		if (target == player || target instanceof Player || !target.isAlive() || !GrazeHelper.canAimSpellAt(player, target)
 				|| target.level() != player.level() || target.isAlliedTo(player) || player.isAlliedTo(target)) return;
 		selectedDanmakuTargets.add(target.getUUID());
 	}
 
 	public boolean isSelectedDanmakuTarget(LivingEntity target) {
-		return !GrazeHelper.isForbiddenSpellAimTarget(player, target)
-				&& !(target instanceof Player) && target.isAlive() && target.level() == player.level()
+		return !(target instanceof Player) && target.isAlive() && target.level() == player.level()
+				&& GrazeHelper.canAimSpellAt(player, target)
 				&& !player.isAlliedTo(target) && !target.isAlliedTo(player)
 				&& selectedDanmakuTargets.contains(target.getUUID());
 	}
@@ -814,7 +815,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			}
 			// Manual mode: never auto-enter from enemy danmaku alone
 			if (GrazeHelper.isManualCombatMode()) return false;
-			if (!youkai.targets.contains(player)) return false;
+			if (!GrazeHelper.canReceiveDanmaku(youkai) || !youkai.targets.contains(player)) return false;
 			initSession(youkai);
 			return true;
 		}
@@ -848,13 +849,15 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	public Optional<LivingEntity> findAny(Player player) {
 		for (CombatSession session : sessions.values()) {
 			LivingEntity target = session.getTarget(player);
-			if (target != null && target.isAlive() && target.level() == player.level()) {
+			if (target != null && target.isAlive() && target.level() == player.level()
+					&& GrazeHelper.canReceiveDanmaku(target)) {
 				return Optional.of(target);
 			}
 		}
 		if (player.level() instanceof ServerLevel level) {
 			for (UUID id : playerOpponents) {
-				if (level.getEntity(id) instanceof LivingEntity target && target.isAlive()) {
+				if (level.getEntity(id) instanceof LivingEntity target && target.isAlive()
+						&& GrazeHelper.canReceiveDanmaku(target)) {
 					return Optional.of(target);
 				}
 			}

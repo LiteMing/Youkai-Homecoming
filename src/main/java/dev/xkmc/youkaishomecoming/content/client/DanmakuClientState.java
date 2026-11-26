@@ -118,8 +118,8 @@ public final class DanmakuClientState {
 		if (player == null || !player.isAlive() || player.isSpectator()
 				|| !SpellPermissionService.canCast(player) || !GrazeHelper.canReceiveDanmaku(player)) return false;
 		var cap = GrazeCapability.HOLDER.get(player);
-		// Keep the target visible after a spell has paid its cost or consumed its source card.
-		if (cap.isPlayerSpellActive()) return true;
+		// Continue tracking during output even when no fresh cast can start.
+		if (hasActiveSpellOutput(cap)) return true;
 		boolean canCastSpell = !GrazeHelper.forbidDanmaku(player);
 		return !findCarriedCard(player, stack -> {
 			if (!GrazeHelper.isSpellStack(stack)) return false;
@@ -129,6 +129,10 @@ public final class DanmakuClientState {
 			return canCastSpell && isSpellCardCastable(player, stack)
 					&& !player.getCooldowns().isOnCooldown(stack.getItem());
 		}).isEmpty();
+	}
+
+	static boolean hasActiveSpellOutput(GrazeCapability cap) {
+		return cap.isPlayerSpellActive() || cap.getActiveNonSpellCardKey() != null;
 	}
 
 	private static ItemStack findCarriedCard(Player player, Predicate<ItemStack> available) {

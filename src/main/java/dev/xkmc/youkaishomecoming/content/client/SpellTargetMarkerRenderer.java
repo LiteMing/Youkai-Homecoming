@@ -1,7 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -34,8 +33,8 @@ import java.util.List;
 @Mod.EventBusSubscriber(value = Dist.CLIENT, modid = "youkaishomecoming", bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SpellTargetMarkerRenderer {
 
-	private record DrawMarker(LivingEntity entity, float x, float y, float dx, float dy,
-							  boolean offscreen, boolean inBox, boolean preLocked, boolean locked,
+	private record DrawMarker(float x, float y, float dx, float dy,
+							  boolean offscreen, boolean preLocked, boolean locked,
 							  int color, float distanceMeters) {}
 
 	private static final int DEFAULT_MARKER_COLOR = 0xB8DCE8F5;
@@ -47,7 +46,7 @@ public final class SpellTargetMarkerRenderer {
 	private static final long CAST_PULSE_NANOS = 200_000_000L;
 
 	private static List<DrawMarker> frame = List.of();
-	private static float smoothedBoxContract;
+	private static float focusBrightness;
 	private static long lastFrameNanos;
 
 	private SpellTargetMarkerRenderer() {
@@ -70,13 +69,8 @@ public final class SpellTargetMarkerRenderer {
 		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
 		frame = List.of();
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.level == null || mc.options.hideGui
-				|| !YHModConfig.CLIENT.combatReticleEnabled.get()
-				|| !SpellTargetLockClient.isCombatActive(mc.player, mc)) {
-			SpellTargetLockClient.updateLockBoxSelection(null, false);
-			return;
-		}
-		if (!SpellTargetLockClient.shouldDisplayCombatTargetMarkers(mc.player)) {
+		if (!SpellTargetLockClient.isCombatActive(mc.player, mc)
+				|| !DanmakuClientState.canUseSpellAttacks(mc.player)) {
 			SpellTargetLockClient.updateLockBoxSelection(null, false);
 			return;
 		}
@@ -87,6 +81,8 @@ public final class SpellTargetMarkerRenderer {
 		float cy = height * 0.5f;
 		float boxHalf = computeLockBoxHalfSize(width, height);
 		float padding = YHModConfig.CLIENT.combatMarkerEdgePadding.get();
+		boolean showMarkers = !mc.options.hideGui && YHModConfig.CLIENT.combatReticleEnabled.get()
+				&& SpellTargetLockClient.areCombatTargetMarkersEnabled();
 		boolean showOffscreen = YHModConfig.CLIENT.combatShowOffscreenIndicators.get();
 
 		var targets = SpellTargetLockClient.candidates();
@@ -99,28 +95,26 @@ public final class SpellTargetMarkerRenderer {
 		Matrix4f view = event.getPoseStack().last().pose();
 		Matrix4f projection = event.getProjectionMatrix();
 
-		record ProjectedCandidate(LivingEntity entity, SpellTargetMarkerProjection.Marker marker,
-								  boolean inBox, float centerDist, float distMeters) {}
+		record ProjectedCandidate(LivingEntity entity, SpellTargetMarkerProjection.Marker marker) {}
 
 		List<ProjectedCandidate> projected = new ArrayList<>(targets.size());
 		LivingEntity bestInBox = null;
 		float bestScore = Float.MAX_VALUE;
-		boolean anyInBox = false;
+		boolean lockedInBox = false;
 
 		for (LivingEntity target : targets) {
-			if (!target.isAlive() || target.isRemoved() || target.level() != mc.level) continue;
-			if (target != locked && !mc.player.hasLineOfSight(target)) continue;
+			if (!SpellTargetLockClient.isEligibleTarget(mc.player, target)) continue;
+			boolean visible = mc.player.hasLineOfSight(target);
+			if (target != locked && !visible) continue;
 			Vec3 center = target.getPosition(event.getPartialTick()).add(0, target.getBbHeight() * 0.5, 0);
 			var marker = SpellTargetMarkerProjection.project(center.subtract(camera), view, projection, width, height, padding);
 			if (marker == null) continue;
-			if (marker.offscreen() && !showOffscreen) continue;
 
 			float dx = marker.x() - cx;
 			float dy = marker.y() - cy;
-			float centerDist = (float) Math.hypot(dx, dy);
-			boolean inBox = !marker.offscreen() && isInsideLockBox(dx, dy, boxHalf);
-			if (inBox && mc.player.hasLineOfSight(target)) {
-				anyInBox = true;
+			if (visible && !marker.offscreen() && isInsideLockBox(dx, dy, boxHalf)) {
+				lockedInBox |= target == locked;
+				float centerDist = (float) Math.hypot(dx, dy);
 				// Slight hysteresis keeps pre-lock steady when two targets are near each other.
 				float score = target == previousPreLock ? centerDist * 0.72f : centerDist;
 				if (score < bestScore) {
@@ -128,11 +122,13 @@ public final class SpellTargetMarkerRenderer {
 					bestInBox = target;
 				}
 			}
-			float distMeters = (float) mc.player.position().distanceTo(target.position());
-			projected.add(new ProjectedCandidate(target, marker, inBox, centerDist, distMeters));
+			if (showMarkers && (!marker.offscreen() || showOffscreen)) {
+				projected.add(new ProjectedCandidate(target, marker));
+			}
 		}
 
-		SpellTargetLockClient.updateLockBoxSelection(bestInBox, anyInBox);
+		SpellTargetLockClient.updateLockBoxSelection(bestInBox, lockedInBox);
+		if (!showMarkers) return;
 
 		List<DrawMarker> next = new ArrayList<>(projected.size());
 		DrawMarker lockedEntry = null;
@@ -140,9 +136,9 @@ public final class SpellTargetMarkerRenderer {
 			boolean isLocked = item.entity == locked;
 			boolean isPreLock = !isLocked && item.entity == bestInBox;
 			int col = isLocked ? lockColor : teamColor(item.entity, baseMarkerColor);
-			DrawMarker entry = new DrawMarker(item.entity, item.marker.x(), item.marker.y(),
+			DrawMarker entry = new DrawMarker(item.marker.x(), item.marker.y(),
 					item.marker.directionX(), item.marker.directionY(), item.marker.offscreen(),
-					item.inBox, isPreLock, isLocked, col, item.distMeters);
+					isPreLock, isLocked, col, mc.player.distanceTo(item.entity));
 			if (isLocked) lockedEntry = entry;
 			else next.add(entry);
 		}
@@ -161,9 +157,9 @@ public final class SpellTargetMarkerRenderer {
 		float dt = lastFrameNanos == 0L ? 0.016f : Mth.clamp((now - lastFrameNanos) / 1_000_000_000f, 0.001f, 0.1f);
 		lastFrameNanos = now;
 
-		boolean hasInBox = SpellTargetLockClient.hasTargetInLockBox();
-		float targetContract = hasInBox ? 1.0f : 0.0f;
-		smoothedBoxContract += (targetContract - smoothedBoxContract) * Math.min(1.0f, dt * 14.0f);
+		boolean marksEnabled = SpellTargetLockClient.areCombatTargetMarkersEnabled();
+		float focus = marksEnabled && SpellTargetLockClient.preLockTarget() != null ? 1.0f : 0.0f;
+		focusBrightness += (focus - focusBrightness) * Math.min(1.0f, dt * 14.0f);
 
 		float lockSnap = computeEaseOutRemaining(now, SpellTargetLockClient.lockAcquireNanos(), LOCK_SNAP_NANOS);
 		float castPulse = computeEaseOutRemaining(now, SpellTargetLockClient.castPulseNanos(), CAST_PULSE_NANOS);
@@ -179,17 +175,11 @@ public final class SpellTargetMarkerRenderer {
 		VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.guiOverlay());
 		Matrix4f pose = graphics.pose().last().pose();
 
-		// 1. Tactical missile lock box (Modern combat) or minimal center point (Classic combat)
-		if (!ClassicControlClient.isEnabled()) {
-			drawTacticalLockBox(buffer, pose, cx, cy, boxHalf, smoothedBoxContract, castPulse, effectiveLockColor);
-		} else {
-			// Minimal unobtrusive micro-diamond center reference in classic overhead mode
-			drawSolidDiamond(buffer, pose, cx, cy, 1.8f, RETICLE_IDLE_COLOR);
-		}
+		drawTacticalLockBox(buffer, pose, cx, cy, boxHalf, focusBrightness, castPulse, effectiveLockColor);
 
 		// 2. Entity markers & offscreen directional chevrons
 		DrawMarker lockedForLabel = null;
-		if (SpellTargetLockClient.shouldDisplayCombatTargetMarkers(mc.player)) {
+		if (marksEnabled) {
 			for (DrawMarker item : frame) {
 				int outline = outlineColor(item.color);
 				if (item.offscreen) {
@@ -269,22 +259,28 @@ public final class SpellTargetMarkerRenderer {
 	 * - 4 subtle N/S/E/W optical tick marks
 	 */
 	private static void drawTacticalLockBox(VertexConsumer buffer, Matrix4f pose, float cx, float cy,
-											float baseHalf, float contract, float castPulse, int accentColor) {
-		float half = baseHalf - contract * 3.0f + castPulse * 3.5f;
-		float chamfer = Math.max(7.0f, half * 0.28f);
+											float half, float focus, float castPulse, int accentColor) {
+		float chamfer = lockBoxChamfer(half);
 		float arm = Math.max(6.0f, half * 0.24f);
 		float thickness = 1.05f;
 
 		int frameColor = castPulse > 0.01f
 				? lerpColor(RETICLE_ACTIVE_COLOR, accentColor, castPulse * 0.85f)
-				: lerpColor(RETICLE_IDLE_COLOR, RETICLE_ACTIVE_COLOR, contract);
+				: lerpColor(RETICLE_IDLE_COLOR, RETICLE_ACTIVE_COLOR, focus);
 
 		// Center micro-diamond crosshair
-		int centerColor = contract > 0.5f ? withAlpha(accentColor, 0xCC) : RETICLE_ACTIVE_COLOR;
+		int centerColor = focus > 0.5f ? withAlpha(accentColor, 0xCC) : RETICLE_ACTIVE_COLOR;
 		drawSolidDiamond(buffer, pose, cx, cy, 1.9f, 0x9910151E);
 		drawSolidDiamond(buffer, pose, cx, cy, 1.35f, centerColor);
 
-		// 4 chamfered corner brackets
+		// Thin side lines connect the corner brackets at the exact capture boundary.
+		int edgeColor = withAlpha(frameColor, (frameColor >>> 24) / 2);
+		float straight = half - chamfer;
+		drawSegment(buffer, pose, cx - straight, cy - half, cx + straight, cy - half, 0.8f, edgeColor);
+		drawSegment(buffer, pose, cx - straight, cy + half, cx + straight, cy + half, 0.8f, edgeColor);
+		drawSegment(buffer, pose, cx - half, cy - straight, cx - half, cy + straight, 0.8f, edgeColor);
+		drawSegment(buffer, pose, cx + half, cy - straight, cx + half, cy + straight, 0.8f, edgeColor);
+
 		int[][] signs = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
 		for (int[] s : signs) {
 			float sx = s[0], sy = s[1];
@@ -303,7 +299,7 @@ public final class SpellTargetMarkerRenderer {
 		}
 
 		// Subtle 4-way optical ticks on cardinal axes
-		int tickColor = withAlpha(frameColor, (int) (Mth.lerp(contract, 0.35f, 0.72f) * 255));
+		int tickColor = withAlpha(frameColor, (int) (Mth.lerp(focus, 0.35f, 0.72f) * 255));
 		float tickLen = 3.2f;
 		drawSegment(buffer, pose, cx, cy - half - 2.0f, cx, cy - half - 2.0f - tickLen, 0.9f, tickColor);
 		drawSegment(buffer, pose, cx, cy + half + 2.0f, cx, cy + half + 2.0f + tickLen, 0.9f, tickColor);
@@ -353,14 +349,17 @@ public final class SpellTargetMarkerRenderer {
 		float ax = Math.abs(dx);
 		float ay = Math.abs(dy);
 		if (ax > halfSize || ay > halfSize) return false;
-		// Clip the 4 corners along the 45-degree bevel
-		float chamfer = Math.max(7.0f, halfSize * 0.28f);
-		return (ax + ay) <= (halfSize * 2.0f - chamfer);
+		return ax + ay <= halfSize * 2.0f - lockBoxChamfer(halfSize);
+	}
+
+	private static float lockBoxChamfer(float halfSize) {
+		return Math.max(7.0f, halfSize * 0.28f);
 	}
 
 	public static float computeLockBoxHalfSize(int width, int height) {
 		float scale = YHModConfig.CLIENT.combatLockBoxScale.get().floatValue();
-		return Math.max(24.0f, Math.min(width, height) * scale);
+		float shortSide = Math.min(width, height);
+		return Math.min(shortSide * 0.45f, Math.max(24.0f, shortSide * scale));
 	}
 
 	private static float computeEaseOutRemaining(long now, long startNanos, long durationNanos) {
@@ -436,9 +435,9 @@ public final class SpellTargetMarkerRenderer {
 		float nx = (-dy / len) * (thickness * 0.5f);
 		float ny = (dx / len) * (thickness * 0.5f);
 		vertex(buffer, pose, x1 + nx, y1 + ny, color);
-		vertex(buffer, pose, x1 - nx, y1 - ny, color);
-		vertex(buffer, pose, x2 - nx, y2 - ny, color);
 		vertex(buffer, pose, x2 + nx, y2 + ny, color);
+		vertex(buffer, pose, x2 - nx, y2 - ny, color);
+		vertex(buffer, pose, x1 - nx, y1 - ny, color);
 	}
 
 	private static void vertex(VertexConsumer buffer, Matrix4f pose, float x, float y, int color) {

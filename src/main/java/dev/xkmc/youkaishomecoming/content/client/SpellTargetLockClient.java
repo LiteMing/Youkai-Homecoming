@@ -22,7 +22,6 @@ import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,7 +31,7 @@ import java.util.List;
  * Combat-only native YH soft-lock state machine.
  * - Never forces camera rotation (decoupled from camera mods such as CMDCam).
  * - Modern combat: missile lock-box pre-lock + instant lock on spell/non-spell cast.
- * - Classic combat: wide-angle automatic soft-lock assist with Tab cycling.
+ * - Classic combat: automatic soft lock within the same screen-space lock box.
  * - Non-combat: completely idle so existing non-combat highlight remains unchanged.
  */
 @OnlyIn(Dist.CLIENT)
@@ -46,14 +45,14 @@ public final class SpellTargetLockClient {
 			"key.youkaishomecoming.target_lock",
 			KeyConflictContext.IN_GAME,
 			InputConstants.Type.KEYSYM,
-			GLFW.GLFW_KEY_J,
+			GLFW.GLFW_KEY_COMMA,
 			KEY_CATEGORY
 	);
 	private static final KeyMapping CYCLE_TARGET = new KeyMapping(
 			"key.youkaishomecoming.target_cycle",
 			KeyConflictContext.IN_GAME,
 			InputConstants.Type.KEYSYM,
-			GLFW.GLFW_KEY_K,
+			GLFW.GLFW_KEY_PERIOD,
 			KEY_CATEGORY
 	);
 
@@ -65,7 +64,7 @@ public final class SpellTargetLockClient {
 	private static boolean manuallyPinned;
 	private static boolean autoLockPaused;
 	private static boolean requestPending;
-	private static boolean hasTargetInLockBox;
+	private static boolean lockedInBox;
 	private static boolean lastSpellActive;
 	private static int scanDelay;
 	private static long lockAcquireNanos;
@@ -130,15 +129,6 @@ public final class SpellTargetLockClient {
 			preLockTarget = null;
 		}
 
-		// Classic mode: auto-assist soft-lock so overhead CMDCam play reliably aims non-spells & spells.
-		if (ClassicControlClient.isEnabled() && lockedTarget == null && !requestPending && !autoLockPaused
-				&& mc.screen == null && mc.isWindowActive() && !mc.isPaused()) {
-			LivingEntity auto = bestClassicAutoTarget(player);
-			if (auto != null) {
-				requestTarget(auto, false);
-			}
-		}
-
 		if (mc.screen != null || !mc.isWindowActive() || mc.isPaused()) {
 			drainKeyClicks();
 			return;
@@ -153,30 +143,32 @@ public final class SpellTargetLockClient {
 				requestTarget(next, true);
 			}
 		}
+		if (!manuallyPinned && !requestPending) {
+			LivingEntity candidate = ClassicControlClient.isEnabled() && !autoLockPaused
+					? capturableTarget(player) : null;
+			if (candidate != null && candidate != lockedTarget) {
+				requestTarget(candidate, false);
+			} else if (lockedTarget != null && !lockedInBox) {
+				requestTarget(null, false);
+			}
+		}
 	}
 
 	private static void handleToggleLock(Player player) {
-		if (!ClassicControlClient.isEnabled() && preLockTarget != null && preLockTarget != lockedTarget
-				&& isCandidate(player, preLockTarget)) {
-			requestTarget(preLockTarget, true);
-			return;
-		}
-		if (lockedTarget != null || requestPending) {
+		if (manuallyPinned) {
 			autoLockPaused = true;
 			requestTarget(null, false);
-		} else {
-			LivingEntity picked = preLockTarget != null && isCandidate(player, preLockTarget)
-					? preLockTarget
-					: bestCenteredTarget(player);
-			if (picked != null) {
-				requestTarget(picked, true);
-			}
+			return;
+		}
+		LivingEntity picked = capturableTarget(player);
+		if (picked != null) {
+			requestTarget(picked, true);
 		}
 	}
 
 	/**
 	 * Called right before casting a spell card, firing a non-spell, or right-clicking a spell card.
-	 * In modern combat, promotes the missile-box pre-lock candidate immediately with zero camera yank.
+	 * Promotes the lock-box candidate before the server receives the cast request.
 	 */
 	public static void commitCastLock() {
 		Minecraft mc = Minecraft.getInstance();
@@ -184,40 +176,31 @@ public final class SpellTargetLockClient {
 		if (!isCombatActive(player, mc) || !DanmakuClientState.canUseSpellAttacks(player)
 				|| CombatControlWheelOverlay.isOpen()) return;
 
-		LivingEntity desired = null;
-		if (manuallyPinned && isCandidate(player, lockedTarget)) {
-			desired = lockedTarget;
-		} else if (!ClassicControlClient.isEnabled()) {
-			if (preLockTarget != null && isCandidate(player, preLockTarget)) {
-				desired = preLockTarget;
-			} else if (lockedTarget != null && isCandidate(player, lockedTarget)) {
-				desired = lockedTarget;
-			}
-		} else {
-			if (lockedTarget != null && isCandidate(player, lockedTarget)) {
-				desired = lockedTarget;
-			} else {
-				desired = bestClassicAutoTarget(player);
-			}
+		if (manuallyPinned) {
+			castPulseNanos = Util.getNanos();
+			return;
 		}
 
-		if (desired != null && desired != lockedTarget) {
-			autoLockPaused = false;
+		LivingEntity desired = capturableTarget(player);
+		autoLockPaused = false;
+		if (desired != lockedTarget || requestPending) {
 			requestTarget(desired, false);
 		}
-		if (desired != null || lockedTarget != null) {
+		if (desired != null) {
 			castPulseNanos = Util.getNanos();
 		}
 	}
 
 	/** Updated every frame by SpellTargetMarkerRenderer from screen-space missile lock box projection. */
-	static void updateLockBoxSelection(@Nullable LivingEntity bestInBox, boolean anyInBox) {
-		hasTargetInLockBox = anyInBox;
+	static void updateLockBoxSelection(@Nullable LivingEntity bestInBox, boolean confirmedTargetInBox) {
+		lockedInBox = confirmedTargetInBox;
 		preLockTarget = bestInBox;
 	}
 
-	public static boolean hasTargetInLockBox() {
-		return hasTargetInLockBox;
+	@Nullable
+	private static LivingEntity capturableTarget(Player player) {
+		LivingEntity target = preLockTarget;
+		return isCandidate(player, target) && player.hasLineOfSight(target) ? target : null;
 	}
 
 	@Nullable
@@ -255,10 +238,6 @@ public final class SpellTargetLockClient {
 		combatTargetMarkersEnabled = enabled;
 	}
 
-	public static boolean shouldDisplayCombatTargetMarkers(@Nullable Player player) {
-		return combatTargetMarkersEnabled && DanmakuClientState.canUseSpellAttacks(player);
-	}
-
 	public static boolean isEligibleTarget(Player player, @Nullable LivingEntity target) {
 		if (player == null || !SpellTargetHighlightClient.isEligibleTarget(player, target)) return false;
 		if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return false;
@@ -284,36 +263,12 @@ public final class SpellTargetLockClient {
 	}
 
 	@Nullable
-	private static LivingEntity bestCenteredTarget(Player player) {
-		LivingEntity aimed = SpellTargetHighlightClient.findAimedTarget(player);
-		if (aimed != null && isCandidate(player, aimed) && player.hasLineOfSight(aimed)) return aimed;
-		return candidates.stream()
-				.filter(player::hasLineOfSight)
-				.filter(target -> viewAngle(player, target) <= Math.toRadians(55))
-				.findFirst()
-				.orElse(null);
-	}
-
-	@Nullable
-	private static LivingEntity bestClassicAutoTarget(Player player) {
-		if (candidates.isEmpty()) return null;
-		var cap = GrazeCapability.HOLDER.get(player);
-		// Prefer active combat session target with line of sight, then nearest visible target.
-		return candidates.stream()
-				.filter(player::hasLineOfSight)
-				.min(Comparator
-						.comparingInt((LivingEntity t) -> cap.isInSession(t.getUUID()) ? 0 : 1)
-						.thenComparingDouble(player::distanceToSqr))
-				.orElse(null);
-	}
-
-	@Nullable
 	private static LivingEntity nextTarget(Player player) {
 		if (candidates.isEmpty()) return null;
 		int index = candidates.indexOf(lockedTarget);
 		for (int i = 1; i <= candidates.size(); i++) {
 			LivingEntity target = candidates.get((index + i + candidates.size()) % candidates.size());
-			if (player.hasLineOfSight(target)) return target;
+			if (isCandidate(player, target) && player.hasLineOfSight(target)) return target;
 		}
 		return null;
 	}
@@ -326,6 +281,7 @@ public final class SpellTargetLockClient {
 	public static void requestTarget(@Nullable LivingEntity target, boolean pin) {
 		requestPending = target != null;
 		manuallyPinned = target != null && pin;
+		if (target != null) autoLockPaused = false;
 		if (target == null) lockedTarget = null;
 		if (Minecraft.getInstance().getConnection() != null) {
 			YoukaisHomecoming.HANDLER.toServer(new PlayerTargetLockToServer(target == null ? -1 : target.getId()));
@@ -342,6 +298,7 @@ public final class SpellTargetLockClient {
 		if (next != null && next != lockedTarget) {
 			lockAcquireNanos = Util.getNanos();
 		}
+		if (next != lockedTarget) lockedInBox = next != null && next == preLockTarget;
 		lockedTarget = next;
 		if (next == null) {
 			manuallyPinned = false;
@@ -366,7 +323,7 @@ public final class SpellTargetLockClient {
 		requestPending = false;
 		lockAcquireNanos = 0;
 		castPulseNanos = 0;
-		hasTargetInLockBox = false;
+		lockedInBox = false;
 		lastSpellActive = false;
 		candidates.clear();
 		scanDelay = 0;

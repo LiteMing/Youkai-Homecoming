@@ -23,7 +23,7 @@ public final class SpellTargetMarkerProjection {
 		float halfWidth = cx - margin, halfHeight = cy - margin;
 		if (clip.w > 1.0E-5F) {
 			float sx = clip.x / clip.w * cx, sy = -clip.y / clip.w * cy;
-			if (Math.abs(sx) <= halfWidth && Math.abs(sy) <= halfHeight)
+			if (Math.abs(sx) <= cx && Math.abs(sy) <= cy)
 				return new Marker(cx + sx, cy + sy, 0, 0, false);
 		}
 		double dx = (double) clip.x * cx, dy = -(double) clip.y * cy;

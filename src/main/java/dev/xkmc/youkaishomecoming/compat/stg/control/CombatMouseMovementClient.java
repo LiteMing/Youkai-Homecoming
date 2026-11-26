@@ -50,7 +50,7 @@ public final class CombatMouseMovementClient {
 			"key.youkaishomecoming.mouse_move_cycle",
 			KeyConflictContext.IN_GAME,
 			InputConstants.Type.KEYSYM,
-			GLFW.GLFW_KEY_H,
+			GLFW.GLFW_KEY_SEMICOLON,
 			KEY_CATEGORY
 	);
 

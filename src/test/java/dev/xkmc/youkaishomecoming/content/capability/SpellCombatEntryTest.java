@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.capability;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.tterrag.registrate.util.entry.RegistryEntry;
 import dev.xkmc.l2library.capability.conditionals.ConditionalData;
 import dev.xkmc.l2library.init.L2LibraryConfig;
@@ -12,6 +13,8 @@ import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlRequestToServ
 import dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChordTest;
 import dev.xkmc.youkaishomecoming.content.client.DanmakuClientState;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerProjection;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerRenderer;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
@@ -80,6 +83,7 @@ import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+import org.joml.Matrix4f;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -92,9 +96,11 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -279,6 +285,31 @@ public final class SpellCombatEntryTest {
 		var edge = dev.xkmc.youkaishomecoming.content.client.SpellTargetMarkerProjection.project(
 				new Vec3(2, 0, -1), new org.joml.Matrix4f(), new org.joml.Matrix4f(), 200, 100, 20);
 		check("offscreen target marker clamps to the screen edge", edge != null && edge.offscreen() && edge.x() == 180 && edge.y() == 50 && edge.directionX() > 0);
+		var nearEdge = SpellTargetMarkerProjection.project(
+				new Vec3(0, 0.85, -1), new Matrix4f(), new Matrix4f(), 200, 100, 24);
+		check("indicator padding does not shrink the lock box",
+				nearEdge != null && !nearEdge.offscreen()
+						&& SpellTargetMarkerRenderer.isInsideLockBox(nearEdge.x() - 100, nearEdge.y() - 50, 45));
+		check("a target just beyond the drawn bevel is outside the lock box",
+				SpellTargetMarkerRenderer.isInsideLockBox(86, 86, 100)
+						&& !SpellTargetMarkerRenderer.isInsideLockBox(87, 86, 100));
+
+		List<float[]> vertices = new ArrayList<>();
+		VertexConsumer output = (VertexConsumer) Proxy.newProxyInstance(SpellCombatEntryTest.class.getClassLoader(),
+				new Class<?>[]{VertexConsumer.class}, (proxy, method, args) -> {
+					if (method.getName().equals("vertex") && args[0] instanceof Matrix4f) {
+						vertices.add(new float[]{(float) args[1], (float) args[2]});
+					}
+					return method.getReturnType() == VertexConsumer.class ? proxy : null;
+				});
+		SpellTargetMarkerRenderer.drawSegment(output, new Matrix4f(), 10, 5, 40, 5, 1, -1);
+		check("reticle segment is front-facing in the GUI coordinate system",
+				vertices.size() == 4 && winding(vertices) < 0);
+	}
+
+	private static float winding(List<float[]> vertices) {
+		float[] a = vertices.get(0), b = vertices.get(1), c = vertices.get(2);
+		return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 	}
 
 	private static void testSpellKeyActions() throws Exception {

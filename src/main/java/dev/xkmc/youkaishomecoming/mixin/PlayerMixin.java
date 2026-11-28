@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.content.item.curio.hat.FlyingToken;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
@@ -41,7 +42,8 @@ public abstract class PlayerMixin extends LivingEntity {
 
 	@WrapOperation(method = "travel", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;travel(Lnet/minecraft/world/phys/Vec3;)V"))
 	public void youkaishomecoming$stopSliding(Player instance, Vec3 f4, Operation<Void> original) {
-		if (!FlyingToken.flyTravel(instance, f4, original)) {
+		if (instance.level().isClientSide() && CombatFlightClient.usesManualFlight(instance)
+				|| !FlyingToken.flyTravel(instance, f4, original)) {
 			original.call(instance, f4);
 		}
 	}

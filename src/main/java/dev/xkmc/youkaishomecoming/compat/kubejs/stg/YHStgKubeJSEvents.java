@@ -10,6 +10,8 @@ public final class YHStgKubeJSEvents {
 			"classicControlChanged", () -> ClassicControlModeEventJS.class);
 	public static final EventHandler MOUSE_MOVEMENT_MODE_CHANGED = GROUP.client(
 			"mouseMovementModeChanged", () -> MouseMovementModeEventJS.class);
+	public static final EventHandler COMBAT_FLIGHT_CAMERA_PRESET_CHANGED = GROUP.client(
+			"combatFlightCameraPresetChanged", () -> CombatFlightCameraPresetEventJS.class);
 
 	private YHStgKubeJSEvents() {
 	}

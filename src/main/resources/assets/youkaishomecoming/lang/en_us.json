@@ -625,6 +625,8 @@
   "config.youkaishomecoming.common.danmaku_battle.invulFrameForDanmaku": "Danmaku Invulnerability Frames",
   "config.youkaishomecoming.common.danmaku_battle.invulFrameForDanmaku.tooltip": "Enable danmaku damage invulnerability frame against non-player non-youkai mobs. It's always enabled against player and youkais",
   "config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat": "Manual Danmaku Combat",
+  "config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier": "Combat Flight Cruise Speed",
+  "config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier.tooltip": "Scales both manual combat flight tiers relative to vanilla sprint flight. The low tier is half the cruise speed.",
   "config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat.tooltip": "When true (default), players must enable STG combat manually (Shift+RMB spell card) and are not auto-entered by enemy danmaku. When false, enables automatic PvE entry. PvP always requires mutual consent.",
   "config.youkaishomecoming.common.danmaku_battle.maxPowerLossOnMiss": "Max Power Loss on Hit",
   "config.youkaishomecoming.common.danmaku_battle.maxPowerLossOnMiss.tooltip": "Maximum loss of power when you take a hit",
@@ -2384,8 +2386,12 @@
   "youkaishomecoming.message.combat_control.status.classic_key": "Classic · Keyboard",
   "youkaishomecoming.message.combat_control.status.classic_mouse_h": "Classic · Horizontal [Mouse]",
   "youkaishomecoming.message.combat_control.status.classic_mouse_v": "Classic · Vertical [Mouse]",
-  "youkaishomecoming.message.combat_wheel.modern": "Modern · Lock Box",
-  "youkaishomecoming.message.combat_wheel.classic_h": "Classic · Horizontal",
-  "youkaishomecoming.message.combat_wheel.classic_v": "Classic · Vertical",
-  "youkaishomecoming.message.combat_wheel.toggle_mouse": "Mouse Move"
+  "youkaishomecoming.message.combat_wheel.modern": "First Person",
+  "youkaishomecoming.message.combat_wheel.classic_h": "Overhead",
+  "youkaishomecoming.message.combat_wheel.classic_v": "Chase View",
+  "youkaishomecoming.message.combat_wheel.mouse_look": "Mouse Look",
+  "youkaishomecoming.message.combat_wheel.mouse_horizontal": "Horizontal Flight",
+  "youkaishomecoming.message.combat_wheel.mouse_vertical": "Vertical Flight",
+  "youkaishomecoming.message.combat_wheel.layout_classic": "Classic",
+  "youkaishomecoming.message.combat_wheel.flight_summary": "%s · %s"
 }

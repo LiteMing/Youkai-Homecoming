@@ -26,6 +26,8 @@
 		"effect.VillagerMixin"
 	],
 	"client": [
+		"client.CombatFlightInputMixin",
+		"client.CombatFlightTravelMixin",
 		"client.CombatMouseHandlerMixin",
 		"client.OculusSpellCircleCompositeMixin",
 		"client.PvpDuelGlowMixin",

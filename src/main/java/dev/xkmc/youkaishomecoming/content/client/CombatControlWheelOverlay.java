@@ -2,7 +2,7 @@ package dev.xkmc.youkaishomecoming.content.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -12,6 +12,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -22,18 +24,34 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Lightweight, non-pausing, zero-blur 4-way quick-switch diamond overlay for danmaku combat controls.
- * Hold Left Alt (remappable), flick mouse toward a quadrant, and release to switch immediately.
+ * Hold the wheel key, point at a manual combat flight preset, and release to select it.
  */
 @OnlyIn(Dist.CLIENT)
 public final class CombatControlWheelOverlay {
 
 	private enum Quadrant {
-		NONE,
-		TOP_MODERN,
-		LEFT_CLASSIC_HORIZONTAL,
-		RIGHT_CLASSIC_VERTICAL,
-		BOTTOM_TOGGLE_MOUSE
+		NONE(null, null, false, null),
+		FIRST_PERSON(YHLangData.COMBAT_WHEEL_MODERN, MouseMovementMode.OFF, false, "first_person"),
+		OVERHEAD(YHLangData.COMBAT_WHEEL_CLASSIC_H, MouseMovementMode.HORIZONTAL, true, "overhead"),
+		CHASE(YHLangData.COMBAT_WHEEL_CLASSIC_V, MouseMovementMode.VERTICAL, false, "chase");
+
+		final YHLangData label;
+		final MouseMovementMode mouse;
+		final boolean classic;
+		final ResourceLocation camera;
+
+		Quadrant(YHLangData label, MouseMovementMode mouse, boolean classic, String camera) {
+			this.label = label;
+			this.mouse = mouse;
+			this.classic = classic;
+			this.camera = camera == null ? null : new ResourceLocation("youkaishomecoming", camera);
+		}
+
+		boolean active() {
+			return camera.equals(CombatFlightClient.cameraPreset())
+					&& classic == CombatFlightClient.isClassicLayout()
+					&& mouse == CombatMouseMovementClient.getFlightMode();
+		}
 	}
 
 	private static final String KEY_CATEGORY = "key.categories.youkaishomecoming";
@@ -65,6 +83,12 @@ public final class CombatControlWheelOverlay {
 		return open;
 	}
 
+	public static boolean isSelecting(Player player) {
+		Minecraft mc = Minecraft.getInstance();
+		return CombatFlightClient.usesManualFlight(player) && mc.screen == null && !mc.isPaused()
+				&& mc.isWindowActive() && mc.mouseHandler.isMouseGrabbed() && WHEEL_KEY.isDown();
+	}
+
 	public static boolean handleMouseDelta(double deltaX, double deltaY) {
 		if (!open) return false;
 		Minecraft mc = Minecraft.getInstance();
@@ -82,7 +106,7 @@ public final class CombatControlWheelOverlay {
 
 	public static void tick() {
 		Minecraft mc = Minecraft.getInstance();
-		boolean allowed = SpellTargetLockClient.isCombatActive(mc.player, mc)
+		boolean allowed = CombatFlightClient.usesManualFlight(mc.player)
 				&& mc.screen == null && !mc.isPaused() && mc.isWindowActive()
 				&& mc.mouseHandler.isMouseGrabbed();
 		boolean down = allowed && WHEEL_KEY.isDown();
@@ -99,7 +123,7 @@ public final class CombatControlWheelOverlay {
 			cursorY = 0f;
 			hovered = Quadrant.NONE;
 			if (allowed && selected != Quadrant.NONE) {
-				applySelection(selected);
+				CombatFlightClient.applyPreset(selected.mouse, selected.classic, selected.camera);
 			}
 		}
 	}
@@ -114,50 +138,19 @@ public final class CombatControlWheelOverlay {
 	private static Quadrant resolveQuadrant(float x, float y) {
 		if (Math.hypot(x, y) < DEADZONE_RADIUS) return Quadrant.NONE;
 		if (Math.abs(y) >= Math.abs(x)) {
-			return y < 0 ? Quadrant.TOP_MODERN : Quadrant.BOTTOM_TOGGLE_MOUSE;
+			return y < 0 ? Quadrant.FIRST_PERSON : Quadrant.NONE;
 		}
-		return x < 0 ? Quadrant.LEFT_CLASSIC_HORIZONTAL : Quadrant.RIGHT_CLASSIC_VERTICAL;
-	}
-
-	private static void applySelection(Quadrant choice) {
-		switch (choice) {
-			case TOP_MODERN -> {
-				CombatMouseMovementClient.setPendingClassicMode(null);
-				if (ClassicControlClient.isEnabled()) {
-					ClassicControlClient.requestClassicMode(false);
-				}
-				CombatMouseMovementClient.setMode(MouseMovementMode.OFF, true);
-			}
-			case LEFT_CLASSIC_HORIZONTAL -> {
-				if (ClassicControlClient.isEnabled()) {
-					CombatMouseMovementClient.setMode(MouseMovementMode.HORIZONTAL, true);
-				} else {
-					CombatMouseMovementClient.setPendingClassicMode(MouseMovementMode.HORIZONTAL);
-					ClassicControlClient.requestClassicMode(true);
-				}
-			}
-			case RIGHT_CLASSIC_VERTICAL -> {
-				if (ClassicControlClient.isEnabled()) {
-					CombatMouseMovementClient.setMode(MouseMovementMode.VERTICAL, true);
-				} else {
-					CombatMouseMovementClient.setPendingClassicMode(MouseMovementMode.VERTICAL);
-					ClassicControlClient.requestClassicMode(true);
-				}
-			}
-			case BOTTOM_TOGGLE_MOUSE -> CombatMouseMovementClient.toggleOnOff(true);
-			default -> {
-			}
-		}
+		return x < 0 ? Quadrant.OVERHEAD : Quadrant.CHASE;
 	}
 
 	public static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
 		if (!open) return;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.options.hideGui || mc.screen != null || !SpellTargetLockClient.isCombatActive(mc.player, mc)) return;
+		if (mc.options.hideGui || mc.screen != null || !CombatFlightClient.usesManualFlight(mc.player)) return;
 
 		float cx = width * 0.5f;
 		float cy = height * 0.5f;
-		float ringRadius = 52.0f;
+		float ringRadius = 42.0f;
 
 		graphics.flush();
 		gui.setupOverlayRenderState(true, false);
@@ -174,14 +167,9 @@ public final class CombatControlWheelOverlay {
 		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx - d, cy - d, cx + d, cy + d, 0.8f, 0x44DCE8F5);
 		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx + d, cy - d, cx - d, cy + d, 0.8f, 0x44DCE8F5);
 
-		// 4 quadrant nodes
-		drawNode(buffer, pose, cx, cy - 33.0f, hovered == Quadrant.TOP_MODERN, !ClassicControlClient.isEnabled());
-		drawNode(buffer, pose, cx - 35.0f, cy, hovered == Quadrant.LEFT_CLASSIC_HORIZONTAL,
-				ClassicControlClient.isEnabled() && CombatMouseMovementClient.getRequestedMode() == MouseMovementMode.HORIZONTAL);
-		drawNode(buffer, pose, cx + 35.0f, cy, hovered == Quadrant.RIGHT_CLASSIC_VERTICAL,
-				ClassicControlClient.isEnabled() && CombatMouseMovementClient.getRequestedMode() == MouseMovementMode.VERTICAL);
-		drawNode(buffer, pose, cx, cy + 33.0f, hovered == Quadrant.BOTTOM_TOGGLE_MOUSE,
-				CombatMouseMovementClient.getRequestedMode() != MouseMovementMode.OFF);
+		drawNode(buffer, pose, cx, cy - 29.0f, hovered == Quadrant.FIRST_PERSON, Quadrant.FIRST_PERSON.active());
+		drawNode(buffer, pose, cx - 30.0f, cy, hovered == Quadrant.OVERHEAD, Quadrant.OVERHEAD.active());
+		drawNode(buffer, pose, cx + 30.0f, cy, hovered == Quadrant.CHASE, Quadrant.CHASE.active());
 
 		// Flick indicator line + cursor micro-diamond
 		float clen = (float) Math.hypot(cursorX, cursorY);
@@ -193,14 +181,23 @@ public final class CombatControlWheelOverlay {
 		graphics.flush();
 
 		Font font = gui.getFont();
-		drawCenteredLabel(graphics, font, YHLangData.COMBAT_WHEEL_MODERN.get(), cx, cy - ringRadius - 20.0f,
-				hovered == Quadrant.TOP_MODERN);
-		drawSideLabel(graphics, font, YHLangData.COMBAT_WHEEL_CLASSIC_H.get(), cx - ringRadius - 16.0f, cy - 3.5f,
-				true, hovered == Quadrant.LEFT_CLASSIC_HORIZONTAL);
-		drawSideLabel(graphics, font, YHLangData.COMBAT_WHEEL_CLASSIC_V.get(), cx + ringRadius + 16.0f, cy - 3.5f,
-				false, hovered == Quadrant.RIGHT_CLASSIC_VERTICAL);
-		drawCenteredLabel(graphics, font, YHLangData.COMBAT_WHEEL_TOGGLE_MOUSE.get(), cx, cy + ringRadius + 14.0f,
-				hovered == Quadrant.BOTTOM_TOGGLE_MOUSE);
+		drawCenteredLabel(graphics, font, Quadrant.FIRST_PERSON.label.get(), cx, cy - ringRadius - 20.0f,
+				hovered == Quadrant.FIRST_PERSON);
+		drawSideLabel(graphics, font, Quadrant.OVERHEAD.label.get(), cx - ringRadius - 16.0f, cy - 3.5f,
+				true, hovered == Quadrant.OVERHEAD);
+		drawSideLabel(graphics, font, Quadrant.CHASE.label.get(), cx + ringRadius + 16.0f, cy - 3.5f,
+				false, hovered == Quadrant.CHASE);
+		MouseMovementMode mouse = hovered == Quadrant.NONE ? CombatMouseMovementClient.getFlightMode() : hovered.mouse;
+		boolean classic = hovered == Quadrant.NONE ? CombatFlightClient.isClassicLayout() : hovered.classic;
+		drawCenteredLabel(graphics, font, flightModeLabel(mouse, classic), cx, cy + ringRadius + 14.0f, hovered != Quadrant.NONE);
+	}
+
+	public static Component flightModeLabel(MouseMovementMode mouse, boolean classic) {
+		return YHLangData.COMBAT_WHEEL_FLIGHT_SUMMARY.get(switch (mouse) {
+			case OFF -> YHLangData.COMBAT_WHEEL_MOUSE_LOOK.get();
+			case HORIZONTAL -> YHLangData.COMBAT_WHEEL_MOUSE_HORIZONTAL.get();
+			case VERTICAL -> YHLangData.COMBAT_WHEEL_MOUSE_VERTICAL.get();
+		}, classic ? YHLangData.COMBAT_WHEEL_LAYOUT_CLASSIC.get() : Component.literal("WASD"));
 	}
 
 	private static void drawNode(VertexConsumer buffer, Matrix4f pose, float x, float y, boolean selected, boolean active) {

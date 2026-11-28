@@ -1,8 +1,10 @@
 package dev.xkmc.youkaishomecoming.content.capability;
 
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
+import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers.GuidanceDirection;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -33,8 +35,10 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 		Component controlText = null;
 		if (!YHModConfig.CLIENT.combatStatusAutoDodge.get()) dodgeText = null;
 		if (YHModConfig.CLIENT.combatStatusControlMode.get() && GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
-			controlText = resolveControlStatusText(ClassicControlClient.isEnabled(),
-					CombatMouseMovementClient.getEffectiveMode());
+			var mouse = CombatMouseMovementClient.getEffectiveMode();
+			controlText = CombatFlightClient.isFlyingInCombat(minecraft.player)
+					? CombatControlWheelOverlay.flightModeLabel(mouse, CombatFlightClient.isClassicLayout())
+					: resolveControlStatusText(ClassicControlClient.isEnabled(), mouse);
 		}
 		Component routeText = null;
 		if (YHModConfig.CLIENT.combatStatusRoute.get() && dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(minecraft.player)) {

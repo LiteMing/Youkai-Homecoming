@@ -37,7 +37,7 @@ public enum MouseMovementMode {
 	public static MouseMovementMode fromName(@Nullable String name) {
 		if (name == null) return null;
 		return switch (name.trim().toLowerCase(Locale.ROOT).replace('-', '_')) {
-			case "off", "none", "disabled" -> OFF;
+			case "off", "none", "disabled", "look" -> OFF;
 			case "horizontal", "planar", "xz", "top_down" -> HORIZONTAL;
 			case "vertical", "screen", "xy" -> VERTICAL;
 			default -> null;

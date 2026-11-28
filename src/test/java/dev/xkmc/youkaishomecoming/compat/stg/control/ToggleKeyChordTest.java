@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import static dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChord.Result.*;
@@ -18,7 +19,41 @@ public final class ToggleKeyChordTest {
 		testRebindingAndFocus();
 		testConflictingBindings();
 		testSpellKeyConfig();
+		testCombatFlightInput();
 		System.out.println("ToggleKeyChordTest: all " + checks + " checks passed");
+	}
+
+	private static void testCombatFlightInput() {
+		check("classic flight starts at cruise and Shift halves it",
+				CombatFlightMotion.speedTier(true, false) == 1 && CombatFlightMotion.speedTier(true, true) == 0.5);
+		check("WASD flight starts at half speed and sprint requests cruise",
+				CombatFlightMotion.speedTier(false, false) == 0.5 && CombatFlightMotion.speedTier(false, true) == 1);
+		Vec3 forward = new Vec3(0, 0, 1);
+		check("horizontal classic arrows use the camera heading",
+				CombatFlightMotion.keyboardInput(forward, 1, 0, 0, false).equals(forward));
+		check("vertical classic arrows go up and down",
+				CombatFlightMotion.keyboardInput(forward, 1, 0, 0, true).equals(new Vec3(0, 1, 0))
+						&& CombatFlightMotion.keyboardInput(forward, -1, 0, 0, true).equals(new Vec3(0, -1, 0)));
+		check("vertical classic independent height keys move along camera depth",
+				CombatFlightMotion.keyboardInput(forward, 0, 0, 1, true).equals(forward));
+		check("both planes keep the same camera-relative strafe",
+				CombatFlightMotion.keyboardInput(forward, 0, 1, 0, true).equals(new Vec3(1, 0, 0)));
+		Vec3 input = new Vec3(2, 1, 1);
+		Vec3 cruise = CombatFlightMotion.displacement(input, 0.05, 1, 1);
+		check("all axes share the half-speed tier",
+				CombatFlightMotion.displacement(input, 0.05, 1, 0.5).equals(cruise.scale(0.5)));
+		double cap = 0.1 * 0.98F / (1 - 0.91F);
+		check("mouse plus keyboard is capped to one input vector",
+				Math.abs(CombatFlightMotion.displacement(forward.scale(2), 0.05, 1, 1).z - cap) < 1.0E-9);
+		for (Vec3 direction : new Vec3[]{new Vec3(1, 0, 0), new Vec3(-1, 0, 0),
+				new Vec3(0, 1, 0), new Vec3(0, -1, 0), forward, forward.reverse()}) {
+			check("equal cruise speed in direction " + direction,
+					Math.abs(CombatFlightMotion.displacement(direction, 0.05, 1, 1).length() - cap) < 1.0E-9);
+		}
+		check("three-axis diagonal shares the cruise cap", Math.abs(cruise.length() - cap) < 1.0E-9);
+		check("release and reversal have no accumulated input",
+				CombatFlightMotion.displacement(Vec3.ZERO, 0.05, 1, 1).lengthSqr() == 0
+						&& CombatFlightMotion.displacement(input.reverse(), 0.05, 1, 1).distanceTo(cruise.reverse()) < 1.0E-9);
 	}
 
 	private static void testKeyEdges() {

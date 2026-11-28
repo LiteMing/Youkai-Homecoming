@@ -329,6 +329,8 @@
 	"config.youkaishomecoming.common.danmaku_battle.beatenDurationTicks": "战败效果时长",
 	"config.youkaishomecoming.common.danmaku_battle.beatenDurationTicks.tooltip": "弹幕战失败施加的战败效果时长（刻）。1500 刻 = 75 秒",
 	"config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat": "手动进入弹幕战",
+	"config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier": "弹幕战飞行巡航倍率",
+	"config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier.tooltip": "以原版疾跑飞行为基准，同时缩放手动战斗飞行的两档速度。低速档为巡航速度的一半。",
 	"config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat.tooltip": "为 true（默认）时，玩家必须手动开启 STG 战斗（潜行+右键符卡），不会被敌方弹幕自动拉入。为 false 时启用 PvE 自动进入；PvP 始终需要双方同意",
 	"config.youkaishomecoming.common.rumia": "露米娅",
 	"config.youkaishomecoming.common.rumia.tooltip": "露米娅与 Ex 露米娅的行为设置",

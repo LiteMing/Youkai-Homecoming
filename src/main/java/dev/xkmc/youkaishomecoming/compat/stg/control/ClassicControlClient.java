@@ -162,6 +162,15 @@ public final class ClassicControlClient {
 	public static void applyMovement(MovementInputUpdateEvent event) {
 		if (dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(event.getEntity())) return;
 		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player == event.getEntity() && CombatFlightClient.usesManualFlight(minecraft.player)) {
+			if (CombatFlightClient.isClassicLayout() && minecraft.screen == null) {
+				event.getInput().forwardImpulse = axis(minecraft, ControlKey.FORWARD, ControlKey.BACKWARD);
+				event.getInput().leftImpulse = axis(minecraft, ControlKey.LEFT, ControlKey.RIGHT);
+				event.getInput().shiftKeyDown = ControlKey.DESCEND.isDown(minecraft);
+				event.getInput().jumping = ControlKey.ASCEND.isDown(minecraft);
+			}
+			return;
+		}
 		if (!enabled || minecraft.player == null || event.getEntity() != minecraft.player
 				|| minecraft.screen != null) return;
 		boolean toggleDown = ControlKey.TOGGLE.isDown(minecraft);
@@ -209,7 +218,8 @@ public final class ClassicControlClient {
 	public static boolean shouldRenderFocusHitbox() {
 		Minecraft minecraft = Minecraft.getInstance();
 		// Camera mods can detach the actual view while leaving CameraType at first person.
-		return enabled && minecraft.player != null && minecraft.screen == null
+		boolean classic = CombatFlightClient.isFlyingInCombat(minecraft.player) ? CombatFlightClient.isClassicLayout() : enabled;
+		return classic && minecraft.player != null && minecraft.screen == null
 				&& minecraft.gameRenderer.getMainCamera().isDetached()
 				&& ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
 	}
@@ -219,7 +229,14 @@ public final class ClassicControlClient {
 	}
 
 	static boolean configuredSpellKeysEnabled() {
-		return enabled || !YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.get();
+		Minecraft minecraft = Minecraft.getInstance();
+		boolean classic = minecraft != null && CombatFlightClient.isFlyingInCombat(minecraft.player)
+				? CombatFlightClient.isClassicLayout() : enabled;
+		return classic || !YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.get();
+	}
+
+	static boolean isFocusKeyHeld(Minecraft minecraft) {
+		return ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
 	}
 
 	public static Component combatToggleHint() {

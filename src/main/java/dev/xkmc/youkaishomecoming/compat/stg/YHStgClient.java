@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.stg;
 
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
@@ -9,6 +10,7 @@ import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 import net.minecraftforge.api.distmarker.Dist;
@@ -105,5 +107,48 @@ public final class YHStgClient {
 
 	public static boolean isMouseMovementSuppressed() {
 		return CombatMouseMovementClient.isSuppressed();
+	}
+
+	public static String getCombatFlightKeyboardLayout() {
+		return CombatFlightClient.isClassicLayout() ? "classic" : "wasd";
+	}
+
+	public static boolean setCombatFlightKeyboardLayout(String layout) {
+		if (!"classic".equals(layout) && !"wasd".equals(layout)) return false;
+		CombatFlightClient.setClassicLayout("classic".equals(layout));
+		return true;
+	}
+
+	public static String getCombatFlightMouseMode() {
+		return CombatMouseMovementClient.getFlightMode().serializedName();
+	}
+
+	public static boolean setCombatFlightMouseMode(String mode) {
+		MouseMovementMode parsed = MouseMovementMode.fromName(mode);
+		if (parsed == null) return false;
+		CombatMouseMovementClient.setFlightMode(parsed);
+		return true;
+	}
+
+	@Nullable
+	public static String getCombatFlightCameraPreset() {
+		ResourceLocation preset = CombatFlightClient.cameraPreset();
+		return preset == null ? null : preset.toString();
+	}
+
+	public static boolean setCombatFlightCameraPreset(@Nullable String camera) {
+		ResourceLocation preset = camera == null ? null : ResourceLocation.tryParse(camera);
+		if (camera != null && (camera.isBlank() || preset == null)) return false;
+		CombatFlightClient.setCameraPreset(preset);
+		return true;
+	}
+
+	public static boolean applyCombatFlightPreset(String mouse, String layout, @Nullable String camera) {
+		MouseMovementMode mode = MouseMovementMode.fromName(mouse);
+		ResourceLocation preset = camera == null ? null : ResourceLocation.tryParse(camera);
+		if (mode == null || !"classic".equals(layout) && !"wasd".equals(layout)
+				|| camera != null && (camera.isBlank() || preset == null)) return false;
+		CombatFlightClient.applyPreset(mode, "classic".equals(layout), preset);
+		return true;
 	}
 }

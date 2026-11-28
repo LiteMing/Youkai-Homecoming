@@ -562,6 +562,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue initialPower;
 		public final ForgeConfigSpec.IntValue beatenDurationTicks;
 		public final ForgeConfigSpec.BooleanValue manualDanmakuCombat;
+		public final ForgeConfigSpec.DoubleValue combatFlightSpeedMultiplier;
 		public final ForgeConfigSpec.DoubleValue pvpDuelInviteRange;
 		public final ForgeConfigSpec.IntValue pvpDuelInviteTicks;
 		public final ForgeConfigSpec.DoubleValue spellCirclePlayerFadeStartLife;
@@ -999,6 +1000,9 @@ public class YHModConfig {
 						.comment("and are not auto-entered by enemy danmaku. When false, enables automatic PvE entry. PvP always requires mutual consent.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.manualDanmakuCombat")
 						.define("manualDanmakuCombat", true);
+				combatFlightSpeedMultiplier = builder.comment("Manual combat flight cruise speed relative to vanilla sprint flight. The low tier uses half the cruise speed.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier")
+						.defineInRange("combatFlightSpeedMultiplier", 1.0, 0.1, 4.0);
 				pvpDuelInviteRange = builder.comment("Maximum distance between players while confirming a PvP danmaku duel")
 						.translation("config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteRange")
 						.defineInRange("pvpDuelInviteRange", 64.0, 1.0, 64.0);

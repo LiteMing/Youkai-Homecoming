@@ -370,8 +370,12 @@
   "youkaishomecoming.message.combat_control.status.classic_key": "经典 · 键盘",
   "youkaishomecoming.message.combat_control.status.classic_mouse_h": "经典 · 水平鼠标",
   "youkaishomecoming.message.combat_control.status.classic_mouse_v": "经典 · 竖屏鼠标",
-  "youkaishomecoming.message.combat_wheel.modern": "现代 · 锁定框",
-  "youkaishomecoming.message.combat_wheel.classic_h": "经典 · 水平面",
-  "youkaishomecoming.message.combat_wheel.classic_v": "经典 · 竖屏面",
-  "youkaishomecoming.message.combat_wheel.toggle_mouse": "鼠标移动"
+  "youkaishomecoming.message.combat_wheel.modern": "第一人称",
+  "youkaishomecoming.message.combat_wheel.classic_h": "第三人称俯视",
+  "youkaishomecoming.message.combat_wheel.classic_v": "第三人称背视",
+  "youkaishomecoming.message.combat_wheel.mouse_look": "鼠标转视角",
+  "youkaishomecoming.message.combat_wheel.mouse_horizontal": "鼠标水平飞行",
+  "youkaishomecoming.message.combat_wheel.mouse_vertical": "鼠标竖平面飞行",
+  "youkaishomecoming.message.combat_wheel.layout_classic": "经典布局",
+  "youkaishomecoming.message.combat_wheel.flight_summary": "%s · %s"
 }

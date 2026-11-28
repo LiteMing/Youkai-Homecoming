@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.ClientDanmakuCache;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.YHBaseLaserEntity;
 import dev.xkmc.youkaishomecoming.content.spell.pilot.DodgePilot;
@@ -422,6 +423,8 @@ public class AutoDodgeClientHandlers {
 		} catch (IllegalArgumentException ignored) {
 			key = InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_CONTROL);
 		}
+		if (CombatFlightClient.usesManualFlight(minecraft.player) && !CombatFlightClient.isClassicLayout()
+				&& minecraft.options.keySprint.getKey().equals(key)) return false;
 		return InputConstants.isKeyDown(minecraft.getWindow().getWindow(), key.getValue());
 	}
 

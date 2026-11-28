@@ -355,6 +355,34 @@ can stay outside the box. The beaten effect invalidates both native and classic
 aim targets, and prevents starting a new danmaku session. This includes forced
 entry through `YHStgApi.setDanmakuCombat(player, true)`.
 
+### Manual combat flight presets
+
+The Alt wheel applies a preset during player-controlled hover flight in a
+danmaku session. Client scripts can mix the same inputs through `YHStgClient`.
+
+```js
+YHStgClient.applyCombatFlightPreset('vertical', 'classic', 'youkaishomecoming:chase')
+YHStgClient.setCombatFlightMouseMode('look') // also accepts 'off', 'horizontal' and 'vertical'
+YHStgClient.setCombatFlightKeyboardLayout('wasd')
+YHStgClient.setCombatFlightCameraPreset(null) // release the camera request
+```
+
+Each setter has a matching getter. The requested mouse plane and keyboard
+layout reset on disconnect or client world unload. `getCombatFlightCameraPreset()`
+returns the effective camera request during hover combat flight, or null. The
+`YHStgEvents.combatFlightCameraPresetChanged` client event has `preset` and
+`previousPreset` properties. Camera providers can use any resource ID. The
+built-in wheel requests `youkaishomecoming:first_person`,
+`youkaishomecoming:overhead` or `youkaishomecoming:chase`. A camera provider, such
+as the ReSt CMDCam script, applies the view.
+
+Classic layouts cruise at full speed and use the focus binding for half speed.
+The WASD layout uses half speed by default and the sprint binding for full
+speed. In classic vertical mode, the arrows work in the mouse's vertical plane
+and the separate ascend/descend keys control depth. The six directions share
+one speed limit. Pack configuration can scale both tiers with
+`danmaku_battle.combatFlightSpeedMultiplier`.
+
 ## Danmaku contact protection (0.38.0)
 
 The server-side `YHStg` binding and typed `YHStgApi` expose:

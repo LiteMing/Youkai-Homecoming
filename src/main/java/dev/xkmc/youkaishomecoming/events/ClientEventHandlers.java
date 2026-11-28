@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.xkmc.l2damagetracker.contents.curios.AttrTooltip;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
@@ -57,6 +58,7 @@ public class ClientEventHandlers {
 		if (event.phase == TickEvent.Phase.END) {
 			ClassicControlClient.tick();
 			CombatControlWheelOverlay.tick();
+			CombatFlightClient.tick();
 			SpellTargetLockClient.tick();
 			CombatMouseMovementClient.tickEnd();
 			SpellTargetHighlightClient.tick();
@@ -87,6 +89,7 @@ public class ClientEventHandlers {
 		SpellTargetHighlightClient.reset();
 		SpellTargetLockClient.reset();
 		CombatControlWheelOverlay.reset();
+		CombatFlightClient.reset();
 		CombatMouseMovementClient.reset();
 		dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
@@ -98,6 +101,7 @@ public class ClientEventHandlers {
 			SpellTargetHighlightClient.clearTarget();
 			SpellTargetLockClient.reset();
 			CombatControlWheelOverlay.reset();
+			CombatFlightClient.reset();
 			CombatMouseMovementClient.reset();
 			dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 			dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();

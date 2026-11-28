@@ -60,8 +60,7 @@ public final class CombatMouseMovementClient {
 	private static MouseMovementMode modernSavedMode = MouseMovementMode.OFF;
 	private static MouseMovementMode lastPublishedRequested = MouseMovementMode.OFF;
 	private static MouseMovementMode lastPublishedEffective = MouseMovementMode.OFF;
-	@Nullable
-	private static MouseMovementMode pendingClassicMode;
+	@Nullable private static MouseMovementMode flightMode;
 
 	private static double accumulatedMouseX;
 	private static double accumulatedMouseY;
@@ -81,7 +80,24 @@ public final class CombatMouseMovementClient {
 	}
 
 	public static MouseMovementMode getRequestedMode() {
-		return requestedMode;
+		return CombatFlightClient.isFlyingInCombat(Minecraft.getInstance().player) ? getFlightMode() : requestedMode;
+	}
+
+	public static MouseMovementMode getFlightMode() {
+		return flightMode == null ? requestedMode : flightMode;
+	}
+
+	public static void setFlightMode(MouseMovementMode mode) {
+		Player player = Minecraft.getInstance().player;
+		if (!CombatFlightClient.isFlyingInCombat(player)) {
+			flightMode = mode;
+			return;
+		}
+		if (getFlightMode() != mode) lastModeBadgeNanos = Util.getNanos();
+		flightMode = mode;
+		clearAccumulatedInput();
+		updateLockOnDistance(player);
+		publishIfChanged(player);
 	}
 
 	public static MouseMovementMode getEffectiveMode() {
@@ -120,6 +136,15 @@ public final class CombatMouseMovementClient {
 		if (next == null) return false;
 		Minecraft mc = Minecraft.getInstance();
 		Player player = mc.player;
+		if (CombatFlightClient.isFlyingInCombat(player)) {
+			setFlightMode(next);
+			return true;
+		}
+		return setLegacyMode(next, announce);
+	}
+
+	private static boolean setLegacyMode(MouseMovementMode next, boolean announce) {
+		Player player = Minecraft.getInstance().player;
 		boolean changed = requestedMode != next;
 		requestedMode = next;
 		if (!ClassicControlClient.isEnabled()) {
@@ -154,35 +179,18 @@ public final class CombatMouseMovementClient {
 		return true;
 	}
 
-	public static void setPendingClassicMode(@Nullable MouseMovementMode mode) {
-		pendingClassicMode = mode;
-	}
-
-	public static void toggleOnOff(boolean announce) {
-		if (requestedMode == MouseMovementMode.OFF) {
-			setMode(MouseMovementMode.HORIZONTAL, announce);
-		} else {
-			setMode(MouseMovementMode.OFF, announce);
-		}
-	}
-
 	/** Invoked when ClassicControlModeEvent transitions between modern and classic. */
 	public static void onClassicControlChanged(ClassicControlModeEvent event) {
 		if (event.isClassic()) {
-			if (pendingClassicMode != null) {
-				MouseMovementMode target = pendingClassicMode;
-				pendingClassicMode = null;
-				setMode(target, true);
-			} else if (YHModConfig.CLIENT.combatClassicAutoHorizontalMouse.get()
+			if (YHModConfig.CLIENT.combatClassicAutoHorizontalMouse.get()
 					&& requestedMode == MouseMovementMode.OFF) {
-				setMode(MouseMovementMode.HORIZONTAL, false);
+				setLegacyMode(MouseMovementMode.HORIZONTAL, false);
 			} else {
 				publishIfChanged(Minecraft.getInstance().player);
 			}
 		} else {
-			pendingClassicMode = null;
 			if (requestedMode != modernSavedMode) {
-				setMode(modernSavedMode, false);
+				setLegacyMode(modernSavedMode, false);
 			} else {
 				publishIfChanged(Minecraft.getInstance().player);
 			}
@@ -219,7 +227,7 @@ public final class CombatMouseMovementClient {
 
 		if (mc.screen == null && !mc.isPaused() && mc.isWindowActive()) {
 			while (CYCLE_MOUSE_MODE.consumeClick()) {
-				setMode(requestedMode.next(), true);
+				setMode(getRequestedMode().next(), true);
 			}
 		} else {
 			drainCycleClicks();
@@ -235,6 +243,10 @@ public final class CombatMouseMovementClient {
 
 		publishIfChanged(player);
 
+		if (CombatFlightClient.isFlyingInCombat(player)) {
+			if (!canMoveWithMouse(mc, player)) clearAccumulatedInput();
+			return;
+		}
 		if (!canMoveWithMouse(mc, player) || !hasMouseInput) {
 			clearAccumulatedInput();
 			return;
@@ -263,7 +275,7 @@ public final class CombatMouseMovementClient {
 		SUPPRESSION_SOURCES.clear();
 		requestedMode = MouseMovementMode.OFF;
 		modernSavedMode = MouseMovementMode.OFF;
-		pendingClassicMode = null;
+		flightMode = null;
 		clearAccumulatedInput();
 		activeMoveGraceTicks = 0;
 		lockOnDistance = -1.0;
@@ -284,6 +296,7 @@ public final class CombatMouseMovementClient {
 	}
 
 	public static MouseMovementMode computeEffectiveMode(@Nullable Player player) {
+		if (CombatFlightClient.isFlyingInCombat(player)) return getFlightMode();
 		if (!isInDanmakuCombat(player) || requestedMode == MouseMovementMode.OFF) {
 			return MouseMovementMode.OFF;
 		}
@@ -298,10 +311,22 @@ public final class CombatMouseMovementClient {
 				|| !mc.isWindowActive() || !mc.mouseHandler.isMouseGrabbed()) {
 			return false;
 		}
-		if (!isInDanmakuCombat(player) || requestedMode == MouseMovementMode.OFF) return false;
+		if (!isInDanmakuCombat(player) || computeEffectiveMode(player) == MouseMovementMode.OFF) return false;
+		if (CombatFlightClient.isFlyingInCombat(player) && !CombatFlightClient.usesManualFlight(player)) return false;
 		if (isSuppressed()) return false;
 		if (PlayerRouteMotion.controls(player) || BeatenEffect.shouldForcePlayerCrawl(player)) return false;
 		return true;
+	}
+
+	static Vec3 consumeFlightInput(Minecraft mc, Player player) {
+		double x = accumulatedMouseX;
+		double y = accumulatedMouseY;
+		clearAccumulatedInput();
+		if (!canMoveWithMouse(mc, player)) return Vec3.ZERO;
+		double length = Math.hypot(x, y) * YHModConfig.CLIENT.combatMouseSensitivity.get();
+		if (length <= MIN_MOUSE_EPSILON) return Vec3.ZERO;
+		activeMoveGraceTicks = 3;
+		return computeDirection(mc, player, getFlightMode(), x, y).scale(Math.min(1, length));
 	}
 
 	private static void applyDisplacement(Minecraft mc, Player player, MouseMovementMode effective) {
@@ -426,7 +451,7 @@ public final class CombatMouseMovementClient {
 	 * Derives horizontal forward directly from the rendered MainCamera so mouse up always maps
 	 * to screen-up regardless of CMDCam overhead pitch, yaw offset, or smooth tracking.
 	 */
-	private static Vec3 getCameraHorizontalForward(Minecraft mc, Player player) {
+	static Vec3 getCameraHorizontalForward(Minecraft mc, Player player) {
 		Camera camera = mc.gameRenderer.getMainCamera();
 		if (camera != null) {
 			Vector3f look = camera.getLookVector();
@@ -488,15 +513,16 @@ public final class CombatMouseMovementClient {
 
 	private static void publishIfChanged(@Nullable Player player) {
 		MouseMovementMode effective = computeEffectiveMode(player);
-		if (requestedMode != lastPublishedRequested || effective != lastPublishedEffective) {
+		MouseMovementMode requested = player == null ? requestedMode : getRequestedMode();
+		if (requested != lastPublishedRequested || effective != lastPublishedEffective) {
 			MouseMovementMode prevEffective = lastPublishedEffective;
-			lastPublishedRequested = requestedMode;
+			lastPublishedRequested = requested;
 			lastPublishedEffective = effective;
-			MinecraftForge.EVENT_BUS.post(new MouseMovementModeEvent(prevEffective, requestedMode, effective));
+			MinecraftForge.EVENT_BUS.post(new MouseMovementModeEvent(prevEffective, requested, effective));
 		}
 	}
 
-	private static void clearAccumulatedInput() {
+	static void clearAccumulatedInput() {
 		accumulatedMouseX = 0.0;
 		accumulatedMouseY = 0.0;
 		hasMouseInput = false;

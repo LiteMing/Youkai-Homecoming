@@ -2,6 +2,8 @@ package dev.xkmc.youkaishomecoming.compat.stg.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.electronwill.nightconfig.core.CommentedConfig;
+import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
+import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay.Preset;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.world.phys.Vec3;
@@ -20,10 +22,21 @@ public final class ToggleKeyChordTest {
 		testConflictingBindings();
 		testSpellKeyConfig();
 		testCombatFlightInput();
+		testCombatFlightWheel();
 		System.out.println("ToggleKeyChordTest: all " + checks + " checks passed");
 	}
 
 	private static void testCombatFlightInput() {
+		check("arrows win while WASD and arrows are both held",
+				CombatFlightMotion.usesClassicKeys(true, true, false, false));
+		check("holding WASD takes over even with mouse movement enabled",
+				!CombatFlightMotion.usesClassicKeys(false, true, false, true));
+		check("releasing WASD returns to mouse movement with the focus key",
+				CombatFlightMotion.usesClassicKeys(false, false, false, true));
+		check("the separate classic lift bindings can move without arrows",
+				CombatFlightMotion.usesClassicKeys(false, false, true, false));
+		check("first-person mouse look keeps vanilla lift bindings with no arrows held",
+				!CombatFlightMotion.usesClassicKeys(false, false, false, false));
 		check("classic flight starts at cruise and Shift halves it",
 				CombatFlightMotion.speedTier(true, false) == 1 && CombatFlightMotion.speedTier(true, true) == 0.5);
 		check("WASD flight starts at half speed and sprint requests cruise",
@@ -54,6 +67,15 @@ public final class ToggleKeyChordTest {
 		check("release and reversal have no accumulated input",
 				CombatFlightMotion.displacement(Vec3.ZERO, 0.05, 1, 1).lengthSqr() == 0
 						&& CombatFlightMotion.displacement(input.reverse(), 0.05, 1, 1).distanceTo(cruise.reverse()) < 1.0E-9);
+	}
+
+	private static void testCombatFlightWheel() {
+		check("wheel opens on the default first-person option", CombatControlWheelOverlay.presetAt(0, 0) == Preset.CENTER);
+		check("small mouse movements stay in the center", CombatControlWheelOverlay.presetAt(4, -3) == Preset.CENTER);
+		check("wheel selects left", CombatControlWheelOverlay.presetAt(-30, 3) == Preset.LEFT);
+		check("wheel selects right", CombatControlWheelOverlay.presetAt(30, -3) == Preset.RIGHT);
+		check("wheel selects up", CombatControlWheelOverlay.presetAt(3, -30) == Preset.UP);
+		check("wheel selects down", CombatControlWheelOverlay.presetAt(-3, 30) == Preset.DOWN);
 	}
 
 	private static void testKeyEdges() {

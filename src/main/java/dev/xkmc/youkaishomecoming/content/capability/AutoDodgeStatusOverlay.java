@@ -37,7 +37,7 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 		if (YHModConfig.CLIENT.combatStatusControlMode.get() && GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
 			var mouse = CombatMouseMovementClient.getEffectiveMode();
 			controlText = CombatFlightClient.isFlyingInCombat(minecraft.player)
-					? CombatControlWheelOverlay.flightModeLabel(mouse, CombatFlightClient.isClassicLayout())
+					? CombatControlWheelOverlay.flightModeLabel(mouse)
 					: resolveControlStatusText(ClassicControlClient.isEnabled(), mouse);
 		}
 		Component routeText = null;

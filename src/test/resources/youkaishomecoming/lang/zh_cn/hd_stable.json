@@ -371,6 +371,7 @@
   "youkaishomecoming.message.combat_control.status.classic_mouse_h": "经典 · 水平鼠标",
   "youkaishomecoming.message.combat_control.status.classic_mouse_v": "经典 · 竖屏鼠标",
   "youkaishomecoming.message.combat_wheel.modern": "第一人称",
+  "youkaishomecoming.message.combat_wheel.default_camera": "默认第一人称",
   "youkaishomecoming.message.combat_wheel.classic_h": "第三人称俯视",
   "youkaishomecoming.message.combat_wheel.classic_v": "第三人称背视",
   "youkaishomecoming.message.combat_wheel.mouse_look": "鼠标转视角",

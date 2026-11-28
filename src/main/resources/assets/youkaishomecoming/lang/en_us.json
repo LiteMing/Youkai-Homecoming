@@ -2387,6 +2387,7 @@
   "youkaishomecoming.message.combat_control.status.classic_mouse_h": "Classic · Horizontal [Mouse]",
   "youkaishomecoming.message.combat_control.status.classic_mouse_v": "Classic · Vertical [Mouse]",
   "youkaishomecoming.message.combat_wheel.modern": "First Person",
+  "youkaishomecoming.message.combat_wheel.default_camera": "Default First Person",
   "youkaishomecoming.message.combat_wheel.classic_h": "Overhead",
   "youkaishomecoming.message.combat_wheel.classic_v": "Chase View",
   "youkaishomecoming.message.combat_wheel.mouse_look": "Mouse Look",

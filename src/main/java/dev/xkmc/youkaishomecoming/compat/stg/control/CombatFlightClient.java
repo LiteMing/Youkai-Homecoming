@@ -6,6 +6,7 @@ import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
 import dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -15,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 public final class CombatFlightClient {
 
-	@Nullable private static Boolean classicLayout;
+	@Nullable private static Boolean classicLayoutOverride;
 	@Nullable private static ResourceLocation cameraPreset;
 	@Nullable private static ResourceLocation effectiveCameraPreset;
 
@@ -32,11 +33,32 @@ public final class CombatFlightClient {
 	}
 
 	public static boolean isClassicLayout() {
-		return classicLayout == null ? ClassicControlClient.isEnabled() : classicLayout;
+		Minecraft mc = Minecraft.getInstance();
+		if (classicLayoutOverride != null) return classicLayoutOverride;
+		return mc != null && usesManualFlight(mc.player)
+				? isClassicLayout(mc, mc.player.input) : ClassicControlClient.isEnabled();
 	}
 
-	public static void setClassicLayout(boolean classic) {
-		classicLayout = classic;
+	private static boolean isClassicLayout(Minecraft mc, Input input) {
+		if (classicLayoutOverride != null) return classicLayoutOverride;
+		// Forge input flags also reflect camera scripts that consume WASD while panning.
+		boolean wasdHeld = input.up || input.down || input.left || input.right;
+		return CombatFlightMotion.usesClassicKeys(ClassicControlClient.isArrowHeld(mc), wasdHeld,
+				ClassicControlClient.isClassicLiftHeld(mc), CombatMouseMovementClient.getFlightMode() != MouseMovementMode.OFF);
+	}
+
+	public static boolean hasKeyboardLayoutOverride() {
+		return classicLayoutOverride != null;
+	}
+
+	public static void setClassicLayout(@Nullable Boolean classic) {
+		classicLayoutOverride = classic;
+	}
+
+	static void applyKeyboardInput(Minecraft mc, Input input) {
+		if (isClassicLayout(mc, input)) {
+			ClassicControlClient.applyFlightInput(mc, input, classicLayoutOverride == null);
+		}
 	}
 
 	@Nullable
@@ -49,8 +71,8 @@ public final class CombatFlightClient {
 		publishCameraPreset();
 	}
 
-	public static void applyPreset(MouseMovementMode mouse, boolean classic, @Nullable ResourceLocation camera) {
-		classicLayout = classic;
+	public static void applyPreset(MouseMovementMode mouse, @Nullable Boolean classic, @Nullable ResourceLocation camera) {
+		classicLayoutOverride = classic;
 		cameraPreset = camera;
 		CombatMouseMovementClient.setFlightMode(mouse);
 		publishCameraPreset();
@@ -61,7 +83,7 @@ public final class CombatFlightClient {
 	}
 
 	public static void reset() {
-		classicLayout = null;
+		classicLayoutOverride = null;
 		cameraPreset = null;
 		publishCameraPreset();
 	}
@@ -76,19 +98,24 @@ public final class CombatFlightClient {
 
 	public static Vec3 consumeMovement(LocalPlayer player) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.screen != null || !mc.isWindowActive() || CombatControlWheelOverlay.isSelecting(player)) {
+		if (mc.screen != null || !mc.isWindowActive()) {
 			CombatMouseMovementClient.clearAccumulatedInput();
 			return Vec3.ZERO;
 		}
-		boolean classic = isClassicLayout();
-		boolean modifierHeld = classic ? ClassicControlClient.isFocusKeyHeld(mc) : mc.options.keySprint.isDown();
+		boolean classic = isClassicLayout(mc, player.input);
+		boolean modifierHeld = classic ? ClassicControlClient.isFlightFocusKeyHeld(mc) : mc.options.keySprint.isDown();
 		double tier = CombatFlightMotion.speedTier(classic, modifierHeld);
 		int vertical = (player.input.jumping ? 1 : 0) - (player.input.shiftKeyDown ? 1 : 0);
 		Vec3 forward = CombatMouseMovementClient.getCameraHorizontalForward(mc, player);
 		boolean verticalArrows = classic && CombatMouseMovementClient.getFlightMode() == MouseMovementMode.VERTICAL;
 		Vec3 keyboard = CombatFlightMotion.keyboardInput(forward, player.input.forwardImpulse, player.input.leftImpulse,
 				vertical, verticalArrows);
-		Vec3 mouse = CombatMouseMovementClient.consumeFlightInput(mc, player);
+		Vec3 mouse = Vec3.ZERO;
+		if (CombatControlWheelOverlay.isOpen() || CombatControlWheelOverlay.isSelecting(player)) {
+			CombatMouseMovementClient.clearAccumulatedInput();
+		} else {
+			mouse = CombatMouseMovementClient.consumeFlightInput(mc, player);
+		}
 		return CombatFlightMotion.displacement(keyboard.add(mouse), player.getAbilities().getFlyingSpeed(),
 				YHModConfig.COMMON.combatFlightSpeedMultiplier.get(), tier);
 	}

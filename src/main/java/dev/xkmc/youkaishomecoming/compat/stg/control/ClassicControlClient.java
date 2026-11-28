@@ -8,6 +8,7 @@ import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.Input;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -121,7 +122,8 @@ public final class ClassicControlClient {
 			return;
 		}
 		if (event.getAction() != GLFW.GLFW_PRESS) return;
-		if (ControlKey.TOGGLE.matches(event) && ControlKey.FOCUS.isDown(minecraft)) {
+		if (ControlKey.TOGGLE.matches(event) && ControlKey.FOCUS.isDown(minecraft)
+				&& !CombatFlightClient.usesManualFlight(minecraft.player)) {
 			send(ClassicControlRequestToServer.TOGGLE_MODE);
 			return;
 		}
@@ -163,12 +165,7 @@ public final class ClassicControlClient {
 		if (dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(event.getEntity())) return;
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == event.getEntity() && CombatFlightClient.usesManualFlight(minecraft.player)) {
-			if (CombatFlightClient.isClassicLayout() && minecraft.screen == null) {
-				event.getInput().forwardImpulse = axis(minecraft, ControlKey.FORWARD, ControlKey.BACKWARD);
-				event.getInput().leftImpulse = axis(minecraft, ControlKey.LEFT, ControlKey.RIGHT);
-				event.getInput().shiftKeyDown = ControlKey.DESCEND.isDown(minecraft);
-				event.getInput().jumping = ControlKey.ASCEND.isDown(minecraft);
-			}
+			if (minecraft.screen == null) CombatFlightClient.applyKeyboardInput(minecraft, event.getInput());
 			return;
 		}
 		if (!enabled || minecraft.player == null || event.getEntity() != minecraft.player
@@ -210,18 +207,34 @@ public final class ClassicControlClient {
 
 	public static boolean isDirectionalKeyHeld() {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (!enabled || minecraft.player == null || minecraft.screen != null) return false;
+		return minecraft.player != null && minecraft.screen == null
+				&& (enabled || CombatFlightClient.usesManualFlight(minecraft.player)) && isArrowHeld(minecraft);
+	}
+
+	static boolean isArrowHeld(Minecraft minecraft) {
 		return ControlKey.FORWARD.isDown(minecraft) || ControlKey.BACKWARD.isDown(minecraft)
 				|| ControlKey.LEFT.isDown(minecraft) || ControlKey.RIGHT.isDown(minecraft);
+	}
+
+	static boolean isClassicLiftHeld(Minecraft minecraft) {
+		return ControlKey.ASCEND.isDown(minecraft) || ControlKey.DESCEND.isDown(minecraft);
+	}
+
+	static void applyFlightInput(Minecraft minecraft, Input input, boolean automatic) {
+		input.forwardImpulse = axis(minecraft, ControlKey.FORWARD, ControlKey.BACKWARD);
+		input.leftImpulse = axis(minecraft, ControlKey.LEFT, ControlKey.RIGHT);
+		input.shiftKeyDown = ControlKey.DESCEND.isDown(minecraft);
+		input.jumping = ControlKey.ASCEND.isDown(minecraft) || automatic && input.jumping && !isArrowHeld(minecraft);
 	}
 
 	public static boolean shouldRenderFocusHitbox() {
 		Minecraft minecraft = Minecraft.getInstance();
 		// Camera mods can detach the actual view while leaving CameraType at first person.
-		boolean classic = CombatFlightClient.isFlyingInCombat(minecraft.player) ? CombatFlightClient.isClassicLayout() : enabled;
+		boolean manualFlight = CombatFlightClient.usesManualFlight(minecraft.player);
+		boolean classic = manualFlight ? CombatFlightClient.isClassicLayout() : enabled;
 		return classic && minecraft.player != null && minecraft.screen == null
 				&& minecraft.gameRenderer.getMainCamera().isDetached()
-				&& ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
+				&& (manualFlight ? isFlightFocusKeyHeld(minecraft) : isFocusHeld());
 	}
 
 	public static boolean isEnabled() {
@@ -230,13 +243,16 @@ public final class ClassicControlClient {
 
 	static boolean configuredSpellKeysEnabled() {
 		Minecraft minecraft = Minecraft.getInstance();
-		boolean classic = minecraft != null && CombatFlightClient.isFlyingInCombat(minecraft.player)
-				? CombatFlightClient.isClassicLayout() : enabled;
+		boolean classic = enabled;
+		if (minecraft != null && CombatFlightClient.usesManualFlight(minecraft.player)) {
+			classic = CombatFlightClient.hasKeyboardLayoutOverride()
+					? CombatFlightClient.isClassicLayout() : enabled || isArrowHeld(minecraft);
+		}
 		return classic || !YHModConfig.CLIENT.classicControlSpellKeysOnlyInClassic.get();
 	}
 
-	static boolean isFocusKeyHeld(Minecraft minecraft) {
-		return ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
+	static boolean isFlightFocusKeyHeld(Minecraft minecraft) {
+		return ControlKey.FOCUS.isDown(minecraft);
 	}
 
 	public static Component combatToggleHint() {

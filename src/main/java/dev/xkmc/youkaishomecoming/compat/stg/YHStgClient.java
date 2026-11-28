@@ -114,8 +114,8 @@ public final class YHStgClient {
 	}
 
 	public static boolean setCombatFlightKeyboardLayout(String layout) {
-		if (!"classic".equals(layout) && !"wasd".equals(layout)) return false;
-		CombatFlightClient.setClassicLayout("classic".equals(layout));
+		if (!isFlightLayout(layout)) return false;
+		CombatFlightClient.setClassicLayout("auto".equals(layout) ? null : "classic".equals(layout));
 		return true;
 	}
 
@@ -146,9 +146,13 @@ public final class YHStgClient {
 	public static boolean applyCombatFlightPreset(String mouse, String layout, @Nullable String camera) {
 		MouseMovementMode mode = MouseMovementMode.fromName(mouse);
 		ResourceLocation preset = camera == null ? null : ResourceLocation.tryParse(camera);
-		if (mode == null || !"classic".equals(layout) && !"wasd".equals(layout)
+		if (mode == null || !isFlightLayout(layout)
 				|| camera != null && (camera.isBlank() || preset == null)) return false;
-		CombatFlightClient.applyPreset(mode, "classic".equals(layout), preset);
+		CombatFlightClient.applyPreset(mode, "auto".equals(layout) ? null : "classic".equals(layout), preset);
 		return true;
+	}
+
+	private static boolean isFlightLayout(String layout) {
+		return "auto".equals(layout) || "classic".equals(layout) || "wasd".equals(layout);
 	}
 }

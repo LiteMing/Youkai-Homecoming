@@ -358,17 +358,23 @@ entry through `YHStgApi.setDanmakuCombat(player, true)`.
 ### Manual combat flight presets
 
 The Alt wheel applies a preset during player-controlled hover flight in a
-danmaku session. Client scripts can mix the same inputs through `YHStgClient`.
+danmaku session. Hold Alt, move the mouse toward an option, then release Alt.
+The center restores first-person mouse look. Left requests overhead
+horizontal movement, right requests chase view with vertical movement,
+up requests chase view with mouse look, and down requests first-person
+vertical movement. Wheel selections restore automatic keyboard selection.
+Client scripts can mix the same inputs through `YHStgClient`.
 
 ```js
-YHStgClient.applyCombatFlightPreset('vertical', 'classic', 'youkaishomecoming:chase')
+YHStgClient.applyCombatFlightPreset('vertical', 'auto', 'youkaishomecoming:chase')
 YHStgClient.setCombatFlightMouseMode('look') // also accepts 'off', 'horizontal' and 'vertical'
-YHStgClient.setCombatFlightKeyboardLayout('wasd')
+YHStgClient.setCombatFlightKeyboardLayout('wasd') // force WASD, force 'classic', or return to 'auto'
 YHStgClient.setCombatFlightCameraPreset(null) // release the camera request
 ```
 
-Each setter has a matching getter. The requested mouse plane and keyboard
-layout reset on disconnect or client world unload. `getCombatFlightCameraPreset()`
+Each setter has a matching getter. `getCombatFlightKeyboardLayout()` returns
+the effective `classic` or `wasd` layout. The requested mouse plane and
+keyboard override reset on disconnect or client world unload. `getCombatFlightCameraPreset()`
 returns the effective camera request during hover combat flight, or null. The
 `YHStgEvents.combatFlightCameraPresetChanged` client event has `preset` and
 `previousPreset` properties. Camera providers can use any resource ID. The
@@ -376,11 +382,14 @@ built-in wheel requests `youkaishomecoming:first_person`,
 `youkaishomecoming:overhead` or `youkaishomecoming:chase`. A camera provider, such
 as the ReSt CMDCam script, applies the view.
 
-Classic layouts cruise at full speed and use the focus binding for half speed.
-The WASD layout uses half speed by default and the sprint binding for full
-speed. In classic vertical mode, the arrows work in the mouse's vertical plane
-and the separate ascend/descend keys control depth. The six directions share
-one speed limit. Pack configuration can scale both tiers with
+In automatic mode, held arrows take precedence over WASD. Arrows cruise at
+full speed and use the focus binding for half speed. WASD uses half speed,
+the sprint binding for full speed and the sneak binding for descent. With
+no direction keys held, mouse movement uses the focus binding for half speed,
+and the classic ascend/descend bindings can move the player independently.
+With vertical mouse movement and classic keys, arrows move in the vertical
+plane and the classic ascend/descend keys control depth. The six directions
+share one speed limit. Pack configuration can scale both tiers with
 `danmaku_battle.combatFlightSpeedMultiplier`.
 
 ## Danmaku contact protection (0.38.0)

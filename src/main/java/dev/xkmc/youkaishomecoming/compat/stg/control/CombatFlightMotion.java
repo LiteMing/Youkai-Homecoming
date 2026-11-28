@@ -6,6 +6,10 @@ public final class CombatFlightMotion {
 
 	private CombatFlightMotion() {}
 
+	static boolean usesClassicKeys(boolean arrowsHeld, boolean wasdHeld, boolean classicLiftHeld, boolean mouseMoves) {
+		return arrowsHeld || !wasdHeld && (classicLiftHeld || mouseMoves);
+	}
+
 	public static double speedTier(boolean classic, boolean modifierHeld) {
 		return classic != modifierHeld ? 1.0 : 0.5;
 	}

@@ -5,6 +5,7 @@ import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
+import dev.xkmc.youkaishomecoming.content.client.DiamondWheel;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers;
 import dev.xkmc.youkaishomecoming.events.AutoDodgeClientHandlers.GuidanceDirection;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -18,6 +19,9 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.gui.overlay.IGuiOverlay;
 
 public final class AutoDodgeStatusOverlay implements IGuiOverlay {
+
+	private static final int WHEEL_RADIUS = 10;
+	private static final int WHEEL_SIZE = WHEEL_RADIUS * 2 + 4;
 
 	@Override
 	public void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
@@ -33,12 +37,13 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 			case GUIDED -> YHLangData.AUTO_DODGE_STATUS_GUIDED.get(directionText(state.directions()));
 		};
 		Component controlText = null;
+		boolean showWheel = false;
 		if (!YHModConfig.CLIENT.combatStatusAutoDodge.get()) dodgeText = null;
 		if (YHModConfig.CLIENT.combatStatusControlMode.get() && GrazeCapability.HOLDER.get(minecraft.player).isInDanmakuCombat()) {
-			var mouse = CombatMouseMovementClient.getEffectiveMode();
-			controlText = CombatFlightClient.isFlyingInCombat(minecraft.player)
-					? CombatControlWheelOverlay.flightModeLabel(mouse)
-					: resolveControlStatusText(ClassicControlClient.isEnabled(), mouse);
+			showWheel = CombatFlightClient.isFlyingInCombat(minecraft.player);
+			if (!showWheel) {
+				controlText = resolveControlStatusText(ClassicControlClient.isEnabled(), CombatMouseMovementClient.getEffectiveMode());
+			}
 		}
 		Component routeText = null;
 		if (YHModConfig.CLIENT.combatStatusRoute.get() && dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.controls(minecraft.player)) {
@@ -46,7 +51,7 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 					dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.reached(minecraft.player),
 					dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion.count(minecraft.player));
 		}
-		if (dodgeText == null && controlText == null && routeText == null) return;
+		if (!showWheel && dodgeText == null && controlText == null && routeText == null) return;
 
 		var font = gui.getFont();
 		float scale = YHModConfig.CLIENT.combatStatusHudScale.get().floatValue();
@@ -57,6 +62,10 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 		if (routeText != null) lines.add(routeText);
 		int panelWidth = lines.stream().mapToInt(font::width).max().orElse(0) + 6;
 		int panelHeight = lines.size() * lineStep - 1;
+		if (showWheel) {
+			panelWidth = Math.max(WHEEL_SIZE, panelWidth);
+			panelHeight = WHEEL_SIZE + lines.size() * lineStep;
+		}
 		int renderedWidth = Math.round(panelWidth * scale);
 		int renderedHeight = Math.round(panelHeight * scale);
 		int x = anchored(YHModConfig.CLIENT.combatStatusHudXAnchor.get(),
@@ -66,6 +75,11 @@ public final class AutoDodgeStatusOverlay implements IGuiOverlay {
 		graphics.pose().pushPose();
 		graphics.pose().translate(x, y, 0);
 		graphics.pose().scale(scale, scale, scale);
+		if (showWheel) {
+			gui.setupOverlayRenderState(true, false);
+			DiamondWheel.draw(graphics, WHEEL_SIZE / 2f, WHEEL_SIZE / 2f, WHEEL_RADIUS, CombatControlWheelOverlay.activeSlot());
+			graphics.pose().translate(0, WHEEL_SIZE, 0);
+		}
 		for (Component line : lines) {
 			drawStatus(graphics, font, line, 3, 2);
 			graphics.pose().translate(0, lineStep, 0);

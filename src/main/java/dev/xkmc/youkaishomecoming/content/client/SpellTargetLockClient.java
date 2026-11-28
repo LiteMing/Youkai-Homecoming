@@ -231,6 +231,12 @@ public final class SpellTargetLockClient {
 		return manuallyPinned;
 	}
 
+	@Nullable
+	public static LivingEntity confirmedPinnedTarget() {
+		return manuallyPinned && !requestPending && isCandidate(Minecraft.getInstance().player, lockedTarget)
+				? lockedTarget : null;
+	}
+
 	/** Runtime API gate for combat target diamonds. Readiness is checked separately at display time. */
 	public static boolean areCombatTargetMarkersEnabled() {
 		return combatTargetMarkersEnabled;

@@ -6,10 +6,13 @@ import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
+import dev.xkmc.youkaishomecoming.content.client.DiamondWheel;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetHighlightClient;
 import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
@@ -154,5 +157,23 @@ public final class YHStgClient {
 
 	private static boolean isFlightLayout(String layout) {
 		return "auto".equals(layout) || "classic".equals(layout) || "wasd".equals(layout);
+	}
+
+	@Nullable
+	public static String getCombatFlightWheelSlot() {
+		var slot = CombatControlWheelOverlay.activeSlot();
+		return slot == null ? null : slot.id();
+	}
+
+	public static boolean selectCombatFlightWheelSlot(String slot) {
+		return CombatControlWheelOverlay.select(DiamondWheel.Slot.parse(slot));
+	}
+
+	public static String getDiamondWheelSlot(double offsetX, double offsetY, double centerRadius) {
+		return DiamondWheel.slotAt(offsetX, offsetY, centerRadius).id();
+	}
+
+	public static void drawDiamondWheel(GuiGraphics graphics, float x, float y, float radius, @Nullable String highlightedSlot) {
+		DiamondWheel.draw(graphics, x, y, radius, DiamondWheel.Slot.parse(highlightedSlot));
 	}
 }

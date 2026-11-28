@@ -229,12 +229,12 @@ public final class ClassicControlClient {
 
 	public static boolean shouldRenderFocusHitbox() {
 		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player == null || minecraft.screen != null || minecraft.options.hideGui) return false;
+		if (CombatFlightClient.usesManualFlight(minecraft.player)) {
+			return CombatFlightClient.isLowSpeed(minecraft, minecraft.player);
+		}
 		// Camera mods can detach the actual view while leaving CameraType at first person.
-		boolean manualFlight = CombatFlightClient.usesManualFlight(minecraft.player);
-		boolean classic = manualFlight ? CombatFlightClient.isClassicLayout() : enabled;
-		return classic && minecraft.player != null && minecraft.screen == null
-				&& minecraft.gameRenderer.getMainCamera().isDetached()
-				&& (manualFlight ? isFlightFocusKeyHeld(minecraft) : isFocusHeld());
+		return minecraft.gameRenderer.getMainCamera().isDetached() && isFocusHeld();
 	}
 
 	public static boolean isEnabled() {

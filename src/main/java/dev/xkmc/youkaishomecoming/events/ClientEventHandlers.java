@@ -60,6 +60,7 @@ public class ClientEventHandlers {
 			CombatControlWheelOverlay.tick();
 			CombatFlightClient.tick();
 			SpellTargetLockClient.tick();
+			CombatFlightClient.updateMouseFlightAim();
 			CombatMouseMovementClient.tickEnd();
 			SpellTargetHighlightClient.tick();
 			if (Minecraft.getInstance().level == null) CameraShakeManager.clear();

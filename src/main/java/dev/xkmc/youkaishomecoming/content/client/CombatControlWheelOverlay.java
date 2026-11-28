@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
+import dev.xkmc.youkaishomecoming.content.client.DiamondWheel.Slot;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,7 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import org.joml.Matrix4f;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /** Hold the wheel key, point at a manual combat flight preset, and release to select it. */
@@ -59,7 +61,6 @@ public final class CombatControlWheelOverlay {
 	);
 
 	private static final float CURSOR_MAX_RADIUS = 44.0f;
-	private static final float DEADZONE_RADIUS = 11.0f;
 	private static final float CURSOR_SENSITIVITY = 0.28f;
 
 	private static boolean open;
@@ -114,7 +115,7 @@ public final class CombatControlWheelOverlay {
 		} else if (open) {
 			Preset selected = hovered;
 			reset();
-			if (allowed) CombatFlightClient.applyPreset(selected.mouse, null, selected.camera);
+			if (allowed) select(Slot.valueOf(selected.name()));
 		}
 	}
 
@@ -126,9 +127,29 @@ public final class CombatControlWheelOverlay {
 	}
 
 	public static Preset presetAt(float x, float y) {
-		if (Math.hypot(x, y) < DEADZONE_RADIUS) return Preset.CENTER;
-		if (Math.abs(y) >= Math.abs(x)) return y < 0 ? Preset.UP : Preset.DOWN;
-		return x < 0 ? Preset.LEFT : Preset.RIGHT;
+		return Preset.valueOf(DiamondWheel.slotAt(x, y, DiamondWheel.CENTER_RADIUS).name());
+	}
+
+	@Nullable
+	public static Slot activeSlot() {
+		Minecraft mc = Minecraft.getInstance();
+		if (!CombatFlightClient.isFlyingInCombat(mc.player)) return null;
+		for (Preset preset : Preset.values()) {
+			if (preset.active()) return Slot.valueOf(preset.name());
+		}
+		var camera = mc.gameRenderer.getMainCamera();
+		if (CombatFlightClient.cameraPreset() == null && CombatMouseMovementClient.getFlightMode() == MouseMovementMode.OFF
+				&& mc.options.getCameraType().isFirstPerson() && !camera.isDetached() && camera.getEntity() == mc.player) {
+			return Slot.CENTER;
+		}
+		return null;
+	}
+
+	public static boolean select(Slot slot) {
+		if (slot == null || !CombatFlightClient.usesManualFlight(Minecraft.getInstance().player)) return false;
+		var preset = Preset.valueOf(slot.name());
+		CombatFlightClient.applyPreset(preset.mouse, null, preset.camera);
+		return true;
 	}
 
 	public static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
@@ -145,18 +166,11 @@ public final class CombatControlWheelOverlay {
 		VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.guiOverlay());
 		Matrix4f pose = graphics.pose().last().pose();
 
-		SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, cx, cy, ringRadius + 10.0f, 0x9910141C);
-		SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, cx, cy, ringRadius + 10.0f, 1.1f, 0x77DCE8F5);
-		SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, cx, cy, DEADZONE_RADIUS, 0.9f, 0x55DCE8F5);
-		float d = (ringRadius + 10.0f) * 0.5f;
-		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx - d, cy - d, cx + d, cy + d, 0.8f, 0x44DCE8F5);
-		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx + d, cy - d, cx - d, cy + d, 0.8f, 0x44DCE8F5);
-
-		drawNode(buffer, pose, cx, cy - 29.0f, Preset.UP);
-		drawNode(buffer, pose, cx - 30.0f, cy, Preset.LEFT);
-		drawNode(buffer, pose, cx + 30.0f, cy, Preset.RIGHT);
-		drawNode(buffer, pose, cx, cy + 29.0f, Preset.DOWN);
-		drawNode(buffer, pose, cx, cy, Preset.CENTER);
+		DiamondWheel.drawFrame(buffer, pose, cx, cy, 1);
+		Slot active = activeSlot();
+		for (Slot slot : Slot.values()) {
+			DiamondWheel.drawSlot(buffer, pose, cx, cy, 1, slot, hovered.name().equals(slot.name()), slot == active);
+		}
 
 		if (Math.hypot(cursorX, cursorY) > 2.0f) {
 			SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx, cy, cx + cursorX, cy + cursorY, 1.0f, 0xCCF4CA64);
@@ -174,18 +188,6 @@ public final class CombatControlWheelOverlay {
 		drawCenteredLabel(graphics, font, preview, cx, cy + ringRadius + 18.0f + font.lineHeight, true);
 	}
 
-	private static void drawNode(VertexConsumer buffer, Matrix4f pose, float x, float y, Preset preset) {
-		if (hovered == preset) {
-			SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, x, y, 7.0f, 0xE6F4CA64);
-			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 10.0f, 1.0f, 0xCCF4CA64);
-		} else if (preset.active()) {
-			SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, x, y, 4.5f, 0xCC7CE8FF);
-			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 7.0f, 0.9f, 0x88DCE8F5);
-		} else {
-			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 5.0f, 1.0f, 0x88DCE8F5);
-		}
-	}
-
 	private static void drawCenteredLabel(GuiGraphics graphics, Font font, Component text, float x, float y, boolean selected) {
 		drawLabel(graphics, font, text, x - font.width(text) * 0.5f, y, selected);
 	}
@@ -200,13 +202,6 @@ public final class CombatControlWheelOverlay {
 		graphics.fill((int) (x - 4), (int) (y - 2), (int) (x + w + 4), (int) (y + font.lineHeight + 2),
 				selected ? 0xCC1A1E2A : 0x8810141C);
 		graphics.drawString(font, text, Mth.floor(x), Mth.floor(y), selected ? 0xFFF4CA64 : 0xCCDCE8F5, true);
-	}
-
-	public static Component flightModeLabel(MouseMovementMode mouse) {
-		if (!CombatFlightClient.hasKeyboardLayoutOverride()) return mouseLabel(mouse);
-		Component layout = CombatFlightClient.isClassicLayout()
-				? YHLangData.COMBAT_WHEEL_LAYOUT_CLASSIC.get() : Component.literal("WASD");
-		return YHLangData.COMBAT_WHEEL_FLIGHT_SUMMARY.get(mouseLabel(mouse), layout);
 	}
 
 	private static Component mouseLabel(MouseMovementMode mouse) {

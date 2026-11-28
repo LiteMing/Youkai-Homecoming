@@ -382,6 +382,20 @@ built-in wheel requests `youkaishomecoming:first_person`,
 `youkaishomecoming:overhead` or `youkaishomecoming:chase`. A camera provider, such
 as the ReSt CMDCam script, applies the view.
 
+`getCombatFlightWheelSlot()` reads the matching built-in slot or returns null
+for a custom combination or outside combat flight. The lower-left flight
+indicator uses the same slot. `selectCombatFlightWheelSlot(slot)` applies a
+built-in preset during manual flight. Slots are `left`, `right`, `up`, `down`
+and `center`. Scripts can reuse the same geometry in their own GUI render
+callback with `drawDiamondWheel(graphics, x, y, radius, highlightedSlot)`.
+`getDiamondWheelSlot(offsetX, offsetY, centerRadius)` gives the matching slot
+for a pointer relative to the center. A null highlight draws every slot idle.
+
+While mouse movement controls manual flight, a server-confirmed manual lock
+updates the player's yaw and pitch from the target's current direction. Camera
+providers can use the player's facing for this behavior. Releasing the lock
+keeps the current facing. Automatic spell locks leave the view alone.
+
 In automatic mode, held arrows take precedence over WASD. Arrows cruise at
 full speed and use the focus binding for half speed. WASD uses half speed,
 the sprint binding for full speed and the sneak binding for descent. With

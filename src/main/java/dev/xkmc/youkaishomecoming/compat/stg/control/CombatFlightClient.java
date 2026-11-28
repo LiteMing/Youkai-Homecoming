@@ -9,6 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
@@ -103,8 +104,7 @@ public final class CombatFlightClient {
 			return Vec3.ZERO;
 		}
 		boolean classic = isClassicLayout(mc, player.input);
-		boolean modifierHeld = classic ? ClassicControlClient.isFlightFocusKeyHeld(mc) : mc.options.keySprint.isDown();
-		double tier = CombatFlightMotion.speedTier(classic, modifierHeld);
+		double tier = speedTier(mc, classic);
 		int vertical = (player.input.jumping ? 1 : 0) - (player.input.shiftKeyDown ? 1 : 0);
 		Vec3 forward = CombatMouseMovementClient.getCameraHorizontalForward(mc, player);
 		boolean verticalArrows = classic && CombatMouseMovementClient.getFlightMode() == MouseMovementMode.VERTICAL;
@@ -118,5 +118,36 @@ public final class CombatFlightClient {
 		}
 		return CombatFlightMotion.displacement(keyboard.add(mouse), player.getAbilities().getFlyingSpeed(),
 				YHModConfig.COMMON.combatFlightSpeedMultiplier.get(), tier);
+	}
+
+	static boolean isLowSpeed(Minecraft mc, LocalPlayer player) {
+		return speedTier(mc, isClassicLayout(mc, player.input)) < 1.0;
+	}
+
+	private static double speedTier(Minecraft mc, boolean classic) {
+		boolean modifierHeld = classic ? ClassicControlClient.isFlightFocusKeyHeld(mc) : mc.options.keySprint.isDown();
+		return CombatFlightMotion.speedTier(classic, modifierHeld);
+	}
+
+	/** Drive the player aim used by vanilla and follow cameras during an explicit lock. */
+	public static void updateMouseFlightAim() {
+		Minecraft mc = Minecraft.getInstance();
+		LocalPlayer player = mc.player;
+		if (!usesManualFlight(player) || mc.screen != null || mc.isPaused() || !mc.isWindowActive()
+				|| !mc.mouseHandler.isMouseGrabbed() || CombatControlWheelOverlay.isOpen()
+				|| CombatControlWheelOverlay.isSelecting(player) || CombatMouseMovementClient.getFlightMode() == MouseMovementMode.OFF
+				|| CombatMouseMovementClient.isSuppressed()) return;
+		var target = dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient.confirmedPinnedTarget();
+		if (target == null) return;
+		Vec3 direction = target.getEyePosition().subtract(player.getEyePosition());
+		if (direction.lengthSqr() < 1.0E-8) return;
+		float yaw = player.getYRot();
+		if (direction.horizontalDistanceSqr() > 1.0E-8) {
+			float targetYaw = (float) Math.toDegrees(Mth.atan2(direction.z, direction.x)) - 90.0f;
+			yaw += Mth.wrapDegrees(targetYaw - yaw);
+		}
+		player.setYRot(yaw);
+		player.setYHeadRot(yaw);
+		player.setXRot((float) -Math.toDegrees(Mth.atan2(direction.y, direction.horizontalDistance())));
 	}
 }

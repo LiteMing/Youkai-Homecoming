@@ -299,16 +299,24 @@ public final class SpellCombatEntryTest {
 		check("a target just beyond the drawn bevel is outside the lock box",
 				SpellTargetMarkerRenderer.isInsideLockBox(86, 86, 100)
 						&& !SpellTargetMarkerRenderer.isInsideLockBox(87, 86, 100));
-		var vanillaAim = SpellTargetMarkerProjection.crosshairCenter(new Matrix4f(), 200, 100);
-		var offsetAim = SpellTargetMarkerProjection.crosshairCenter(new Matrix4f().translation(50, -15, -90), 200, 100);
+		var offsetAim = SpellTargetMarkerProjection.projectAim(
+				new Vec3(0.5, 0.3, -1), new Matrix4f(), new Matrix4f(), 200, 100);
 		var offsetTarget = SpellTargetMarkerProjection.project(
 				new Vec3(0.5, 0.3, -1), new Matrix4f(), new Matrix4f(), 200, 100, 20);
-		check("the vanilla GUI pose shifts the reticle center", vanillaAim.x == 100 && vanillaAim.y == 50
-				&& offsetAim.x == 150 && offsetAim.y == 35);
+		check("visual aim projects through the world camera", offsetAim != null && !offsetAim.offscreen()
+				&& offsetAim.x() == 150 && offsetAim.y() == 35);
 		check("the shifted box accepts targets around the shifted reticle",
 				offsetTarget != null && !offsetTarget.offscreen()
-						&& SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - offsetAim.x, offsetTarget.y() - offsetAim.y, 15)
-						&& !SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - vanillaAim.x, offsetTarget.y() - vanillaAim.y, 15));
+						&& SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - offsetAim.x(), offsetTarget.y() - offsetAim.y(), 15)
+						&& !SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - 100, offsetTarget.y() - 50, 15));
+		var edgeAim = SpellTargetMarkerProjection.projectAim(
+				new Vec3(2, 0.2, -1), new Matrix4f(), new Matrix4f(), 200, 100);
+		check("offscreen aim has an indicator at the nearest edge",
+				edgeAim != null && edgeAim.offscreen() && edgeAim.x() == 190 && edgeAim.y() == 40
+						&& edgeAim.directionX() == 1 && edgeAim.directionY() == 0);
+		check("aim behind the camera does not create a lock box",
+				SpellTargetMarkerProjection.projectAim(new Vec3(0, 0, 5), new Matrix4f(),
+						new Matrix4f().perspective((float) (Math.PI / 2), 2, 0.1f, 100), 200, 100) == null);
 
 		List<float[]> vertices = new ArrayList<>();
 		VertexConsumer output = (VertexConsumer) Proxy.newProxyInstance(SpellCombatEntryTest.class.getClassLoader(),

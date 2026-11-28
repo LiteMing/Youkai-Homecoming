@@ -26,7 +26,6 @@
 		"effect.VillagerMixin"
 	],
 	"client": [
-		"client.CombatCrosshairMixin",
 		"client.CombatFlightInputMixin",
 		"client.CombatFlightTravelMixin",
 		"client.CombatMouseHandlerMixin",

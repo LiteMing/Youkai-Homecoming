@@ -13,12 +13,16 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
@@ -38,8 +42,6 @@ public final class SpellTargetMarkerRenderer {
 							  boolean offscreen, boolean preLocked, boolean locked,
 							  int color, float distanceMeters) {}
 
-	private record WorldProjection(Vec3 camera, Matrix4f view, Matrix4f projection, float partialTick, boolean playerCamera) {}
-
 	private static final int DEFAULT_MARKER_COLOR = 0xB8DCE8F5;
 	private static final int DEFAULT_LOCK_COLOR = 0xF2F4CA64;
 	private static final int DEFAULT_CAST_ACCENT = 0xF5FF6B7A;
@@ -47,48 +49,60 @@ public final class SpellTargetMarkerRenderer {
 	private static final int RETICLE_ACTIVE_COLOR = 0xA8EAF4FF;
 	private static final long LOCK_SNAP_NANOS = 140_000_000L;
 	private static final long CAST_PULSE_NANOS = 200_000_000L;
+	private static final double AIM_TRACE_DISTANCE = 128.0;
 
-	@Nullable private static WorldProjection worldProjection;
-	@Nullable private static Vec2 crosshairCenter;
+	private static List<DrawMarker> frame = List.of();
+	@Nullable private static SpellTargetMarkerProjection.Marker reticleAim;
 	private static float focusBrightness;
 	private static long lastFrameNanos;
 
 	private SpellTargetMarkerRenderer() {
 	}
 
-	/** Camera integrations can translate the GUI pose before calling the vanilla crosshair. */
-	public static boolean captureCrosshair(GuiGraphics graphics) {
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public static void hideVanillaCrosshairInCombat(RenderGuiOverlayEvent.Pre event) {
+		if (event.getOverlay() != VanillaGuiOverlay.CROSSHAIR.type()) return;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.screen != null || mc.options.hideGui || !SpellTargetLockClient.isCombatActive(mc.player, mc)) return false;
-		crosshairCenter = SpellTargetMarkerProjection.crosshairCenter(
-				graphics.pose().last().pose(), graphics.guiWidth(), graphics.guiHeight());
-		return YHModConfig.CLIENT.combatReticleEnabled.get() && YHModConfig.CLIENT.combatReplaceVanillaCrosshair.get();
-	}
-
-	@SubscribeEvent
-	public static void captureWorldProjection(RenderLevelStageEvent event) {
-		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
-		Minecraft mc = Minecraft.getInstance();
-		worldProjection = SpellTargetLockClient.isCombatActive(mc.player, mc)
-				&& DanmakuClientState.canUseSpellAttacks(mc.player)
-				? new WorldProjection(event.getCamera().getPosition(), new Matrix4f(event.getPoseStack().last().pose()),
-						new Matrix4f(event.getProjectionMatrix()), event.getPartialTick(), event.getCamera().getEntity() == mc.player)
-				: null;
-	}
-
-	@SubscribeEvent
-	public static void finishHud(RenderGuiEvent.Post event) {
-		if (worldProjection != null) {
-			// A camera scene can suppress the entire overlay.
-			SpellTargetLockClient.updateLockBoxSelection(null, false);
+		if (mc.screen == null && !mc.options.hideGui && YHModConfig.CLIENT.combatReticleEnabled.get()
+				&& YHModConfig.CLIENT.combatReplaceVanillaCrosshair.get()
+				&& SpellTargetLockClient.isCombatActive(mc.player, mc)) {
+			event.setCanceled(true);
 		}
-		worldProjection = null;
-		crosshairCenter = null;
 	}
 
-	private static List<DrawMarker> projectTargets(Minecraft mc, WorldProjection world, @Nullable Vec2 aim,
-			int width, int height, float boxHalf, boolean showMarkers) {
+	@SubscribeEvent
+	public static void project(RenderLevelStageEvent event) {
+		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+		frame = List.of();
+		reticleAim = null;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.screen != null || !SpellTargetLockClient.isCombatActive(mc.player, mc)) {
+			SpellTargetLockClient.updateLockBoxSelection(null, false);
+			return;
+		}
+
+		int width = mc.getWindow().getGuiScaledWidth();
+		int height = mc.getWindow().getGuiScaledHeight();
+		Vec3 camera = event.getCamera().getPosition();
+		Matrix4f view = event.getPoseStack().last().pose();
+		Matrix4f projection = event.getProjectionMatrix();
+		float partialTick = event.getPartialTick();
+		boolean detached = event.getCamera().isDetached() || event.getCamera().getEntity() != mc.player;
+		reticleAim = detached
+				? SpellTargetMarkerProjection.projectAim(tracePlayerAim(mc, partialTick).subtract(camera),
+						view, projection, width, height)
+				: new SpellTargetMarkerProjection.Marker(width * 0.5f, height * 0.5f, 0, 0, false);
+		if (!DanmakuClientState.canUseSpellAttacks(mc.player)) {
+			SpellTargetLockClient.updateLockBoxSelection(null, false);
+			return;
+		}
+
+		var aim = reticleAim;
+		boolean canCapture = aim != null && !aim.offscreen();
+		float boxHalf = computeLockBoxHalfSize(width, height);
 		float padding = YHModConfig.CLIENT.combatMarkerEdgePadding.get();
+		boolean showMarkers = !mc.options.hideGui && YHModConfig.CLIENT.combatReticleEnabled.get()
+				&& SpellTargetLockClient.areCombatTargetMarkersEnabled();
 		boolean showOffscreen = YHModConfig.CLIENT.combatShowOffscreenIndicators.get();
 
 		var targets = SpellTargetLockClient.candidates();
@@ -108,14 +122,14 @@ public final class SpellTargetMarkerRenderer {
 			if (!SpellTargetLockClient.isEligibleTarget(mc.player, target)) continue;
 			boolean visible = mc.player.hasLineOfSight(target);
 			if (target != locked && !visible) continue;
-			Vec3 center = target.getPosition(world.partialTick()).add(0, target.getBbHeight() * 0.5, 0);
-			var marker = SpellTargetMarkerProjection.project(center.subtract(world.camera()), world.view(), world.projection(),
+			Vec3 center = target.getPosition(partialTick).add(0, target.getBbHeight() * 0.5, 0);
+			var marker = SpellTargetMarkerProjection.project(center.subtract(camera), view, projection,
 					width, height, padding);
 			if (marker == null) continue;
 
-			if (aim != null && visible && !marker.offscreen()) {
-				float dx = marker.x() - aim.x;
-				float dy = marker.y() - aim.y;
+			if (canCapture && visible && !marker.offscreen()) {
+				float dx = marker.x() - aim.x();
+				float dy = marker.y() - aim.y();
 				if (isInsideLockBox(dx, dy, boxHalf)) {
 					lockedInBox |= target == locked;
 					float centerDist = (float) Math.hypot(dx, dy);
@@ -133,7 +147,7 @@ public final class SpellTargetMarkerRenderer {
 		}
 
 		SpellTargetLockClient.updateLockBoxSelection(bestInBox, lockedInBox);
-		if (!showMarkers) return List.of();
+		if (!showMarkers) return;
 
 		List<DrawMarker> next = new ArrayList<>(projected.size());
 		DrawMarker lockedEntry = null;
@@ -149,31 +163,28 @@ public final class SpellTargetMarkerRenderer {
 		}
 		// Draw locked target last so it always stays crisp on top.
 		if (lockedEntry != null) next.add(lockedEntry);
-		return next;
+		frame = List.copyOf(next);
+	}
+
+	/** Trace visual aim independently of the camera and the player's interaction reach. */
+	private static Vec3 tracePlayerAim(Minecraft mc, float partialTick) {
+		var player = mc.player;
+		Vec3 start = player.getEyePosition(partialTick);
+		Vec3 end = start.add(player.getViewVector(partialTick).scale(AIM_TRACE_DISTANCE));
+		Vec3 blockHit = mc.level.clip(new ClipContext(start, end, ClipContext.Block.OUTLINE,
+				ClipContext.Fluid.NONE, player)).getLocation();
+		var entityHit = ProjectileUtil.getEntityHitResult(player, start, blockHit, new AABB(start, blockHit).inflate(1.0),
+				entity -> !entity.isSpectator() && entity.isPickable(), start.distanceToSqr(blockHit));
+		return entityHit == null ? blockHit : entityHit.getLocation();
 	}
 
 	public static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int width, int height) {
 		Minecraft mc = Minecraft.getInstance();
-		WorldProjection world = worldProjection;
-		worldProjection = null;
-		if (mc.screen != null || !SpellTargetLockClient.isCombatActive(mc.player, mc)) {
-			SpellTargetLockClient.updateLockBoxSelection(null, false);
-			return;
-		}
-		Vec2 aim = crosshairCenter;
-		if (aim == null && mc.options.hideGui && world != null && world.playerCamera()) {
-			aim = new Vec2(width * 0.5f, height * 0.5f);
-		}
-		boolean showReticle = !mc.options.hideGui && YHModConfig.CLIENT.combatReticleEnabled.get();
-		boolean marksEnabled = showReticle && SpellTargetLockClient.areCombatTargetMarkersEnabled();
+		if (mc.options.hideGui || mc.screen != null || !YHModConfig.CLIENT.combatReticleEnabled.get()
+				|| !SpellTargetLockClient.isCombatActive(mc.player, mc)) return;
+		var aim = reticleAim;
+		boolean marksEnabled = SpellTargetLockClient.areCombatTargetMarkersEnabled();
 		float boxHalf = computeLockBoxHalfSize(width, height);
-		List<DrawMarker> frame = List.of();
-		if (world != null && (aim != null || marksEnabled)) {
-			frame = projectTargets(mc, world, aim, width, height, boxHalf, marksEnabled);
-		} else {
-			SpellTargetLockClient.updateLockBoxSelection(null, false);
-		}
-		if (!showReticle) return;
 
 		long now = Util.getNanos();
 		float dt = lastFrameNanos == 0L ? 0.016f : Mth.clamp((now - lastFrameNanos) / 1_000_000_000f, 0.001f, 0.1f);
@@ -185,8 +196,8 @@ public final class SpellTargetMarkerRenderer {
 		float lockSnap = computeEaseOutRemaining(now, SpellTargetLockClient.lockAcquireNanos(), LOCK_SNAP_NANOS);
 		float castPulse = computeEaseOutRemaining(now, SpellTargetLockClient.castPulseNanos(), CAST_PULSE_NANOS);
 
-		float cx = aim == null ? width * 0.5f : aim.x;
-		float cy = aim == null ? height * 0.5f : aim.y;
+		float cx = width * 0.5f;
+		float cy = height * 0.5f;
 		int lockColor = parseColor(YHModConfig.CLIENT.combatLockColor.get(), DEFAULT_LOCK_COLOR);
 		int effectiveLockColor = castPulse > 0.01f ? lerpColor(lockColor, DEFAULT_CAST_ACCENT, castPulse * 0.55f) : lockColor;
 
@@ -195,8 +206,11 @@ public final class SpellTargetMarkerRenderer {
 		VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.guiOverlay());
 		Matrix4f pose = graphics.pose().last().pose();
 
-		if (aim != null) {
-			drawTacticalLockBox(buffer, pose, cx, cy, boxHalf, focusBrightness, castPulse, effectiveLockColor);
+		if (aim != null && !aim.offscreen()) {
+			drawTacticalLockBox(buffer, pose, aim.x(), aim.y(), boxHalf, focusBrightness, castPulse, effectiveLockColor);
+		} else if (aim != null && YHModConfig.CLIENT.combatReplaceVanillaCrosshair.get()) {
+			drawChevron(buffer, pose, aim.x(), aim.y(), aim.directionX(), aim.directionY(), 7.0f, 5.0f, 0x9910151E);
+			drawChevron(buffer, pose, aim.x(), aim.y(), aim.directionX(), aim.directionY(), 5.0f, 3.0f, RETICLE_ACTIVE_COLOR);
 		}
 
 		// 2. Entity markers & offscreen directional chevrons

@@ -13,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -27,21 +28,17 @@ import org.lwjgl.glfw.GLFW;
 public final class CombatControlWheelOverlay {
 
 	public enum Preset {
-		LEFT(-1, 0, MouseMovementMode.HORIZONTAL, "overhead", YHLangData.COMBAT_WHEEL_CLASSIC_H),
-		RIGHT(1, 0, MouseMovementMode.VERTICAL, "chase", YHLangData.COMBAT_WHEEL_CLASSIC_V),
-		UP(0, -1, MouseMovementMode.OFF, "overhead", YHLangData.COMBAT_WHEEL_CLASSIC_H),
-		DOWN(0, 1, MouseMovementMode.VERTICAL, "first_person", YHLangData.COMBAT_WHEEL_MODERN),
-		CENTER(0, 0, MouseMovementMode.OFF, "first_person", YHLangData.COMBAT_WHEEL_DEFAULT_CAMERA);
+		LEFT(MouseMovementMode.HORIZONTAL, "overhead", YHLangData.COMBAT_WHEEL_CLASSIC_H),
+		RIGHT(MouseMovementMode.VERTICAL, "chase", YHLangData.COMBAT_WHEEL_CLASSIC_V),
+		UP(MouseMovementMode.OFF, "overhead", YHLangData.COMBAT_WHEEL_CLASSIC_H),
+		DOWN(MouseMovementMode.VERTICAL, "first_person", YHLangData.COMBAT_WHEEL_MODERN),
+		CENTER(MouseMovementMode.OFF, "first_person", YHLangData.COMBAT_WHEEL_DEFAULT_CAMERA);
 
-		private final int column;
-		private final int row;
 		private final MouseMovementMode mouse;
 		private final ResourceLocation camera;
 		private final YHLangData cameraLabel;
 
-		Preset(int column, int row, MouseMovementMode mouse, String camera, YHLangData cameraLabel) {
-			this.column = column;
-			this.row = row;
+		Preset(MouseMovementMode mouse, String camera, YHLangData cameraLabel) {
 			this.mouse = mouse;
 			this.camera = new ResourceLocation("youkaishomecoming", camera);
 			this.cameraLabel = cameraLabel;
@@ -61,13 +58,9 @@ public final class CombatControlWheelOverlay {
 			"key.categories.youkaishomecoming"
 	);
 
-	private static final Preset[] PRESETS = Preset.values();
 	private static final float CURSOR_MAX_RADIUS = 44.0f;
 	private static final float DEADZONE_RADIUS = 11.0f;
 	private static final float CURSOR_SENSITIVITY = 0.28f;
-	private static final int FRAME_RADIUS = 52;
-	private static final int NODE_OFFSET = 32;
-	private static final int LABEL_OFFSET = FRAME_RADIUS + 8;
 
 	private static boolean open;
 	private static float cursorX;
@@ -142,48 +135,46 @@ public final class CombatControlWheelOverlay {
 		if (!open) return;
 		Minecraft mc = Minecraft.getInstance();
 		if (!allowed(mc, mc.player)) return;
-		Font font = gui.getFont();
-		int labelWidth = 0;
-		for (Preset preset : PRESETS) {
-			labelWidth = Math.max(labelWidth, font.width(preset.cameraLabel.get()));
-			labelWidth = Math.max(labelWidth, font.width(mouseLabel(preset.mouse)));
-		}
-		int halfWidth = LABEL_OFFSET + labelWidth + 8;
-		int halfHeight = LABEL_OFFSET + 2 * font.lineHeight + 6;
-		float scale = Math.min(1, Math.min(width * 0.5f / halfWidth, height * 0.5f / halfHeight));
+
+		float cx = width * 0.5f;
+		float cy = height * 0.5f;
+		float ringRadius = 42.0f;
+
 		graphics.flush();
 		gui.setupOverlayRenderState(true, false);
-		graphics.pose().pushPose();
-		graphics.pose().translate(width * 0.5, height * 0.5, 0);
-		graphics.pose().scale(scale, scale, 1);
-
 		VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.guiOverlay());
 		Matrix4f pose = graphics.pose().last().pose();
-		SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, 0, 0, FRAME_RADIUS, 0x9910141C);
-		SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, 0, 0, FRAME_RADIUS, 1.1f, 0x77DCE8F5);
-		float divider = FRAME_RADIUS * 0.5f;
-		SpellTargetMarkerRenderer.drawSegment(buffer, pose, -divider, -divider, divider, divider, 0.8f, 0x44DCE8F5);
-		SpellTargetMarkerRenderer.drawSegment(buffer, pose, divider, -divider, -divider, divider, 0.8f, 0x44DCE8F5);
 
-		if (hovered != Preset.CENTER) {
-			SpellTargetMarkerRenderer.drawSegment(buffer, pose, 0, 0, cursorX, cursorY, 1.0f, 0xCCF4CA64);
+		SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, cx, cy, ringRadius + 10.0f, 0x9910141C);
+		SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, cx, cy, ringRadius + 10.0f, 1.1f, 0x77DCE8F5);
+		SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, cx, cy, DEADZONE_RADIUS, 0.9f, 0x55DCE8F5);
+		float d = (ringRadius + 10.0f) * 0.5f;
+		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx - d, cy - d, cx + d, cy + d, 0.8f, 0x44DCE8F5);
+		SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx + d, cy - d, cx - d, cy + d, 0.8f, 0x44DCE8F5);
+
+		drawNode(buffer, pose, cx, cy - 29.0f, Preset.UP);
+		drawNode(buffer, pose, cx - 30.0f, cy, Preset.LEFT);
+		drawNode(buffer, pose, cx + 30.0f, cy, Preset.RIGHT);
+		drawNode(buffer, pose, cx, cy + 29.0f, Preset.DOWN);
+		drawNode(buffer, pose, cx, cy, Preset.CENTER);
+
+		if (Math.hypot(cursorX, cursorY) > 2.0f) {
+			SpellTargetMarkerRenderer.drawSegment(buffer, pose, cx, cy, cx + cursorX, cy + cursorY, 1.0f, 0xCCF4CA64);
 		}
-		for (Preset preset : PRESETS) {
-			drawNode(buffer, pose, preset);
-		}
-		if (hovered != Preset.CENTER) {
-			SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, cursorX, cursorY, 2.5f, 0xFFF4CA64);
-		}
+		SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, cx + cursorX, cy + cursorY, 2.5f, 0xFFF4CA64);
+
 		graphics.flush();
-		for (Preset preset : PRESETS) {
-			drawLabel(graphics, font, preset);
-		}
-		graphics.pose().popPose();
+
+		Font font = gui.getFont();
+		drawCenteredLabel(graphics, font, Preset.UP.cameraLabel.get(), cx, cy - ringRadius - 20.0f, hovered == Preset.UP);
+		drawSideLabel(graphics, font, Preset.LEFT.cameraLabel.get(), cx - ringRadius - 16.0f, cy - 3.5f, true, hovered == Preset.LEFT);
+		drawSideLabel(graphics, font, Preset.RIGHT.cameraLabel.get(), cx + ringRadius + 16.0f, cy - 3.5f, false, hovered == Preset.RIGHT);
+		drawCenteredLabel(graphics, font, Preset.DOWN.cameraLabel.get(), cx, cy + ringRadius + 14.0f, hovered == Preset.DOWN);
+		Component preview = YHLangData.COMBAT_WHEEL_FLIGHT_SUMMARY.get(mouseLabel(hovered.mouse), hovered.cameraLabel.get());
+		drawCenteredLabel(graphics, font, preview, cx, cy + ringRadius + 18.0f + font.lineHeight, true);
 	}
 
-	private static void drawNode(VertexConsumer buffer, Matrix4f pose, Preset preset) {
-		float x = preset.column * NODE_OFFSET;
-		float y = preset.row * NODE_OFFSET;
+	private static void drawNode(VertexConsumer buffer, Matrix4f pose, float x, float y, Preset preset) {
 		if (hovered == preset) {
 			SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, x, y, 7.0f, 0xE6F4CA64);
 			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 10.0f, 1.0f, 0xCCF4CA64);
@@ -191,38 +182,24 @@ public final class CombatControlWheelOverlay {
 			SpellTargetMarkerRenderer.drawSolidDiamond(buffer, pose, x, y, 4.5f, 0xCC7CE8FF);
 			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 7.0f, 0.9f, 0x88DCE8F5);
 		} else {
-			float radius = preset == Preset.CENTER ? DEADZONE_RADIUS : 5.0f;
-			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, radius, 1.0f, 0x88DCE8F5);
+			SpellTargetMarkerRenderer.drawHollowDiamond(buffer, pose, x, y, 5.0f, 1.0f, 0x88DCE8F5);
 		}
 	}
 
-	private static void drawLabel(GuiGraphics graphics, Font font, Preset preset) {
-		Component camera = preset.cameraLabel.get();
-		int color = hovered == preset ? 0xFFF4CA64 : 0xFFE5EDF5;
-		if (preset == Preset.CENTER) {
-			graphics.drawString(font, camera, -font.width(camera) / 2, 13, color, true);
-			return;
-		}
-
-		Component mouse = mouseLabel(preset.mouse);
-		int mouseWidth = font.width(mouse);
-		int cameraWidth = font.width(camera);
-		int step = font.lineHeight + 2;
-		int y = switch (preset) {
-			case UP -> -LABEL_OFFSET - 2 * step;
-			case DOWN -> LABEL_OFFSET;
-			default -> -step;
-		};
-		graphics.drawString(font, mouse, labelX(preset, mouseWidth), y, color, true);
-		graphics.drawString(font, camera, labelX(preset, cameraWidth), y + step, 0xFFB9C5D3, true);
+	private static void drawCenteredLabel(GuiGraphics graphics, Font font, Component text, float x, float y, boolean selected) {
+		drawLabel(graphics, font, text, x - font.width(text) * 0.5f, y, selected);
 	}
 
-	private static int labelX(Preset preset, int textWidth) {
-		return switch (preset) {
-			case LEFT -> -LABEL_OFFSET - textWidth;
-			case RIGHT -> LABEL_OFFSET;
-			default -> -textWidth / 2;
-		};
+	private static void drawSideLabel(GuiGraphics graphics, Font font, Component text, float anchorX, float y,
+									  boolean alignRight, boolean selected) {
+		drawLabel(graphics, font, text, alignRight ? anchorX - font.width(text) : anchorX, y, selected);
+	}
+
+	private static void drawLabel(GuiGraphics graphics, Font font, Component text, float x, float y, boolean selected) {
+		int w = font.width(text);
+		graphics.fill((int) (x - 4), (int) (y - 2), (int) (x + w + 4), (int) (y + font.lineHeight + 2),
+				selected ? 0xCC1A1E2A : 0x8810141C);
+		graphics.drawString(font, text, Mth.floor(x), Mth.floor(y), selected ? 0xFFF4CA64 : 0xCCDCE8F5, true);
 	}
 
 	public static Component flightModeLabel(MouseMovementMode mouse) {

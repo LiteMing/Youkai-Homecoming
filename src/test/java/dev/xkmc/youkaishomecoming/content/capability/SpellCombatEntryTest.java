@@ -299,6 +299,16 @@ public final class SpellCombatEntryTest {
 		check("a target just beyond the drawn bevel is outside the lock box",
 				SpellTargetMarkerRenderer.isInsideLockBox(86, 86, 100)
 						&& !SpellTargetMarkerRenderer.isInsideLockBox(87, 86, 100));
+		var vanillaAim = SpellTargetMarkerProjection.crosshairCenter(new Matrix4f(), 200, 100);
+		var offsetAim = SpellTargetMarkerProjection.crosshairCenter(new Matrix4f().translation(50, -15, -90), 200, 100);
+		var offsetTarget = SpellTargetMarkerProjection.project(
+				new Vec3(0.5, 0.3, -1), new Matrix4f(), new Matrix4f(), 200, 100, 20);
+		check("the vanilla GUI pose shifts the reticle center", vanillaAim.x == 100 && vanillaAim.y == 50
+				&& offsetAim.x == 150 && offsetAim.y == 35);
+		check("the shifted box accepts targets around the shifted reticle",
+				offsetTarget != null && !offsetTarget.offscreen()
+						&& SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - offsetAim.x, offsetTarget.y() - offsetAim.y, 15)
+						&& !SpellTargetMarkerRenderer.isInsideLockBox(offsetTarget.x() - vanillaAim.x, offsetTarget.y() - vanillaAim.y, 15));
 
 		List<float[]> vertices = new ArrayList<>();
 		VertexConsumer output = (VertexConsumer) Proxy.newProxyInstance(SpellCombatEntryTest.class.getClassLoader(),

@@ -361,7 +361,7 @@ The Alt wheel applies a preset during player-controlled hover flight in a
 danmaku session. Hold Alt, move the mouse toward an option, then release Alt.
 The center restores first-person mouse look. Left requests overhead
 horizontal movement, right requests chase view with vertical movement,
-up requests chase view with mouse look, and down requests first-person
+up requests overhead view with mouse look, and down requests first-person
 vertical movement. Wheel selections restore automatic keyboard selection.
 Client scripts can mix the same inputs through `YHStgClient`.
 

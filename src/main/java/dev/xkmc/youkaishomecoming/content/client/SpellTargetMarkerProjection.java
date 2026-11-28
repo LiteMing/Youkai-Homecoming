@@ -1,7 +1,9 @@
 package dev.xkmc.youkaishomecoming.content.client;
 
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /** Projects target centers into GUI coordinates and clamps offscreen directions to the frame. */
@@ -9,6 +11,11 @@ public final class SpellTargetMarkerProjection {
 	public record Marker(float x, float y, float directionX, float directionY, boolean offscreen) {}
 
 	private SpellTargetMarkerProjection() {}
+
+	public static Vec2 crosshairCenter(Matrix4fc guiPose, int width, int height) {
+		Vector3f center = guiPose.transformPosition(width * 0.5f, height * 0.5f, 0, new Vector3f());
+		return new Vec2(center.x, center.y);
+	}
 
 	public static Marker project(Vec3 relative, Matrix4fc view, Matrix4fc projection,
 			int width, int height, float padding) {

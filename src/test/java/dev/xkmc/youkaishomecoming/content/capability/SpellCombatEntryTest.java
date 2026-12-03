@@ -8,6 +8,8 @@ import dev.xkmc.l2library.init.L2LibraryConfig;
 import dev.xkmc.l2library.serial.config.PacketHandlerWithConfig;
 import dev.xkmc.l2serial.network.SimplePacketBase;
 import dev.xkmc.youkaishomecoming.compat.stg.StgCombatMode;
+import dev.xkmc.youkaishomecoming.compat.stg.YHStgApi;
+import dev.xkmc.youkaishomecoming.compat.stg.event.StgCombatEvent;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlRequestToServer;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChordTest;
@@ -20,6 +22,7 @@ import dev.xkmc.youkaishomecoming.compat.stg.YHStgClient;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenTrailAction;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
@@ -65,6 +68,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -79,13 +83,18 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityManager;
 import net.minecraftforge.common.capabilities.CapabilityToken;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.BusBuilder;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 import org.joml.Matrix4f;
@@ -112,6 +121,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Consumer;
 
 /** Headless selection/payment regressions; does not start a Forge server or test packet delivery. */
 public final class SpellCombatEntryTest {
@@ -120,6 +130,7 @@ public final class SpellCombatEntryTest {
 	private static int nextEntityId = 100;
 	private static DynamicSpellItem item;
 	private static TestBombItem bombItem;
+	private static SpellItem nativeSpell;
 
 	public static void main(String[] args) throws Exception {
 		if (args.length == 0) {
@@ -143,6 +154,8 @@ public final class SpellCombatEntryTest {
 		items.register(new ResourceLocation("yh_test", "spell"), item);
 		bombItem = new TestBombItem();
 		items.register(new ResourceLocation("yh_test", "bomb"), bombItem);
+		nativeSpell = new SpellItem(new Item.Properties(), TestItemSpell::new, false, () -> Items.PAPER);
+		items.register(new ResourceLocation("yh_test", "native_spell"), nativeSpell);
 		items.freeze();
 		BuiltInRegistries.ITEM.freeze();
 		if (Boolean.getBoolean("yh.test.targetHighlightOnly")) {
@@ -173,6 +186,7 @@ public final class SpellCombatEntryTest {
 		testCreativeCombatDamage();
 		testHitCleanupAndActiveCards();
 		testPvpLifeAndSound();
+		testCombatPerceptionEvents();
 		testPaintedCardBinding();
 		testPvpConfirmationAndSelectedTargets();
 		testPvpRosterAndLayout();
@@ -1271,14 +1285,106 @@ public final class SpellCombatEntryTest {
 		@Override public MobEffect get() { return MobEffects.MOVEMENT_SLOWDOWN; }
 	}
 
+	private static void testCombatPerceptionEvents() throws Exception {
+		TestPlayer player = player();
+		player.graze.setSpellPermissionOverride(4);
+		var level = (TestSessionLevel) player.testLevel;
+		TestSessionFairy fairy = allocate(TestSessionFairy.class);
+		fairy.setUUID(UUID.randomUUID());
+		fairy.testLevel = level;
+		fairy.health = 10;
+		fairy.setBoundingBox(new AABB(0, 0, 0, 1, 1, 1));
+		Field position = Entity.class.getDeclaredField("position");
+		position.setAccessible(true);
+		position.set(fairy, Vec3.ZERO);
+		Field targets = YoukaiEntity.class.getDeclaredField("targets");
+		targets.setAccessible(true);
+		targets.set(fairy, new YoukaiTargetContainer(fairy, 4));
+		level.entities = Map.of(player.getUUID(), player, fairy.getUUID(), fairy);
+		player.onAddedToWorld();
+		set(player.graze, "statusInitialized", true);
+		set(player.graze, "forcedDanmakuCombat", true);
+		setStatic(YHAttributes.class, "INITIAL_POWER", allocate(TestAttributeEntry.class));
+		level.gameRules = new GameRules();
+		level.gameRules.getRule(GameRules.RULE_SHOWDEATHMESSAGES).set(false, null);
+
+		List<StgCombatEvent.SessionStart> starts = new ArrayList<>();
+		List<StgCombatEvent.SpellDeclared> declarations = new ArrayList<>();
+		List<StgCombatEvent.Beaten> beaten = new ArrayList<>();
+		Consumer<StgCombatEvent.SessionStart> started = starts::add;
+		Consumer<StgCombatEvent.SpellDeclared> declared = declarations::add;
+		Consumer<StgCombatEvent.Beaten> settled = event -> {
+			check("settlement event sees the defeated side already beaten",
+					event.getDefeated().hasEffect(YHEffects.BEATEN.get()));
+			check("settlement event sees the session cleared", !player.graze.isInSession(fairy.getUUID()));
+			beaten.add(event);
+		};
+		// The headless runner skips Forge's event class transformer. Initialize
+		// the listener lists with real instances before registering typed listeners.
+		new net.minecraftforge.event.entity.EntityEvent(player).getListenerList();
+		new net.minecraftforge.event.entity.living.LivingEvent(player).getListenerList();
+		new net.minecraftforge.event.entity.player.PlayerEvent(player).getListenerList();
+		new StgCombatEvent.SessionStart(player, fairy, List.of(), List.of()).getListenerList();
+		new StgCombatEvent.SpellDeclared(player, fairy, Component.empty(), List.of(), List.of()).getListenerList();
+		new StgCombatEvent.Beaten(player, fairy, player, List.of(), List.of()).getListenerList();
+		IEventBus previous = MinecraftForge.EVENT_BUS;
+		IEventBus bus = BusBuilder.builder().build();
+		bus.addListener(EventPriority.NORMAL, false, StgCombatEvent.SessionStart.class, started);
+		bus.addListener(EventPriority.NORMAL, false, StgCombatEvent.SpellDeclared.class, declared);
+		bus.addListener(EventPriority.NORMAL, false, StgCombatEvent.Beaten.class, settled);
+		setStatic(MinecraftForge.class, "EVENT_BUS", bus);
+		try {
+			ItemStack stack = new ItemStack(nativeSpell).setHoverName(Component.literal("Test card"));
+			check("the native lock selects the real encounter target", ClassicControlService.setPlayerLockTarget(player, fairy));
+			player.graze.setBomb(0);
+			check("an unpaid cast may open a session but has no declaration", !YHStgApi.castSpell(player, stack)
+					&& starts.size() == 1
+					&& starts.get(0).getCause() == StgCombatEvent.StartCause.SPELL_TARGET
+					&& starts.get(0).getOpponent() == fairy && declarations.isEmpty());
+			player.graze.setBomb(5);
+			check("native cast declares the actual card and opponent before any projectile tick",
+					YHStgApi.castSpell(player, stack) && starts.size() == 1 && declarations.size() == 1
+					&& declarations.get(0).getSpellName().getString().equals("Test card")
+					&& declarations.get(0).getOpponent() == fairy);
+			player.graze.stopSession(fairy.getUUID());
+			check("ordinary exit has no beaten event", beaten.isEmpty());
+			player.graze.shouldHurt(fairy);
+			player.graze.shouldHurt(fairy);
+			check("consecutive player hits create one combat entry", starts.size() == 2
+					&& starts.get(1).getCause() == StgCombatEvent.StartCause.PLAYER_DANMAKU);
+			fairy.allowBeaten = false;
+			check("an NPC not allowed to enter beaten emits no settlement fact",
+					!GrazeHelper.tryDanmakuDefeat(player, fairy, null) && beaten.isEmpty());
+			fairy.setTargetAndInitSession(player);
+			check("native NPC entry immediately reports the confirmed opponent", starts.size() == 3
+					&& starts.get(2).getCause() == StgCombatEvent.StartCause.UNSPECIFIED
+					&& starts.get(2).getOpponent() == fairy);
+			fairy.allowBeaten = true;
+			check("NPC defeat emits exactly one confirmed settlement", GrazeHelper.tryDanmakuDefeat(player, fairy, null)
+					&& beaten.size() == 1 && beaten.get(0).getDefeated() == fairy
+					&& beaten.get(0).getFinalSource() == player);
+			fairy.beaten = false;
+			player.graze.initSession(fairy);
+			player.graze.defeat(fairy);
+			check("player defeat identifies the last source and pre-clear opponents", beaten.size() == 2
+					&& beaten.get(1).getDefeated() == player && beaten.get(1).getFinalSource() == fairy
+					&& beaten.get(1).getOpponents().equals(List.of(fairy)));
+		} finally {
+			ClassicControlService.clearAll();
+			setStatic(MinecraftForge.class, "EVENT_BUS", previous);
+		}
+	}
+
 	private static final class TestSessionLevel extends ServerLevel {
 		Map<UUID, Entity> entities;
 		net.minecraft.server.MinecraftServer server;
 		long time;
+		GameRules gameRules;
 		private TestSessionLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
 		@Override public net.minecraft.server.MinecraftServer getServer() { return server; }
 		@Override public Entity getEntity(UUID id) { return entities.get(id); }
 		@Override public long getGameTime() { return time; }
+		@Override public GameRules getGameRules() { return gameRules; }
 		@Override public List<Entity> getEntities(Entity except, AABB box, Predicate<? super Entity> predicate) {
 			if (entities == null) return List.of();
 			return entities.values().stream().filter(entity -> entity != except
@@ -1298,13 +1404,25 @@ public final class SpellCombatEntryTest {
 		TestSessionLevel testLevel;
 		float health;
 		boolean beaten;
+		boolean allowBeaten;
 		int resets;
 		private TestSessionFairy() { super(null, null); }
 		@Override public Level level() { return testLevel; }
 		@Override public boolean isAlive() { return health > 0; }
 		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
+		@Override public MobEffectInstance getEffect(MobEffect effect) { return null; }
+	@Override public boolean addEffect(MobEffectInstance effect, Entity source) { return beaten = effect.getEffect() == YHEffects.BEATEN.get(); }
+		@Override public boolean isBeaten() { return beaten; }
+		@Override public boolean canEnterBeatenState() { return allowBeaten; }
+		@Override public void beginDanmakuDefeat() { beaten = true; }
+		@Override public void setCombatProgress(float value) { health = value; }
+		@Override public double getAttributeValue(Attribute attribute) { return 10; }
+		@Override public void dropDanmakuDefeatLoot(Player winner, net.minecraft.world.damagesource.DamageSource source) {}
+		@Override public int eraseAllDanmakuAndCount(Player target) { return 0; }
+		@Override public void resetTarget(Player target) { targets.remove(target.getUUID()); }
 		@Override public LivingEntity getTarget() { return null; }
 		@Override public boolean shouldIgnore(LivingEntity entity) { return false; }
+		@Override public boolean isAlliedTo(Entity entity) { return entity == this; }
 		@Override public boolean canAttack(LivingEntity entity) { return entity.canBeSeenAsEnemy(); }
 		@Override public void resetCombatProgressForDanmakuSession() { health = 10; resets++; }
 		@Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float damage) {
@@ -1653,6 +1771,11 @@ public final class SpellCombatEntryTest {
 		@Override public boolean hasLineOfSight(Entity entity) { return entity == visibleTarget; }
 		@Override public boolean isShiftKeyDown() { return false; }
 		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
+		@Override public boolean addEffect(MobEffectInstance effect, Entity source) {
+			if (effect.getEffect() != YHEffects.BEATEN.get()) return false;
+			beaten = true;
+			return true;
+		}
 		@Override public ItemCooldowns getCooldowns() { return cooldowns; }
 		@Override public double getAttributeValue(Attribute attribute) { return 0; }
 		@Override public Vec3 position() { return testPosition; }

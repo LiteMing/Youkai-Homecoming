@@ -529,12 +529,18 @@ public class SpellContainer extends ConditionalToken {
 
 	public static void castSpell(ServerPlayer sp, Supplier<? extends ItemSpell> sup,
 			@Nullable LivingEntity target, @Nullable String cardKey) {
-		if (!SpellPermissionService.canCast(sp)) return;
+		tryCastSpell(sp, sup, target, cardKey);
+	}
+
+	public static boolean tryCastSpell(ServerPlayer sp, Supplier<? extends ItemSpell> sup,
+			@Nullable LivingEntity target, @Nullable String cardKey) {
+		if (!SpellPermissionService.canCast(sp)) return false;
 		ItemSpell spell = sup.get();
 		spell.start(sp, target);
 		SpellContainer data = get(sp);
 		data.spells.add(spell);
 		data.setActiveSpellCardKey(sp, cardKey);
+		return true;
 	}
 
 	@SerialClass.SerialField

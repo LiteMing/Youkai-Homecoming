@@ -101,9 +101,10 @@ public class SpellItem extends ProjectileWeaponItem implements ISpellItem {
 			if (consume && !SpellItemCost.tryPay(sp, 0)) {
 				return false;
 			}
-			SpellContainer.castSpell(sp, spell, target, GrazeHelper.spellCardKey(stack));
+			if (!SpellContainer.tryCastSpell(sp, spell, target, GrazeHelper.spellCardKey(stack))) return false;
 			SpellContainer.bindSourceCard(sp, stack, isSingleUse(stack));
 			GrazeHelper.onPlayerSpellCast(sp);
+			GrazeHelper.notifySpellDeclared(sp, target, stack);
 			if (cooldown) {
 				int cd = YHModConfig.COMMON.playerSpellCooldown.get();
 				sp.getCooldowns().addCooldown(this, cd);

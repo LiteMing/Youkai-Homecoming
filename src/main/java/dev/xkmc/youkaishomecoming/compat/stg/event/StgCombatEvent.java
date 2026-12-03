@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.compat.stg.event;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -51,15 +52,79 @@ public abstract class StgCombatEvent extends PlayerEvent {
 	 */
 	public static final class SessionStart extends StgCombatEvent {
 		private final LivingEntity opponent;
+		private final StartCause cause;
 
 		public SessionStart(ServerPlayer player, LivingEntity opponent,
 				List<UUID> opponentIds, List<LivingEntity> opponents) {
+			this(player, opponent, StartCause.UNSPECIFIED, opponentIds, opponents);
+		}
+
+		public SessionStart(ServerPlayer player, LivingEntity opponent, StartCause cause,
+				List<UUID> opponentIds, List<LivingEntity> opponents) {
 			super(player, opponentIds, opponents);
 			this.opponent = Objects.requireNonNull(opponent, "opponent");
+			this.cause = Objects.requireNonNull(cause, "cause");
 		}
 
 		public LivingEntity getOpponent() {
 			return opponent;
+		}
+
+		public StartCause getCause() {
+			return cause;
+		}
+	}
+
+	public enum StartCause {
+		UNSPECIFIED,
+		/** Target selection opened the session. A successful cast is reported by {@link SpellDeclared}. */
+		SPELL_TARGET,
+		NON_SPELL_TARGET,
+		PLAYER_DANMAKU,
+		YOUKAI_DANMAKU
+	}
+
+	/** A spell card was successfully activated against a Youkai in the player's STG session. */
+	public static final class SpellDeclared extends StgCombatEvent {
+		private final LivingEntity opponent;
+		private final Component spellName;
+
+		public SpellDeclared(ServerPlayer player, LivingEntity opponent, Component spellName,
+				List<UUID> opponentIds, List<LivingEntity> opponents) {
+			super(player, opponentIds, opponents);
+			this.opponent = Objects.requireNonNull(opponent, "opponent");
+			this.spellName = Objects.requireNonNull(spellName, "spellName").copy();
+		}
+
+		public LivingEntity getOpponent() {
+			return opponent;
+		}
+
+		public Component getSpellName() {
+			return spellName.copy();
+		}
+	}
+
+	/** A participant has newly entered the server-side beaten state after STG settlement. */
+	public static final class Beaten extends StgCombatEvent {
+		private final LivingEntity defeated;
+		@Nullable
+		private final LivingEntity finalSource;
+
+		public Beaten(ServerPlayer player, LivingEntity defeated, @Nullable LivingEntity finalSource,
+				List<UUID> opponentIds, List<LivingEntity> opponents) {
+			super(player, opponentIds, opponents);
+			this.defeated = Objects.requireNonNull(defeated, "defeated");
+			this.finalSource = finalSource;
+		}
+
+		public LivingEntity getDefeated() {
+			return defeated;
+		}
+
+		@Nullable
+		public LivingEntity getFinalSource() {
+			return finalSource;
 		}
 	}
 

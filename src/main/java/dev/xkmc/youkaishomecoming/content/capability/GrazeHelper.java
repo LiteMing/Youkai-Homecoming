@@ -6,6 +6,7 @@ import dev.xkmc.l2serial.network.SerialPacketBase;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.youkaishomecoming.compat.curios.CuriosManager;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
+import dev.xkmc.youkaishomecoming.compat.stg.event.StgCombatEvent;
 import dev.xkmc.youkaishomecoming.content.effect.BeatenEffect;
 import dev.xkmc.youkaishomecoming.content.entity.UntargetedPlayerSpellHostile;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
@@ -86,15 +87,21 @@ public class GrazeHelper {
 
 	@Nullable
 	public static LivingEntity resolveSpellTarget(Player player) {
+		return resolveSpellTarget(player, false);
+	}
+
+	@Nullable
+	public static LivingEntity resolveSpellTarget(Player player, boolean nonSpell) {
+		var cause = nonSpell ? StgCombatEvent.StartCause.NON_SPELL_TARGET : StgCombatEvent.StartCause.SPELL_TARGET;
 		LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
 		if (locked != null) {
-			addSession(player, locked);
+			addSession(player, locked, cause);
 			return locked;
 		}
 		LivingEntity target = getAimedSpellTarget(player);
 		if (isValidPlayerSpellTarget(player, target)) {
 			if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return null;
-			addSession(player, target);
+			addSession(player, target, cause);
 			return target;
 		}
 		target = getTarget(player);
@@ -242,13 +249,17 @@ public class GrazeHelper {
 	}
 
 	public static void addSession(Player player, LivingEntity target) {
+		addSession(player, target, StgCombatEvent.StartCause.UNSPECIFIED);
+	}
+
+	private static void addSession(Player player, LivingEntity target, StgCombatEvent.StartCause cause) {
 		if (player.level().isClientSide()) return;
 		if (!canReceiveDanmaku(player)) return;
 		var cap = GrazeCapability.HOLDER.get(player);
 		if (target instanceof YoukaiEntity e) {
 			if (isManualCombatMode() && !cap.isInDanmakuCombat()) return;
 			if (cap.isInSession(e.getUUID())) return;
-			cap.initSession(e);
+			cap.initSession(e, cause);
 			return;
 		}
 		if (target instanceof Player opponent) {
@@ -447,6 +458,16 @@ public class GrazeHelper {
 		GrazeCapability.HOLDER.get(player).startPlayerSpell();
 	}
 
+	/** Called after a card has been activated, before its first projectile tick. */
+	public static void notifySpellDeclared(ServerPlayer player, @Nullable LivingEntity target, ItemStack stack) {
+		if (!(target instanceof YoukaiEntity youkai)) return;
+		var cap = GrazeCapability.HOLDER.get(player);
+		if (youkai.level() != player.level() || !cap.isInSession(youkai.getUUID())) return;
+		var snap = cap.snapshotOpponents();
+		MinecraftForge.EVENT_BUS.post(new StgCombatEvent.SpellDeclared(player, youkai, stack.getHoverName(),
+				snap.ids(), snap.entities()));
+	}
+
 	/**
 	 * Spell-card-only gate used by ISpellItem implementations. Normal danmaku
 	 * and laser shots remain available during certification so the player can
@@ -486,19 +507,20 @@ public class GrazeHelper {
 	public static boolean tryDanmakuDefeat(Player player, YoukaiEntity e, DamageSource source) {
 		var cap = GrazeCapability.HOLDER.get(player);
 		boolean danmakuVictory = cap.isInSession(e.getUUID());
-		if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
-			var snap = cap.snapshotOpponents();
-			net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
-					new dev.xkmc.youkaishomecoming.compat.stg.event.StgCombatEvent.Victory(
-							sp, e, snap.ids(), snap.entities()));
+		var snap = cap.snapshotOpponents();
+		if (player instanceof ServerPlayer sp) {
+			MinecraftForge.EVENT_BUS.post(new StgCombatEvent.Victory(sp, e, snap.ids(), snap.entities()));
 			// Victory before session removal so listeners still see this Youkai in the snapshot.
 		}
+		boolean wasBeaten = e.isBeaten();
 		boolean defeated = danmakuVictory && BeatenEffect.tryApplyDanmakuDefeat(e);
 		if (defeated) {
 			e.dropDanmakuDefeatLoot(player, source);
 		}
-		cap.stopSession(e.getUUID(),
-				dev.xkmc.youkaishomecoming.compat.stg.event.StgCombatEvent.SessionEndReason.VICTORY);
+		cap.stopSession(e.getUUID(), StgCombatEvent.SessionEndReason.VICTORY);
+		if (defeated && !wasBeaten && player instanceof ServerPlayer sp) {
+			MinecraftForge.EVENT_BUS.post(new StgCombatEvent.Beaten(sp, e, sp, snap.ids(), snap.entities()));
+		}
 		return defeated;
 	}
 

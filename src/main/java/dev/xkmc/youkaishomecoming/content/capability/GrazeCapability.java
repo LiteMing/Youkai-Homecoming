@@ -675,6 +675,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	public void initSession(YoukaiEntity youkai) {
+		initSession(youkai, StgCombatEvent.StartCause.UNSPECIFIED);
+	}
+
+	void initSession(YoukaiEntity youkai, StgCombatEvent.StartCause cause) {
 		if (!GrazeHelper.canReceiveDanmaku(player) || !GrazeHelper.canReceiveDanmaku(youkai)) return;
 		if (youkai instanceof SpellCertificationEntity) return;
 		if (sessions.containsKey(youkai.getUUID())) return;
@@ -690,7 +694,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		dirty = true;
 		if (player instanceof ServerPlayer sp) {
 			OpponentSnapshot snap = snapshotOpponents(sp);
-			MinecraftForge.EVENT_BUS.post(new StgCombatEvent.SessionStart(sp, youkai, snap.ids(), snap.entities()));
+			MinecraftForge.EVENT_BUS.post(new StgCombatEvent.SessionStart(sp, youkai, cause, snap.ids(), snap.entities()));
 		}
 	}
 
@@ -745,11 +749,11 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (GrazeHelper.isManualCombatMode()) {
 				// Manual mode: only open/continue sessions while already in STG combat
 				if (!isInDanmakuCombat()) return true;
-				initSession(youkai);
+				initSession(youkai, StgCombatEvent.StartCause.PLAYER_DANMAKU);
 				return true;
 			}
 			if (youkai.targets.contains(player) || sessions.isEmpty()) {
-				initSession(youkai);
+				initSession(youkai, StgCombatEvent.StartCause.PLAYER_DANMAKU);
 				return true;
 			}
 			if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
@@ -820,7 +824,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			// Manual mode: never auto-enter from enemy danmaku alone
 			if (GrazeHelper.isManualCombatMode()) return false;
 			if (!GrazeHelper.canReceiveDanmaku(youkai) || !youkai.targets.contains(player)) return false;
-			initSession(youkai);
+			initSession(youkai, StgCombatEvent.StartCause.YOUKAI_DANMAKU);
 			return true;
 		}
 		if (source instanceof Mob mob && mob.getTarget() == player
@@ -1313,6 +1317,9 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (enteredBeaten && sp.level().getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)) {
 				var message = YHLangData.STG_DEFEAT.get(sp.getDisplayName());
 				sp.server.getPlayerList().broadcastSystemMessage(message, false);
+			}
+			if (enteredBeaten) {
+				MinecraftForge.EVENT_BUS.post(new StgCombatEvent.Beaten(sp, sp, fatalSource, snap.ids(), snap.entities()));
 			}
 			MinecraftForge.EVENT_BUS.post(new StgCombatEvent.Defeat(sp, fatalSource, snap.ids(), snap.entities()));
 			sync();

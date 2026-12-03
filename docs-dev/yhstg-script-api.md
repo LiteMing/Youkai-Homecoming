@@ -171,6 +171,30 @@ if (YHStg.castSpell(player)) {
 Certification no-Bomb/no-other-spell rules and Beaten/active-spell restrictions
 remain authoritative for script-triggered casts.
 
+## Server combat facts
+
+The Forge event bus publishes these notifications under
+`dev.xkmc.youkaishomecoming.compat.stg.event.StgCombatEvent`. `getEntity()` returns
+the player. `getOpponentIds()` and `getOpponents()` expose the opponent snapshot.
+
+- `SessionStart` fires when YH adds the opponent to the player's active sessions.
+  `getOpponent()` returns the Youkai. `getCause()` distinguishes `SPELL_TARGET`,
+  `NON_SPELL_TARGET`, `PLAYER_DANMAKU`, `YOUKAI_DANMAKU` and `UNSPECIFIED`.
+  `SPELL_TARGET` can precede payment and identifies the reason for session entry.
+- `SpellDeclared` fires after the card activates successfully with the Youkai
+  as a target in an active session, before projectile ticking. It works for
+  ordinary and scripted casts and exposes `getOpponent()` and `getSpellName()`.
+- `Beaten` fires after the player or Youkai newly enters the beaten state during
+  STG settlement. `getDefeated()` identifies the participant and
+  `getFinalSource()` gives the final attacker when available. Opponent snapshots
+  are captured before settlement clears targets. An ordinary session exit or
+  spell segment break has no `Beaten` notification.
+
+Existing `Victory` and `Defeat` listeners retain their dispatch points. A
+consumer that needs confirmed beaten state should subscribe to `Beaten`.
+CreatureChat's `cchat_yh_combat_perception.js` consumes these three facts using
+its optional Forge event bridge.
+
 ## Spell-card completion events (0.22.1)
 
 The server posts `dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent`

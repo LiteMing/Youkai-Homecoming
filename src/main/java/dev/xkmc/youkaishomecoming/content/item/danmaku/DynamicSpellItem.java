@@ -593,7 +593,7 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 			}
 		}
 
-		LivingEntity target = GrazeHelper.resolveSpellTarget(player);
+		LivingEntity target = GrazeHelper.resolveSpellTarget(player, nonSpell);
 
 		if (player instanceof ServerPlayer sp) {
 			boolean hasDurationOverride = stack.hasTag() && stack.getTag().contains(TAG_DURATION);
@@ -637,7 +637,7 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 			proxy.init(sp, def, duration, target, certifiedPlan, durationOverride, certifiedStack,
 					SpellPermissionService.effectiveLevel(sp));
 			if (nonSpell) proxy.bindNonSpellBudget(getRank(stack));
-			sp.serverLevel().addFreshEntity(proxy);
+			boolean spawned = sp.serverLevel().addFreshEntity(proxy);
 			SpellContainer.trackProxy(sp, proxy, cardKey);
 			SpellContainer.bindSourceCard(sp, stack, singleUse);
 			if (lastSpell) {
@@ -647,6 +647,7 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 				GrazeCapability.HOLDER.get(sp).setActiveNonSpellCard(cardKey);
 			} else {
 				GrazeHelper.onPlayerSpellCast(sp);
+				if (spawned) GrazeHelper.notifySpellDeclared(sp, target, stack);
 			}
 			// certified cards show the player-use spell bar: a fraction of the
 			// certification HP (boss bar); misses shrink it instead of costing life

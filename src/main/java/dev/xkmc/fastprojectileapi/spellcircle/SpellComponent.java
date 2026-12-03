@@ -22,8 +22,11 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @SerialClass
@@ -57,29 +60,36 @@ public class SpellComponent {
 
 	@OnlyIn(Dist.CLIENT)
 	public void render(RenderHandle handle) {
+		if (!handle.beginComponentRender(this)) {
+			return;
+		}
 		handle.matrix.pushPose();
-		for (Stroke stroke : strokes) {
-			stroke.render(handle);
-		}
-		// Item sprites and text glyphs draw with their own render types, which ends the
-		// batch holding the circle's vertex consumer. Re-acquire before any further
-		// stroke drawing (nested layers, child components, the progress ring).
-		if (!items.isEmpty()) {
-			for (ItemLayer item : items) {
-				item.render(handle);
+		try {
+			for (Stroke stroke : strokes) {
+				stroke.render(handle);
 			}
-			handle.reacquireBuilder();
-		}
-		if (!texts.isEmpty()) {
-			for (TextLayer text : texts) {
-				text.render(handle);
+			// Item sprites and text glyphs draw with their own render types, which ends the
+			// batch holding the circle's vertex consumer. Re-acquire before any further
+			// stroke drawing (nested layers, child components, the progress ring).
+			if (!items.isEmpty()) {
+				for (ItemLayer item : items) {
+					item.render(handle);
+				}
+				handle.reacquireBuilder();
 			}
-			handle.reacquireBuilder();
+			if (!texts.isEmpty()) {
+				for (TextLayer text : texts) {
+					text.render(handle);
+				}
+				handle.reacquireBuilder();
+			}
+			for (Layer layer : layers) {
+				layer.render(handle);
+			}
+		} finally {
+			handle.matrix.popPose();
+			handle.endComponentRender(this);
 		}
-		for (Layer layer : layers) {
-			layer.render(handle);
-		}
-		handle.matrix.popPose();
 	}
 
 	public void invalidateCache() {
@@ -310,26 +320,32 @@ public class SpellComponent {
 			float a = get(rotation, handle, 0);
 			double r = get(radius, handle, 0);
 			float al = handle.alpha;
-			if (alpha != null) {
-				handle.alpha *= alpha.get(handle.tick);
-			}
 			handle.matrix.pushPose();
-			handle.matrix.translate(0, 0, z);
-			handle.matrix.scale(s, s, s);
-			for (SpellComponent child : _children) {
-				if (child == null) {
-					a += 360f / n;
-					continue;
+			try {
+				if (alpha != null) {
+					handle.alpha *= alpha.get(handle.tick);
 				}
-				handle.matrix.pushPose();
-				handle.matrix.mulPose(Axis.ZP.rotationDegrees(a));
-				handle.matrix.translate(r, 0, 0);
-				child.render(handle);
+				handle.matrix.translate(0, 0, z);
+				handle.matrix.scale(s, s, s);
+				for (SpellComponent child : _children) {
+					if (child == null) {
+						a += 360f / n;
+						continue;
+					}
+					handle.matrix.pushPose();
+					try {
+						handle.matrix.mulPose(Axis.ZP.rotationDegrees(a));
+						handle.matrix.translate(r, 0, 0);
+						child.render(handle);
+					} finally {
+						handle.matrix.popPose();
+					}
+					a += 360f / n;
+				}
+			} finally {
 				handle.matrix.popPose();
-				a += 360f / n;
+				handle.alpha = al;
 			}
-			handle.matrix.popPose();
-			handle.alpha = al;
 		}
 
 		public void invalidateCache() {
@@ -597,6 +613,8 @@ public class SpellComponent {
 	@OnlyIn(Dist.CLIENT)
 	public static class RenderHandle {
 
+		private static final int MAX_COMPONENT_DEPTH = 64;
+
 		public final PoseStack matrix;
 		public final MultiBufferSource buffer;
 		private final RenderType type;
@@ -609,6 +627,8 @@ public class SpellComponent {
 		public final int light;
 
 		public float alpha = 1;
+		private final Set<SpellComponent> componentPath = Collections.newSetFromMap(new IdentityHashMap<>());
+		private int componentDepth;
 
 		public RenderHandle(PoseStack matrix, MultiBufferSource buffer, RenderType type, float tick, int light) {
 			this.matrix = matrix;
@@ -630,6 +650,20 @@ public class SpellComponent {
 		 */
 		public void reacquireBuilder() {
 			this.builder = buffer.getBuffer(type);
+		}
+
+		boolean beginComponentRender(SpellComponent component) {
+			if (componentDepth >= MAX_COMPONENT_DEPTH || !componentPath.add(component)) {
+				return false;
+			}
+			componentDepth++;
+			return true;
+		}
+
+		void endComponentRender(SpellComponent component) {
+			if (componentPath.remove(component)) {
+				componentDepth--;
+			}
 		}
 	}
 

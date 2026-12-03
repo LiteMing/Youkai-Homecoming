@@ -12,8 +12,10 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.List;
 
 /** CPU-side render contract checks; does not create a window or validate shader output. */
 public final class SpellCircleRenderPipelineTest {
@@ -32,6 +34,7 @@ public final class SpellCircleRenderPipelineTest {
 		check(type.mode() == VertexFormat.Mode.QUADS, "quad geometry");
 		check(type.outline().isEmpty(), "no added outline pass");
 		check(type.format().getVertexSize() == 36, "expected entity attribute offsets");
+		verifyRecursiveComponentGuard(type);
 		for (boolean rotated : new boolean[]{false, true}) {
 			for (float alpha : new float[]{1.0f, 0.5f, 0.15f}) {
 				verifyStroke(type, rotated, alpha, false);
@@ -39,6 +42,49 @@ public final class SpellCircleRenderPipelineTest {
 			}
 		}
 		System.out.println("SpellCircleRenderPipelineTest passed: " + checks + " checks (no GPU validation)");
+	}
+
+	private static void verifyRecursiveComponentGuard(RenderType type) throws ReflectiveOperationException {
+		PoseStack pose = new PoseStack();
+		SpellComponent.RenderHandle handle = new SpellComponent.RenderHandle(pose, ignored -> null, type, 0, 0);
+		RenderProbe self = new RenderProbe();
+		link(self, self);
+		PoseStack.Pose initialPose = pose.last();
+		self.render(handle);
+		check(self.renderCalls == 2, "cyclic child is stopped at its back-edge");
+		check(pose.last() == initialPose, "cyclic render restores the pose stack");
+		check(handle.beginComponentRender(self), "component leaves the render path after a cycle");
+		handle.endComponentRender(self);
+
+		RenderProbe[] chain = new RenderProbe[66];
+		for (int i = 0; i < chain.length; i++) {
+			chain[i] = new RenderProbe();
+			if (i > 0) link(chain[i - 1], chain[i]);
+		}
+		chain[0].render(handle);
+		check(chain[64].renderCalls == 1 && chain[65].renderCalls == 0,
+				"component recursion stops at the 64-level limit");
+		check(handle.beginComponentRender(chain[0]), "component leaves the render path after depth limit");
+		handle.endComponentRender(chain[0]);
+	}
+
+	private static void link(SpellComponent parent, SpellComponent child) throws ReflectiveOperationException {
+		SpellComponent.Layer layer = new SpellComponent.Layer();
+		layer.children.add("test:child");
+		Field children = SpellComponent.Layer.class.getDeclaredField("_children");
+		children.setAccessible(true);
+		children.set(layer, List.of(child));
+		parent.layers.add(layer);
+	}
+
+	private static final class RenderProbe extends SpellComponent {
+		private int renderCalls;
+
+		@Override
+		public void render(RenderHandle handle) {
+			renderCalls++;
+			super.render(handle);
+		}
 	}
 
 	private static void verifyStroke(RenderType type, boolean rotated, float alpha, boolean progress) {

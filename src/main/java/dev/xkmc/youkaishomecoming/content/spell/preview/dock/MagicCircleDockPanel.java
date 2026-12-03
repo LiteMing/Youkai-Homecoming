@@ -672,15 +672,15 @@ public class MagicCircleDockPanel implements DockPanel {
 				value -> setResourceValue(value, "radius", "amplitude", 44));
 		resourceRadiusPeriodBox = fieldRow(font, "Radius Period", fmt(periodOf(layout.radius, 0)),
 				value -> setResourceValue(value, "radius", "period", 44));
-		resourceAngleBox = fieldRow(font, "Start Angle", fmt(valueOf(layout.angle, 0)),
+		resourceAngleBox = fieldRow(font, "Start Angle (°)", fmt(valueOf(layout.angle, 0)),
 				value -> setResourceValue(value, "angle", "value", 0));
-		resourceAngleSpeedBox = fieldRow(font, "Angular Speed", fmt(deltaOf(layout.angle, 0)),
+		resourceAngleSpeedBox = fieldRow(font, "Angle Speed (°/t)", fmt(deltaOf(layout.angle, 0)),
 				value -> setResourceValue(value, "angle", "delta", 0));
-		resourceAngleAmplitudeBox = fieldRow(font, "Angle Swing", fmt(amplitudeOf(layout.angle, 0)),
+		resourceAngleAmplitudeBox = fieldRow(font, "Angle Swing (°)", fmt(amplitudeOf(layout.angle, 0)),
 				value -> setResourceValue(value, "angle", "amplitude", 0));
-		resourceAnglePeriodBox = fieldRow(font, "Angle Period", fmt(periodOf(layout.angle, 0)),
+		resourceAnglePeriodBox = fieldRow(font, "Angle Period (t)", fmt(periodOf(layout.angle, 0)),
 				value -> setResourceValue(value, "angle", "period", 0));
-		resourceArcBox = fieldRow(font, "Slot Arc", fmt(layout.arc), this::setResourceArc);
+		resourceArcBox = fieldRow(font, "Slot Arc (°)", fmt(layout.arc), this::setResourceArc);
 	}
 
 	private void buildStrokeSection(Font font) {
@@ -708,7 +708,7 @@ public class MagicCircleDockPanel implements DockPanel {
 				text -> setStrokeInt(text, "rune"));
 		strokeZBox = fieldRow(font, "Z", fmt(stroke == null ? 0 : stroke.z),
 				text -> setStrokeFloat(text, "z"));
-		strokeAngleBox = fieldRow(font, "Angle", fmt(stroke == null ? 0 : stroke.angle),
+		strokeAngleBox = fieldRow(font, "Start Angle (°)", fmt(stroke == null ? 0 : (float) Math.toDegrees(stroke.angle)),
 				text -> setStrokeFloat(text, "angle"));
 	}
 
@@ -733,7 +733,7 @@ public class MagicCircleDockPanel implements DockPanel {
 				text -> setItemValue(text, "z", 0));
 		itemScaleBox = fieldRow(font, "Scale", fmt(valueOf(item == null ? null : item.scale, 16)),
 				text -> setItemValue(text, "scale", 16));
-		itemRotationBox = fieldRow(font, "Rot", fmt(valueOf(item == null ? null : item.rotation, 0)),
+		itemRotationBox = fieldRow(font, "Rot (°)", fmt(valueOf(item == null ? null : item.rotation, 0)),
 				text -> setItemValue(text, "rotation", 0));
 		itemAlphaBox = fieldRow(font, "Alpha", fmt(valueOf(item == null ? null : item.alpha, 1)),
 				text -> setItemValue(text, "alpha", 1));
@@ -755,7 +755,7 @@ public class MagicCircleDockPanel implements DockPanel {
 		textColorBox = fieldRow(font, "Color", currentTextColor(), this::setTextColor);
 		textScaleBox = fieldRow(font, "Scale", fmt(valueOf(text == null ? null : text.scale, 1)),
 				value -> setTextValue(value, "scale", 1));
-		textRotationBox = fieldRow(font, "Rot", fmt(valueOf(text == null ? null : text.rotation, 0)),
+		textRotationBox = fieldRow(font, "Rot (°)", fmt(valueOf(text == null ? null : text.rotation, 0)),
 				value -> setTextValue(value, "rotation", 0));
 		textAlphaBox = fieldRow(font, "Alpha", fmt(valueOf(text == null ? null : text.alpha, 1)),
 				value -> setTextValue(value, "alpha", 1));
@@ -763,7 +763,7 @@ public class MagicCircleDockPanel implements DockPanel {
 		// Arc Radius 0 = 直排；仅环绕模式才需要跨度与朝向，所以这两行按需出现。
 		textRadiusBox = fieldRow(font, "Arc Radius", fmt(text == null ? 0 : text.radius), this::setTextRadius);
 		if (text != null && text.radius > 0) {
-			textArcSpanBox = fieldRow(font, "Arc Span", fmt(text.arc_span), this::setTextArcSpan);
+			textArcSpanBox = fieldRow(font, "Arc Span (°)", fmt(text.arc_span), this::setTextArcSpan);
 			buttonRow(new ButtonSpec(text.flip ? "Read: Inward" : "Read: Outward", 110, this::toggleTextFlip));
 		} else {
 			textArcSpanBox = null;
@@ -793,9 +793,9 @@ public class MagicCircleDockPanel implements DockPanel {
 		layerChildrenBox = fieldRow(font, "Children", currentLayerChildren(), this::setLayerChildren);
 		layerRadiusBox = fieldRow(font, "Radius", fmt(valueOf(layer == null ? null : layer.radius, 0)),
 				text -> setLayerValue(text, "radius", 0));
-		layerRotationBox = fieldRow(font, "Rot", fmt(valueOf(layer == null ? null : layer.rotation, 0)),
+		layerRotationBox = fieldRow(font, "Rot (°)", fmt(valueOf(layer == null ? null : layer.rotation, 0)),
 				text -> setLayerValue(text, "rotation", 0));
-		layerRotationSpeedBox = fieldRow(font, "Rot Speed", fmt(deltaOf(layer == null ? null : layer.rotation, 0)),
+		layerRotationSpeedBox = fieldRow(font, "Rot Speed (°/t)", fmt(deltaOf(layer == null ? null : layer.rotation, 0)),
 				this::setLayerRotationSpeed);
 		layerScaleBox = fieldRow(font, "Scale", fmt(valueOf(layer == null ? null : layer.scale, 1)),
 				text -> setLayerValue(text, "scale", 1));
@@ -924,7 +924,7 @@ public class MagicCircleDockPanel implements DockPanel {
 		if (strokeCycleBox != null) strokeCycleBox.setValue(String.valueOf(stroke == null ? 1 : stroke.cycle));
 		if (strokeRuneBox != null) strokeRuneBox.setValue(String.valueOf(stroke == null ? 0 : stroke.rune));
 		if (strokeZBox != null) strokeZBox.setValue(fmt(stroke == null ? 0 : stroke.z));
-		if (strokeAngleBox != null) strokeAngleBox.setValue(fmt(stroke == null ? 0 : stroke.angle));
+		if (strokeAngleBox != null) strokeAngleBox.setValue(fmt(stroke == null ? 0 : (float) Math.toDegrees(stroke.angle)));
 		SpellComponent.ItemLayer item = currentItem();
 		if (itemIdBox != null) itemIdBox.setValue(item == null ? "minecraft:air" : item.item);
 		if (itemXBox != null) itemXBox.setValue(fmt(valueOf(item == null ? null : item.x_offset, 0)));
@@ -1623,7 +1623,7 @@ public class MagicCircleDockPanel implements DockPanel {
 		} else if ("z".equals(field)) {
 			stroke.z = value;
 		} else if ("angle".equals(field)) {
-			stroke.angle = value;
+			stroke.angle = (float) Math.toRadians(value);
 		}
 		onComponentEdited("Stroke changed");
 	}

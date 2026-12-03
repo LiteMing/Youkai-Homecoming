@@ -35,6 +35,7 @@ public final class SpellCircleRenderPipelineTest {
 		check(type.outline().isEmpty(), "no added outline pass");
 		check(type.format().getVertexSize() == 36, "expected entity attribute offsets");
 		verifyRecursiveComponentGuard(type);
+		verifyColorModes(type);
 		for (boolean rotated : new boolean[]{false, true}) {
 			for (float alpha : new float[]{1.0f, 0.5f, 0.15f}) {
 				verifyStroke(type, rotated, alpha, false);
@@ -42,6 +43,64 @@ public final class SpellCircleRenderPipelineTest {
 			}
 		}
 		System.out.println("SpellCircleRenderPipelineTest passed: " + checks + " checks (no GPU validation)");
+	}
+
+	private static void verifyColorModes(RenderType type) {
+		BufferBuilder gradientBuffer = new BufferBuilder(256);
+		gradientBuffer.begin(type.mode(), type.format());
+		SpellComponent.RenderHandle gradientHandle = new SpellComponent.RenderHandle(
+				new PoseStack(), ignored -> gradientBuffer, type, 0, 0);
+		SpellComponent.Stroke gradient = new SpellComponent.Stroke();
+		gradient.vertex = 4;
+		gradient.cycle = 1;
+		gradient.radius = 16;
+		gradient.width = 2;
+		gradient.color = "#FF0000";
+		gradient.color_mode = "gradient";
+		gradient.color_palette.add("#FF0000");
+		gradient.color_palette.add("#0000FF");
+		gradient.render(gradientHandle);
+		BufferBuilder.RenderedBuffer gradientVertices = gradientBuffer.end();
+		try {
+			ByteBuffer data = gradientVertices.vertexBuffer().order(ByteOrder.nativeOrder());
+			check(packedColor(data, 0) == 0xFFFF0000, "gradient begins at its first palette color");
+			check(packedColor(data, 2) == 0xFFBF003F, "gradient interpolates between stroke segments");
+			check(packedColor(data, 14) == 0xFF0000FF, "gradient ends at its last palette color");
+		} finally {
+			gradientVertices.release();
+		}
+
+		BufferBuilder cycleBuffer = new BufferBuilder(256);
+		cycleBuffer.begin(type.mode(), type.format());
+		SpellComponent.RenderHandle cycleHandle = new SpellComponent.RenderHandle(
+				new PoseStack(), ignored -> cycleBuffer, type, 5, 0);
+		SpellComponent.Stroke cycle = new SpellComponent.Stroke();
+		cycle.vertex = 4;
+		cycle.cycle = 1;
+		cycle.radius = 16;
+		cycle.width = 2;
+		cycle.color = "#FF0000";
+		cycle.color_mode = "cycle";
+		cycle.color_interval = 5;
+		cycle.color_palette.add("#FF0000");
+		cycle.color_palette.add("#0000FF");
+		cycle.render(cycleHandle);
+		BufferBuilder.RenderedBuffer cycleVertices = cycleBuffer.end();
+		try {
+			ByteBuffer data = cycleVertices.vertexBuffer().order(ByteOrder.nativeOrder());
+			check(packedColor(data, 0) == 0xFF0000FF && packedColor(data, 15) == 0xFF0000FF,
+					"cycle selects a uniform palette color by tick interval");
+		} finally {
+			cycleVertices.release();
+		}
+	}
+
+	private static int packedColor(ByteBuffer data, int vertex) {
+		int offset = vertex * 36 + 12;
+		return (data.get(offset + 3) & 255) << 24
+				| (data.get(offset) & 255) << 16
+				| (data.get(offset + 1) & 255) << 8
+				| data.get(offset + 2) & 255;
 	}
 
 	private static void verifyRecursiveComponentGuard(RenderType type) throws ReflectiveOperationException {

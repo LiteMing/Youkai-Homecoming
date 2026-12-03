@@ -16,6 +16,8 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -123,21 +126,70 @@ public class SpellComponent {
 	static int parseColor(@Nullable String color) {
 		if (color == null) return -1;
 		String str = color.trim();
+		boolean prefixed = false;
 		if (str.startsWith("#")) {
+			prefixed = true;
 			str = str.substring(1);
 		}
 		if (str.startsWith("0x") || str.startsWith("0X")) {
+			prefixed = true;
 			str = str.substring(2);
 		}
-		if (str.isEmpty()) return -1;
-		try {
-			if (str.length() <= 6) {
-				return 0xff000000 | Integer.parseUnsignedInt(str, 16);
+		if (!str.isEmpty()) {
+			try {
+				if (str.length() <= 6) {
+					return 0xff000000 | Integer.parseUnsignedInt(str, 16);
+				}
+				return Integer.parseUnsignedInt(str, 16);
+			} catch (NumberFormatException ignored) {
 			}
-			return Integer.parseUnsignedInt(str, 16);
-		} catch (NumberFormatException e) {
+		}
+		if (!prefixed) {
+			try {
+				return 0xff000000 | DyeColor.valueOf(str.toUpperCase(Locale.ROOT)).getFireworkColor();
+			} catch (IllegalArgumentException ignored) {
+			}
+		}
+		return -1;
+	}
+
+	@OnlyIn(Dist.CLIENT)
+	private static int[] resolveColorPalette(String color, @Nullable List<String> palette) {
+		if (palette == null || palette.isEmpty()) {
+			return new int[]{parseColor(color)};
+		}
+		int[] resolved = new int[palette.size()];
+		for (int i = 0; i < palette.size(); i++) {
+			resolved[i] = parseColor(palette.get(i));
+		}
+		return resolved;
+	}
+
+	@OnlyIn(Dist.CLIENT)
+	private static int sampleColor(int[] palette, String mode, int interval, float tick, float position) {
+		if (palette.length == 0) {
 			return -1;
 		}
+		if ("cycle".equals(mode) && palette.length > 1) {
+			long step = (long) Math.floor(tick / Math.max(1, interval));
+			return palette[(int) Math.floorMod(step, palette.length)];
+		}
+		if (!"gradient".equals(mode) || palette.length == 1) {
+			return palette[0];
+		}
+		float scaled = Math.max(0, Math.min(1, position)) * (palette.length - 1);
+		int start = Math.min(palette.length - 2, (int) scaled);
+		float amount = scaled - start;
+		return interpolateColor(palette[start], palette[start + 1], amount);
+	}
+
+	@OnlyIn(Dist.CLIENT)
+	private static int interpolateColor(int from, int to, float amount) {
+		int alpha = Mth.floor(Mth.lerp(amount, from >>> 24, to >>> 24));
+		int red = Mth.floor(Mth.lerp(amount, from >> 16 & 0xff, to >> 16 & 0xff));
+		int green = Mth.floor(Mth.lerp(amount, from >> 8 & 0xff, to >> 8 & 0xff));
+		int blue = Mth.floor(Mth.lerp(amount, from & 0xff, to & 0xff));
+		return alpha << 24 | red << 16 | green << 8 | blue;
 	}
 
 	/** Scale a packed ARGB colour's alpha channel by {@code alpha}. */
@@ -203,6 +255,15 @@ public class SpellComponent {
 		public String color;
 
 		@SerialClass.SerialField
+		public String color_mode = "constant";
+
+		@SerialClass.SerialField
+		public ArrayList<String> color_palette = new ArrayList<>();
+
+		@SerialClass.SerialField
+		public int color_interval = 1;
+
+		@SerialClass.SerialField
 		public float width, radius, z, angle;
 
 		@OnlyIn(Dist.CLIENT)
@@ -210,11 +271,16 @@ public class SpellComponent {
 			float da = (float) Math.PI * 2 * cycle / vertex;
 			float a = angle;
 			float w = width / (float) Math.cos(da / 2);
-			int col = getColor();
+			int[] palette = getColorPalette();
 			float dv = (rune > 0 ? 8 : 1) / 128f;
 			float du = (int) (Math.PI * 2 * radius * cycle / width * 8) / 8f / vertex * dv;
 			for (int i = 0; i < vertex; i++) {
-				rect(handle, a + da * i, da, radius, w, z, col, i * du, rune == 0 ? 0 : (rune - 1) * dv, du, dv);
+				float start = i / (float) vertex;
+				float end = (i + 1) / (float) vertex;
+				int startColor = sampleColor(palette, color_mode, color_interval, handle.tick, start);
+				int endColor = sampleColor(palette, color_mode, color_interval, handle.tick, end);
+				rect(handle, a + da * i, da, radius, w, z, startColor, endColor,
+						i * du, rune == 0 ? 0 : (rune - 1) * dv, du, dv);
 			}
 
 		}
@@ -227,11 +293,16 @@ public class SpellComponent {
 			float a = angle;
 			float w = width / (float) Math.cos(da / 2);
 			int count = Math.min(vertex, Math.max(1, (int) Math.ceil(vertex * Math.min(1, progress))));
-			int col = getColor();
+			int[] palette = getColorPalette();
 			float dv = (rune > 0 ? 8 : 1) / 128f;
 			float du = (int) (Math.PI * 2 * radius * cycle / width * 8) / 8f / vertex * dv;
 			for (int i = 0; i < count; i++) {
-				rect(handle, a + da * i, da, radius, w, z, col, i * du, rune == 0 ? 0 : (rune - 1) * dv, du, dv);
+				float start = i / (float) vertex;
+				float end = (i + 1) / (float) vertex;
+				int startColor = sampleColor(palette, color_mode, color_interval, handle.tick, start);
+				int endColor = sampleColor(palette, color_mode, color_interval, handle.tick, end);
+				rect(handle, a + da * i, da, radius, w, z, startColor, endColor,
+						i * du, rune == 0 ? 0 : (rune - 1) * dv, du, dv);
 			}
 		}
 
@@ -243,7 +314,7 @@ public class SpellComponent {
 			end = Math.max(start, Math.min(1, end));
 			int first = Math.max(0, (int) Math.floor(vertex * start));
 			int last = Math.min(vertex, Math.max(first + 1, (int) Math.ceil(vertex * end)));
-			int col = getColor();
+			int[] palette = getColorPalette();
 			float dv = (rune > 0 ? 8 : 1) / 128f;
 			float du = (int) (Math.PI * 2 * radius * cycle / width * 8) / 8f / vertex * dv;
 			float direction = cycle < 0 ? -1 : 1;
@@ -254,24 +325,28 @@ public class SpellComponent {
 				float a = angle + (float) (Math.PI * 2) * direction * left;
 				float segmentDa = (float) (Math.PI * 2) * direction * (right - left);
 				float segmentWidth = width / (float) Math.cos(segmentDa / 2);
-				rect(handle, a, segmentDa, radius, segmentWidth, z, col, i * du,
+				int startColor = sampleColor(palette, color_mode, color_interval, handle.tick, left);
+				int endColor = sampleColor(palette, color_mode, color_interval, handle.tick, right);
+				rect(handle, a, segmentDa, radius, segmentWidth, z, startColor, endColor, i * du,
 						rune == 0 ? 0 : (rune - 1) * dv, du, dv);
 			}
 		}
 
 		@OnlyIn(Dist.CLIENT)
-		private int getColor() {
-			return parseColor(color);
+		private int[] getColorPalette() {
+			return resolveColorPalette(color,
+					"gradient".equals(color_mode) || "cycle".equals(color_mode) ? color_palette : null);
 		}
 
 		@OnlyIn(Dist.CLIENT)
-		private static void rect(RenderHandle handle, float a, float da, float r, float w, float z, int col, float u, float v, float du, float dv) {
+		private static void rect(RenderHandle handle, float a, float da, float r, float w, float z,
+				int startColor, int endColor, float u, float v, float du, float dv) {
 			float inner = r - w / 2;
 			float outer = r + w / 2;
-			vertex(handle, a, inner, z, col, u, v);
-			vertex(handle, a, outer, z, col, u, v + dv);
-			vertex(handle, a + da, outer, z, col, u + du, v + dv);
-			vertex(handle, a + da, inner, z, col, u + du, v);
+			vertex(handle, a, inner, z, startColor, u, v);
+			vertex(handle, a, outer, z, startColor, u, v + dv);
+			vertex(handle, a + da, outer, z, endColor, u + du, v + dv);
+			vertex(handle, a + da, inner, z, endColor, u + du, v);
 		}
 
 		@OnlyIn(Dist.CLIENT)
@@ -472,6 +547,15 @@ public class SpellComponent {
 		@SerialClass.SerialField
 		public String color;
 
+		@SerialClass.SerialField
+		public String color_mode = "constant";
+
+		@SerialClass.SerialField
+		public ArrayList<String> color_palette = new ArrayList<>();
+
+		@SerialClass.SerialField
+		public int color_interval = 1;
+
 		/** Extra advance inserted after every glyph, in circle units. */
 		@SerialClass.SerialField
 		public float char_spacing;
@@ -506,10 +590,11 @@ public class SpellComponent {
 				return;
 			}
 			float a = handle.alpha * get(alpha, handle, 1);
-			int col = withAlpha(parseColor(color), a);
-			if ((col >>> 24) == 0) {
+			if (a <= 0) {
 				return;
 			}
+			int[] palette = resolveColorPalette(color,
+					"gradient".equals(color_mode) || "cycle".equals(color_mode) ? color_palette : null);
 			Font font = Minecraft.getInstance().font;
 			String[] glyphs = GlyphRuns.split(text);
 			if (glyphs.length == 0) {
@@ -519,29 +604,34 @@ public class SpellComponent {
 			handle.matrix.translate(get(x_offset, handle, 0), get(y_offset, handle, 0), get(z_offset, handle, 0));
 			handle.matrix.mulPose(Axis.ZP.rotationDegrees(get(rotation, handle, 0)));
 			if (radius > 0) {
-				renderArc(handle, font, glyphs, s, col);
+				renderArc(handle, font, glyphs, s, palette, a);
 			} else {
-				renderStraight(handle, font, glyphs, s, col);
+				renderStraight(handle, font, glyphs, s, palette, a);
 			}
 			handle.matrix.popPose();
 		}
 
 		@OnlyIn(Dist.CLIENT)
-		private void renderStraight(RenderHandle handle, Font font, String[] glyphs, float s, int col) {
+		private void renderStraight(RenderHandle handle, Font font, String[] glyphs, float s, int[] palette, float alpha) {
 			float total = totalAdvance(font, glyphs, s);
 			float x = -total / 2;
-			for (String glyph : glyphs) {
+			float travelled = 0;
+			for (int i = 0; i < glyphs.length; i++) {
+				String glyph = glyphs[i];
 				float advance = advance(font, glyph, s);
+				float position = total > 0 ? (travelled + advance / 2) / total : 0.5f;
+				int color = withAlpha(sampleColor(palette, color_mode, color_interval, handle.tick, position), alpha);
 				handle.matrix.pushPose();
 				handle.matrix.translate(x + advance / 2, 0, 0);
-				drawGlyph(handle, font, glyph, s, col);
+				drawGlyph(handle, font, glyph, s, color);
 				handle.matrix.popPose();
 				x += advance;
+				travelled += advance;
 			}
 		}
 
 		@OnlyIn(Dist.CLIENT)
-		private void renderArc(RenderHandle handle, Font font, String[] glyphs, float s, int col) {
+		private void renderArc(RenderHandle handle, Font font, String[] glyphs, float s, int[] palette, float alpha) {
 			float total = totalAdvance(font, glyphs, s);
 			if (total <= 0) {
 				return;
@@ -553,14 +643,16 @@ public class SpellComponent {
 			float start = -direction * span / 2;
 			float quarter = flip ? 90 : -90;
 			float travelled = 0;
-			for (String glyph : glyphs) {
+			for (int i = 0; i < glyphs.length; i++) {
+				String glyph = glyphs[i];
 				float advance = advance(font, glyph, s);
 				float centre = (travelled + advance / 2) / total;
+				int color = withAlpha(sampleColor(palette, color_mode, color_interval, handle.tick, centre), alpha);
 				handle.matrix.pushPose();
 				handle.matrix.mulPose(Axis.ZP.rotation(start + direction * span * centre));
 				handle.matrix.translate(radius, 0, 0);
 				handle.matrix.mulPose(Axis.ZP.rotationDegrees(quarter));
-				drawGlyph(handle, font, glyph, s, col);
+				drawGlyph(handle, font, glyph, s, color);
 				handle.matrix.popPose();
 				travelled += advance;
 			}

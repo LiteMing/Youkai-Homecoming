@@ -26,6 +26,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -36,6 +37,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -111,6 +113,8 @@ public class MagicCircleDockPanel implements DockPanel {
 	private EditBox idBox;
 	private EditBox previewSizeBox;
 	private EditBox strokeColorBox;
+	private EditBox strokeColorPaletteBox;
+	private EditBox strokeColorIntervalBox;
 	private EditBox strokeRadiusBox;
 	private EditBox strokeWidthBox;
 	private EditBox strokeVertexBox;
@@ -127,6 +131,8 @@ public class MagicCircleDockPanel implements DockPanel {
 	private EditBox itemAlphaBox;
 	private EditBox textContentBox;
 	private EditBox textColorBox;
+	private EditBox textColorPaletteBox;
+	private EditBox textColorIntervalBox;
 	private EditBox textScaleBox;
 	private EditBox textRotationBox;
 	private EditBox textAlphaBox;
@@ -695,7 +701,19 @@ public class MagicCircleDockPanel implements DockPanel {
 			return;
 		}
 		SpellComponent.Stroke stroke = currentStroke();
-		strokeColorBox = fieldRow(font, "Color", currentStrokeColor(), this::setStrokeColor);
+		if (stroke != null) {
+			buttonRow(new ButtonSpec(colorModeButton(stroke.color_mode), 110, this::cycleStrokeColorMode));
+			if ("constant".equals(normalizedColorMode(stroke.color_mode))) {
+				strokeColorBox = fieldRow(font, "Color", currentStrokeColor(), this::setStrokeColor);
+			} else {
+				strokeColorPaletteBox = fieldRow(font, "Color Stops", colorPaletteText(stroke.color, stroke.color_palette),
+						this::setStrokeColorPalette);
+				if ("cycle".equals(normalizedColorMode(stroke.color_mode))) {
+					strokeColorIntervalBox = fieldRow(font, "Color Interval (t)", String.valueOf(Math.max(1, stroke.color_interval)),
+							this::setStrokeColorInterval);
+				}
+			}
+		}
 		strokeRadiusBox = fieldRow(font, "Radius", fmt(stroke == null ? 48 : stroke.radius),
 				text -> setStrokeFloat(text, "radius"));
 		strokeWidthBox = fieldRow(font, "Width", fmt(stroke == null ? 2 : stroke.width),
@@ -752,7 +770,19 @@ public class MagicCircleDockPanel implements DockPanel {
 		}
 		SpellComponent.TextLayer text = currentText();
 		textContentBox = fieldRow(font, "Text", text == null ? "" : text.text, this::setTextContent);
-		textColorBox = fieldRow(font, "Color", currentTextColor(), this::setTextColor);
+		if (text != null) {
+			buttonRow(new ButtonSpec(colorModeButton(text.color_mode), 110, this::cycleTextColorMode));
+			if ("constant".equals(normalizedColorMode(text.color_mode))) {
+				textColorBox = fieldRow(font, "Color", currentTextColor(), this::setTextColor);
+			} else {
+				textColorPaletteBox = fieldRow(font, "Color Stops", colorPaletteText(text.color, text.color_palette),
+						this::setTextColorPalette);
+				if ("cycle".equals(normalizedColorMode(text.color_mode))) {
+					textColorIntervalBox = fieldRow(font, "Color Interval (t)", String.valueOf(Math.max(1, text.color_interval)),
+							this::setTextColorInterval);
+				}
+			}
+		}
 		textScaleBox = fieldRow(font, "Scale", fmt(valueOf(text == null ? null : text.scale, 1)),
 				value -> setTextValue(value, "scale", 1));
 		textRotationBox = fieldRow(font, "Rot (°)", fmt(valueOf(text == null ? null : text.rotation, 0)),
@@ -917,7 +947,9 @@ public class MagicCircleDockPanel implements DockPanel {
 		}
 		if (previewSizeBox != null) previewSizeBox.setValue(fmt(previewSize));
 		SpellComponent.Stroke stroke = currentStroke();
-		if (strokeColorBox != null) strokeColorBox.setValue(stroke == null || stroke.color == null ? "0xFFFFFFFF" : stroke.color);
+		if (strokeColorBox != null) strokeColorBox.setValue(currentStrokeColor());
+		if (strokeColorPaletteBox != null) strokeColorPaletteBox.setValue(stroke == null ? "" : colorPaletteText(stroke.color, stroke.color_palette));
+		if (strokeColorIntervalBox != null) strokeColorIntervalBox.setValue(String.valueOf(stroke == null ? 1 : Math.max(1, stroke.color_interval)));
 		if (strokeRadiusBox != null) strokeRadiusBox.setValue(fmt(stroke == null ? 48 : stroke.radius));
 		if (strokeWidthBox != null) strokeWidthBox.setValue(fmt(stroke == null ? 2 : stroke.width));
 		if (strokeVertexBox != null) strokeVertexBox.setValue(String.valueOf(stroke == null ? 64 : stroke.vertex));
@@ -936,6 +968,8 @@ public class MagicCircleDockPanel implements DockPanel {
 		SpellComponent.TextLayer text = currentText();
 		if (textContentBox != null) textContentBox.setValue(text == null ? "" : text.text);
 		if (textColorBox != null) textColorBox.setValue(currentTextColor());
+		if (textColorPaletteBox != null) textColorPaletteBox.setValue(text == null ? "" : colorPaletteText(text.color, text.color_palette));
+		if (textColorIntervalBox != null) textColorIntervalBox.setValue(String.valueOf(text == null ? 1 : Math.max(1, text.color_interval)));
 		if (textScaleBox != null) textScaleBox.setValue(fmt(valueOf(text == null ? null : text.scale, 1)));
 		if (textRotationBox != null) textRotationBox.setValue(fmt(valueOf(text == null ? null : text.rotation, 0)));
 		if (textAlphaBox != null) textAlphaBox.setValue(fmt(valueOf(text == null ? null : text.alpha, 1)));
@@ -1357,6 +1391,39 @@ public class MagicCircleDockPanel implements DockPanel {
 		return text == null || text.color == null ? "0xFFFFFFFF" : text.color;
 	}
 
+	private void cycleTextColorMode() {
+		SpellComponent.TextLayer text = currentText();
+		if (text == null) return;
+		text.color_mode = nextColorMode(text.color_mode);
+		if (!"constant".equals(text.color_mode)) {
+			text.color_palette = initialColorPalette(text.color, text.color_palette);
+		}
+		rebuildWidgets();
+		onComponentEdited("Text color mode changed");
+	}
+
+	private void setTextColorPalette(String value) {
+		SpellComponent.TextLayer text = currentText();
+		if (text == null) return;
+		ArrayList<String> palette = parseColorPalette(value);
+		if (palette == null) {
+			setStatus("Invalid color list", 0xFFFF8888);
+			return;
+		}
+		text.color_palette = palette;
+		text.color = palette.get(0);
+		onComponentEdited("Text colors changed");
+	}
+
+	private void setTextColorInterval(String value) {
+		SpellComponent.TextLayer text = currentText();
+		if (text == null) return;
+		int interval = parseInt(value, -1);
+		if (interval < 1) return;
+		text.color_interval = interval;
+		onComponentEdited("Text color interval changed");
+	}
+
 	private void setTextContent(String value) {
 		SpellComponent.TextLayer text = currentText();
 		if (text == null) return;
@@ -1372,6 +1439,7 @@ public class MagicCircleDockPanel implements DockPanel {
 			return;
 		}
 		text.color = value;
+		if (text.color_palette != null && !text.color_palette.isEmpty()) text.color_palette.set(0, value);
 		onComponentEdited("Text color changed");
 	}
 
@@ -1608,7 +1676,41 @@ public class MagicCircleDockPanel implements DockPanel {
 			return;
 		}
 		stroke.color = text;
+		if (stroke.color_palette != null && !stroke.color_palette.isEmpty()) stroke.color_palette.set(0, text);
 		onComponentEdited("Stroke color changed");
+	}
+
+	private void cycleStrokeColorMode() {
+		SpellComponent.Stroke stroke = currentStroke();
+		if (stroke == null) return;
+		stroke.color_mode = nextColorMode(stroke.color_mode);
+		if (!"constant".equals(stroke.color_mode)) {
+			stroke.color_palette = initialColorPalette(stroke.color, stroke.color_palette);
+		}
+		rebuildWidgets();
+		onComponentEdited("Stroke color mode changed");
+	}
+
+	private void setStrokeColorPalette(String value) {
+		SpellComponent.Stroke stroke = currentStroke();
+		if (stroke == null) return;
+		ArrayList<String> palette = parseColorPalette(value);
+		if (palette == null) {
+			setStatus("Invalid color list", 0xFFFF8888);
+			return;
+		}
+		stroke.color_palette = palette;
+		stroke.color = palette.get(0);
+		onComponentEdited("Stroke colors changed");
+	}
+
+	private void setStrokeColorInterval(String value) {
+		SpellComponent.Stroke stroke = currentStroke();
+		if (stroke == null) return;
+		int interval = parseInt(value, -1);
+		if (interval < 1) return;
+		stroke.color_interval = interval;
+		onComponentEdited("Stroke color interval changed");
 	}
 
 	private void setStrokeFloat(String text, String field) {
@@ -2203,6 +2305,11 @@ public class MagicCircleDockPanel implements DockPanel {
 		if (text == null || text.isBlank()) {
 			return false;
 		}
+		try {
+			DyeColor.valueOf(text.trim().toUpperCase(Locale.ROOT));
+			return true;
+		} catch (IllegalArgumentException ignored) {
+		}
 		String raw = normalizeHexColor(text);
 		if (raw == null || raw.length() > 8) {
 			return false;
@@ -2213,6 +2320,56 @@ public class MagicCircleDockPanel implements DockPanel {
 		} catch (NumberFormatException ignored) {
 			return false;
 		}
+	}
+
+	private static ArrayList<String> parseColorPalette(String text) {
+		if (text == null) return null;
+		String[] entries = text.split(",", -1);
+		if (entries.length < 2) return null;
+		ArrayList<String> palette = new ArrayList<>(entries.length);
+		for (String entry : entries) {
+			String color = entry.trim();
+			if (!isValidColor(color)) return null;
+			palette.add(color);
+		}
+		return palette;
+	}
+
+	private static String colorPaletteText(String color, @Nullable List<String> palette) {
+		if (palette != null && palette.size() >= 2) {
+			return String.join(", ", palette);
+		}
+		return (color == null ? "0xFFFFFFFF" : color) + ", #FF40A0F0";
+	}
+
+	private static ArrayList<String> initialColorPalette(String color, @Nullable List<String> palette) {
+		if (palette != null && palette.size() >= 2) {
+			return new ArrayList<>(palette);
+		}
+		ArrayList<String> initial = new ArrayList<>(2);
+		initial.add(color == null ? "0xFFFFFFFF" : color);
+		initial.add("#FF40A0F0");
+		return initial;
+	}
+
+	private static String normalizedColorMode(@Nullable String mode) {
+		return "gradient".equals(mode) || "cycle".equals(mode) ? mode : "constant";
+	}
+
+	private static String nextColorMode(@Nullable String mode) {
+		return switch (normalizedColorMode(mode)) {
+			case "constant" -> "gradient";
+			case "gradient" -> "cycle";
+			default -> "constant";
+		};
+	}
+
+	private static String colorModeButton(@Nullable String mode) {
+		return "Color: " + switch (normalizedColorMode(mode)) {
+			case "gradient" -> "Gradient";
+			case "cycle" -> "Cycle";
+			default -> "Constant";
+		};
 	}
 
 	@Nullable

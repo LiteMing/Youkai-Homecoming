@@ -76,8 +76,7 @@ public class ItemLaserEntity extends YHBaseLaserEntity implements ItemSupplier, 
 		if (!(mover instanceof TargetPosMover targetMover)) {
 			return;
 		}
-		// Mirror the per-tick pipeline so stateful movers (Composite/Homing/Layered)
-		// sample the same live state they would on the first real tick.
+		// Sample the initial path without running the first tick's gameplay decisions.
 		mover.prepare(this);
 		MoverInfo.OwnerInfo ownerInfo = snapshotOwnerInfo(getOwner());
 		Vec3 originalVelocity = getDeltaMovement();
@@ -106,8 +105,8 @@ public class ItemLaserEntity extends YHBaseLaserEntity implements ItemSupplier, 
 	}
 
 	@Override
-	protected void prepareMoveState() {
-		if (mover != null) mover.prepare(this);
+	protected void prepareMoveState(int moveTick) {
+		if (mover != null) mover.prepare(this, moveTick);
 	}
 
 	protected ProjectileMovement updateVelocity(Vec3 vec, Vec3 pos) {

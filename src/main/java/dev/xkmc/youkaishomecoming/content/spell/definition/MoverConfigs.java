@@ -1,13 +1,16 @@
 package dev.xkmc.youkaishomecoming.content.spell.definition;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.mover.*;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.phys.Vec3;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,8 +81,7 @@ public class MoverConfigs {
 
 	private static String formatFormulaNumber(double value) {
 		if (!Double.isFinite(value)) return "0";
-		if (value == (long) value) return Long.toString((long) value);
-		return Double.toString(value);
+		return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
 	}
 
 	private static double getNumber(NumberProvider provider, SpellContext ctx) {
@@ -884,18 +886,33 @@ public class MoverConfigs {
 		}
 	}
 
-	public record TracingConfig(NumberProvider speed) implements MoverConfig {
+	public record TracingConfig(NumberProvider speed, boolean retarget, TracingMover.OffsetSpace offsetSpace,
+								String offsetX, String offsetY, String offsetZ) implements MoverConfig {
+		private static final Codec<String> OFFSET = Codec.either(Codec.STRING, Codec.DOUBLE)
+				.xmap(value -> value.map(s -> s, MoverConfigs::formatFormulaNumber), Either::left);
 		public static final Codec<TracingConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.fieldOf("speed").forGetter(TracingConfig::speed)).apply(i, TracingConfig::new));
+				NumberProvider.CODEC.fieldOf("speed").forGetter(TracingConfig::speed),
+				Codec.BOOL.optionalFieldOf("retarget", true).forGetter(TracingConfig::retarget),
+				StringRepresentable.fromEnum(TracingMover.OffsetSpace::values)
+						.optionalFieldOf("offset_space", TracingMover.OffsetSpace.WORLD).forGetter(TracingConfig::offsetSpace),
+				OFFSET.optionalFieldOf("offset_x", "0").forGetter(TracingConfig::offsetX),
+				OFFSET.optionalFieldOf("offset_y", "0").forGetter(TracingConfig::offsetY),
+				OFFSET.optionalFieldOf("offset_z", "0").forGetter(TracingConfig::offsetZ)
+		).apply(i, TracingConfig::new));
+
+		public TracingConfig(NumberProvider speed) {
+			this(speed, true, TracingMover.OffsetSpace.WORLD, "0", "0", "0");
+		}
 
 		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
 			return create(origin, velocity, velocity, origin.add(velocity.normalize().scale(GrazeHelper.SPELL_TARGET_RANGE)), origin);
 		}
 		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 direction, Vec3 target, Vec3 caster) {
-			return new TracingMover(getNumber(speed, null), target, null);
+			return create(null, origin, velocity, direction, target, caster);
 		}
 		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 direction, Vec3 target, Vec3 caster) {
-			return new TracingMover(getNumber(speed, ctx), target, ctx.holder().targetEntity());
+			return new TracingMover(getNumber(speed, ctx), target, origin, ctx == null ? null : ctx.holder(),
+					retarget, offsetSpace, bindFormula(offsetX, ctx), bindFormula(offsetY, ctx), bindFormula(offsetZ, ctx));
 		}
 	}
 

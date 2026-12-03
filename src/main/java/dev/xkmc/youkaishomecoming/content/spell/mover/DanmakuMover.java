@@ -13,6 +13,11 @@ public abstract class DanmakuMover {
 	public void prepare(MoverOwner owner) {
 	}
 
+	/** Prepares the movement that will actually run at the given local tick. */
+	public void prepare(MoverOwner owner, int tick) {
+		prepare(owner);
+	}
+
 	public abstract ProjectileMovement move(MoverInfo info);
 
 }

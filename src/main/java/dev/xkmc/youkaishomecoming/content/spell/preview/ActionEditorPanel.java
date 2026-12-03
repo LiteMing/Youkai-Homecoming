@@ -10,6 +10,7 @@ import dev.xkmc.youkaishomecoming.content.spell.client.SpellTitleRenderer;
 import dev.xkmc.youkaishomecoming.content.spell.condition.*;
 import dev.xkmc.youkaishomecoming.content.spell.definition.*;
 import dev.xkmc.youkaishomecoming.content.spell.mover.FormulaExpr;
+import dev.xkmc.youkaishomecoming.content.spell.mover.TracingMover;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellMovementDirective;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
@@ -2789,6 +2790,9 @@ public class ActionEditorPanel {
 	 * make sense as sub-movers.
 	 */
 	private static final String[] SUB_MOVER_TYPES = {"acceleration", "deceleration", "rotate", "polar", "composite", "layered", "zero", "bezier", "multi_bezier", "spline", "formula", "orbital", "translate"};
+	private static final String[] COMPOSITE_MOVER_TYPES = java.util.stream.Stream
+			.concat(java.util.Arrays.stream(SUB_MOVER_TYPES), java.util.stream.Stream.of("tracing"))
+			.toArray(String[]::new);
 
 	/**
 	 * Read the current mover config from currentAction (not from a stale build-time snapshot).
@@ -3048,7 +3052,7 @@ public class ActionEditorPanel {
 					});
 				// Show sub-mover type as cycle selector
 				String subType = getMoverType(Optional.of(seg.mover()));
-				addStringCycleRow("  Type", SUB_MOVER_TYPES, subType, newSubType -> {
+				addStringCycleRow("  Type", COMPOSITE_MOVER_TYPES, subType, newSubType -> {
 					var cur = getCurrentMover();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
 						var segs = new java.util.ArrayList<>(c.segments());
@@ -3409,7 +3413,9 @@ public class ActionEditorPanel {
 				}
 			}, EvaluationTiming.MIXED);
 		} else if (cfg instanceof MoverConfigs.TracingConfig tracing) {
-			addNumberRow("Speed", tracing.speed(), v -> onParamChanged.accept(Optional.of(new MoverConfigs.TracingConfig(v))), EvaluationTiming.SNAPSHOT);
+			buildTracingRows("", tracing, () -> getCurrentMover().orElse(null),
+					updated -> onParamChanged.accept(Optional.of(updated)),
+					updated -> onTypeChanged.accept(Optional.of(updated)));
 		} else if (cfg instanceof MoverConfigs.HomingMoverConfig homing) {
 			addNumberRow("Speed", homing.speed(), v -> {
 				var cur = getCurrentMover();
@@ -3524,7 +3530,11 @@ public class ActionEditorPanel {
 	private void buildCompositeSegmentParams(MoverConfig subCfg, int segIdx,
 											Consumer<Optional<MoverConfig>> onTypeChanged,
 											Consumer<Optional<MoverConfig>> onParamChanged) {
-		if (subCfg instanceof MoverConfigs.AccelerationConfig acc) {
+		if (subCfg instanceof MoverConfigs.TracingConfig tracing) {
+			buildTracingRows("  ", tracing, () -> getCompositeSegmentMover(segIdx),
+					updated -> updateCompositeSegment(segIdx, updated, onParamChanged),
+					updated -> updateCompositeSegment(segIdx, updated, onTypeChanged));
+		} else if (subCfg instanceof MoverConfigs.AccelerationConfig acc) {
 			buildAccelerationRows("  ", acc,
 					() -> {
 						MoverConfig current = getCompositeSegmentMover(segIdx);
@@ -3665,6 +3675,49 @@ public class ActionEditorPanel {
 			}
 		}
 		return null;
+	}
+
+	private void updateNestedCompositeSegment(int parentIdx, boolean parentIsComposite, int segIdx, MoverConfig mover,
+											  Consumer<Optional<MoverConfig>> change) {
+		MoverConfig parent = parentIsComposite ? getCompositeSegmentMover(parentIdx) : getLayeredLayerMover(parentIdx);
+		if (parent instanceof MoverConfigs.CompositeMoverConfig composite && segIdx < composite.segments().size()) {
+			var segments = new ArrayList<>(composite.segments());
+			segments.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(segments.get(segIdx).duration(), mover));
+			updateNested(parentIdx, parentIsComposite, new MoverConfigs.CompositeMoverConfig(segments), change);
+		}
+	}
+
+	private void buildTracingRows(String prefix, MoverConfigs.TracingConfig config, Supplier<MoverConfig> current,
+								  Consumer<MoverConfig> change, Consumer<MoverConfig> refresh) {
+		addNumberRow(prefix + "Speed", config.speed(), value -> updateTracing(current, change,
+				c -> new MoverConfigs.TracingConfig(value, c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())),
+				EvaluationTiming.SNAPSHOT);
+		addBoolRow(prefix + tracingLabel("retarget"), config.retarget(), value -> updateTracing(current, refresh,
+				c -> new MoverConfigs.TracingConfig(c.speed(), value, c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())));
+		var spaces = TracingMover.OffsetSpace.values();
+		String[] ids = java.util.Arrays.stream(spaces).map(space -> space.getSerializedName()).toArray(String[]::new);
+		String[] labels = java.util.Arrays.stream(ids).map(id -> tracingLabel("space." + id)).toArray(String[]::new);
+		addStringOptionRow(prefix + tracingLabel("offset_space"), ids, labels, config.offsetSpace().getSerializedName(),
+				value -> updateTracing(current, refresh, c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(),
+						spaces[java.util.Arrays.asList(ids).indexOf(value)], c.offsetX(), c.offsetY(), c.offsetZ())));
+		addStringRow(prefix + tracingLabel("offset_x"), config.offsetX(), value -> updateTracing(current, change,
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), value, c.offsetY(), c.offsetZ())),
+				EvaluationTiming.MIXED);
+		addStringRow(prefix + tracingLabel("offset_y"), config.offsetY(), value -> updateTracing(current, change,
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), c.offsetX(), value, c.offsetZ())),
+				EvaluationTiming.MIXED);
+		addStringRow(prefix + tracingLabel("offset_z"), config.offsetZ(), value -> updateTracing(current, change,
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), value)),
+				EvaluationTiming.MIXED);
+	}
+
+	private static String tracingLabel(String key) {
+		return Component.translatable("youkaishomecoming.spell_editor.action.tracing." + key).getString();
+	}
+
+	private static void updateTracing(Supplier<MoverConfig> current, Consumer<MoverConfig> change,
+									  Function<MoverConfigs.TracingConfig, MoverConfigs.TracingConfig> update) {
+		if (current.get() instanceof MoverConfigs.TracingConfig tracing) change.accept(update.apply(tracing));
 	}
 
 	private void updateCompositeSegment(int segIdx, MoverConfig newSubMover,
@@ -3998,7 +4051,7 @@ public class ActionEditorPanel {
 						}
 					});
 					String subType = getMoverType(Optional.of(seg.mover()));
-					addStringCycleRow("  Type", SUB_MOVER_TYPES, subType, newSubType -> {
+					addStringCycleRow("  Type", COMPOSITE_MOVER_TYPES, subType, newSubType -> {
 						MoverConfig parentMover = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
 						if (parentMover instanceof MoverConfigs.CompositeMoverConfig c) {
 							var segs = new java.util.ArrayList<>(c.segments());
@@ -4012,7 +4065,16 @@ public class ActionEditorPanel {
 						}
 					});
 					// Render sub-mover params (non-recursive for now to prevent infinite depth)
-					if (currentDepth < 4) {
+					if (currentDepth < 4 && seg.mover() instanceof MoverConfigs.TracingConfig tracing) {
+						Supplier<MoverConfig> current = () -> {
+							MoverConfig parent = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
+							return parent instanceof MoverConfigs.CompositeMoverConfig c && segIdx < c.segments().size()
+									? c.segments().get(segIdx).mover() : null;
+						};
+						buildTracingRows("  ", tracing, current,
+								updated -> updateNestedCompositeSegment(pIdx, parentIsComposite, segIdx, updated, onParamChanged),
+								updated -> updateNestedCompositeSegment(pIdx, parentIsComposite, segIdx, updated, onTypeChanged));
+					} else if (currentDepth < 4) {
 						buildCompositeSegmentParams(seg.mover(), parentIdx, onTypeChanged, onParamChanged);
 					}
 					currentDepth--;
@@ -4244,6 +4306,7 @@ public class ActionEditorPanel {
 			"target_height", "target_fly_time", "target_speed", "game_difficulty",
 			"caster_x", "caster_y", "caster_z", "caster_max_health", "caster_power",
 			"target_x", "target_y", "target_z", "target_facing_x", "target_facing_y", "target_facing_z",
+			"caster_facing_x", "caster_facing_y", "caster_facing_z",
 			"source_position_x", "source_position_y", "source_position_z",
 			"source_velocity_x", "source_velocity_y", "source_velocity_z", "vx", "vy", "vz",
 			"source_direction_x", "source_direction_y", "source_direction_z", "source_speed",

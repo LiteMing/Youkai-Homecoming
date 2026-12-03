@@ -96,7 +96,7 @@ public class YoukaisHomecoming {
 	public static final L2Registrate REGISTRATE = new L2Registrate(MODID);
 
 	public static final PacketHandlerWithConfig HANDLER = new PacketHandlerWithConfig(
-			loc("main"), 8,
+			loc("main"), 9,
 			e -> e.create(dev.xkmc.youkaishomecoming.content.entity.flight.PlayerFlightMotionToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(FrogSyncPacket.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.effect.FloatingInputToServer.class, NetworkDirection.PLAY_TO_SERVER),

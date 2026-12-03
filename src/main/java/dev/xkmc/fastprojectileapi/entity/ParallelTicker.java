@@ -47,7 +47,7 @@ public class ParallelTicker {
 		long prepareStart = System.nanoTime();
 		if (!shouldStop.getAsBoolean()) {
 			for (AsyncProjectile projectile : active) {
-				projectile.prepareParallelTick();
+				projectile.prepareParallelTick(projectile.tickCount + 1);
 			}
 		}
 		long prepareNanos = System.nanoTime() - prepareStart;
@@ -55,7 +55,6 @@ public class ParallelTicker {
 		trace.planNanos = prepareNanos + runStageAsync(active, shouldStop, (e, data) -> {
 				e.setOldPosAndRot();
 				++e.tickCount;
-				data.reset();
 				data.preheatCache = preheatCache;
 				e.beginTick(data, sharedOwnerInfo);
 				e.planMove(data);

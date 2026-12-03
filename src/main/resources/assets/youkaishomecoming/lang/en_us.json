@@ -1,4 +1,12 @@
 {
+  "youkaishomecoming.spell_editor.action.tracing.retarget": "Retarget",
+  "youkaishomecoming.spell_editor.action.tracing.offset_space": "Offset Space",
+  "youkaishomecoming.spell_editor.action.tracing.offset_x": "Target Offset X",
+  "youkaishomecoming.spell_editor.action.tracing.offset_y": "Target Offset Y",
+  "youkaishomecoming.spell_editor.action.tracing.offset_z": "Target Offset Z",
+  "youkaishomecoming.spell_editor.action.tracing.space.world": "World",
+  "youkaishomecoming.spell_editor.action.tracing.space.target_facing": "Target Facing",
+  "youkaishomecoming.spell_editor.action.tracing.space.caster_facing": "Caster Facing",
   "commands.youkaishomecoming.flight_trace.invalid": "Select a youkai with a flight goal in your dimension.",
   "commands.youkaishomecoming.flight_trace.start": "Tracing %s for %s seconds. See the flight lines and the server log [YH flight].",
   "commands.youkaishomecoming.flight_trace.stop": "Stopped flight trace for %s.",

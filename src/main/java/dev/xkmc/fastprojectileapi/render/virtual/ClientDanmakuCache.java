@@ -289,7 +289,7 @@ public class ClientDanmakuCache {
 		List<SimplifiedProjectile> snapshot = new ArrayList<>(all);
 		for (SimplifiedProjectile projectile : snapshot) {
 			if (projectile instanceof AsyncProjectile async) {
-				async.prepareParallelTick();
+				async.prepareParallelTick(async.tickCount + 1);
 			}
 		}
 

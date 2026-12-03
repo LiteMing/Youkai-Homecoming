@@ -281,7 +281,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	@Override
 	protected ProjectileMovement updateVelocity(Vec3 vec, Vec3 pos) {
 		if (mover != null) {
-			mover.prepare(this);
+			mover.prepare(this, tickCount);
 			return mover.move(new MoverInfo(tickCount, pos, vec, this, snapshotOwnerInfo()));
 		}
 		return super.updateVelocity(vec, pos);

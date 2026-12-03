@@ -144,6 +144,9 @@ public class NumberExprParser {
 		if (p instanceof NumberProviders.TargetFacingX) return "target_facing_x";
 		if (p instanceof NumberProviders.TargetFacingY) return "target_facing_y";
 		if (p instanceof NumberProviders.TargetFacingZ) return "target_facing_z";
+		if (p instanceof NumberProviders.CasterFacingX) return "caster_facing_x";
+		if (p instanceof NumberProviders.CasterFacingY) return "caster_facing_y";
+		if (p instanceof NumberProviders.CasterFacingZ) return "caster_facing_z";
 		if (p instanceof NumberProviders.TargetFlyTime) return "target_fly_time";
 		if (p instanceof NumberProviders.TargetSpeed) return "target_speed";
 		if (p instanceof NumberProviders.CallbackValue c) return c.key();
@@ -440,6 +443,9 @@ public class NumberExprParser {
 			case "target_facing_x" -> new NumberProviders.TargetFacingX();
 			case "target_facing_y" -> new NumberProviders.TargetFacingY();
 			case "target_facing_z" -> new NumberProviders.TargetFacingZ();
+			case "caster_facing_x" -> new NumberProviders.CasterFacingX();
+			case "caster_facing_y" -> new NumberProviders.CasterFacingY();
+			case "caster_facing_z" -> new NumberProviders.CasterFacingZ();
 			case "target_fly_time" -> new NumberProviders.TargetFlyTime();
 			case "target_speed" -> new NumberProviders.TargetSpeed();
 			case "source_x", "source_y", "source_z", "source_position_x", "source_position_y", "source_position_z",

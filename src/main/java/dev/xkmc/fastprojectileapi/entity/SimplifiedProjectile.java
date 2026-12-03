@@ -215,6 +215,10 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 
 	private boolean isErased = false;
 
+	public final boolean isErased() {
+		return isErased;
+	}
+
 	public void markErased(boolean kill) {
 		if (isErased) return;
 		isErased = true;

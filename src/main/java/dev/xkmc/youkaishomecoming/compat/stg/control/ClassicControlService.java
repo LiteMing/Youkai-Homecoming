@@ -116,7 +116,7 @@ public final class ClassicControlService {
 				&& GrazeHelper.canReceiveDanmaku(player) && isEligibleTarget(player, target);
 	}
 
-	private static boolean isEligibleTarget(ServerPlayer player, LivingEntity target) {
+	public static boolean isEligibleTarget(ServerPlayer player, LivingEntity target) {
 		return isReachableTarget(player, target) && GrazeHelper.isValidPlayerSpellTarget(player, target);
 	}
 

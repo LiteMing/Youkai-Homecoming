@@ -47,6 +47,13 @@ public class LayeredMover extends TargetPosMover {
 	}
 
 	@Override
+	public void prepare(MoverOwner owner, int tick) {
+		for (DanmakuMover layer : layers) {
+			if (layer instanceof TargetPosMover) layer.prepare(owner, tick);
+		}
+	}
+
+	@Override
 	public Vec3 pos(MoverInfo info) {
 		Vec3 totalOffset = Vec3.ZERO;
 

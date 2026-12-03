@@ -1,4 +1,12 @@
 {
+  "youkaishomecoming.spell_editor.action.tracing.retarget": "重选目标",
+  "youkaishomecoming.spell_editor.action.tracing.offset_space": "偏移坐标系",
+  "youkaishomecoming.spell_editor.action.tracing.offset_x": "目标点 X 偏移",
+  "youkaishomecoming.spell_editor.action.tracing.offset_y": "目标点 Y 偏移",
+  "youkaishomecoming.spell_editor.action.tracing.offset_z": "目标点 Z 偏移",
+  "youkaishomecoming.spell_editor.action.tracing.space.world": "世界轴",
+  "youkaishomecoming.spell_editor.action.tracing.space.target_facing": "目标视线",
+  "youkaishomecoming.spell_editor.action.tracing.space.caster_facing": "施法者视线",
   "youkaishomecoming.spell_editor.action.set_variable": "设置变量",
   "youkaishomecoming.spell_editor.action.add_variable": "增加变量",
   "youkaishomecoming.spell_editor.action.clear_screen": "清屏",

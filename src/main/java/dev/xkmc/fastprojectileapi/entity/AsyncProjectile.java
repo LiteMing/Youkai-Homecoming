@@ -33,24 +33,29 @@ public abstract class AsyncProjectile extends SimplifiedProjectile {
 
 	@Override
 	public void tick() {
-		prepareParallelTick();
+		prepareParallelTick(tickCount);
 		tickAfterParallelPreparation();
 	}
 
 	/**
 	 * Captures live state on the game thread before movement may run in parallel.
 	 */
-	public final void prepareParallelTick() {
-		prepareMoveState();
+	public final void prepareParallelTick(int moveTick) {
+		tickData.reset();
+		if (isErased() || isRemoved()) {
+			tickData.stopTick = true;
+			return;
+		}
+		prepareMoveState(moveTick);
 	}
 
-	protected void prepareMoveState() {
+	protected void prepareMoveState(int moveTick) {
 	}
 
-	/** Runs one projectile tick after {@link #prepareParallelTick()} has completed. */
+	/** Runs one projectile tick after {@link #prepareParallelTick(int)} has completed. */
 	public final void tickAfterParallelPreparation() {
 		TickData data = tickData;
-		data.reset();
+		if (data.stopTick) return;
 		beginTick(data);
 		if (data.stopTick) return;
 		planMove(data);

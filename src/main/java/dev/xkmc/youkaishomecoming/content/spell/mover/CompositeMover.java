@@ -40,6 +40,17 @@ public class CompositeMover extends TargetPosMover {
 	}
 
 	@Override
+	public void prepare(MoverOwner owner, int tick) {
+		for (int i = 0; i < list.size(); i++) {
+			if (i + 1 == list.size() || tick < list.get(i + 1).startTick) {
+				Entry entry = list.get(i);
+				entry.mover.prepare(owner, tick - entry.startTick);
+				return;
+			}
+		}
+	}
+
+	@Override
 	public Vec3 pos(MoverInfo info) {
 		if (list.isEmpty()) return info.prevPos();
 

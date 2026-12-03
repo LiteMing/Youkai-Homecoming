@@ -352,14 +352,14 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 				sp.tick();
 				if (!sp.isValid()) {
 					// Manually trigger trail actions (terminate() only runs on ServerLevel)
-					if (e instanceof ItemDanmakuEntity danmaku && danmaku.afterExpiry != null) {
+					if (!sp.isErased() && e instanceof ItemDanmakuEntity danmaku && danmaku.afterExpiry != null) {
 						Vec3 pos = danmaku.position();
 						Vec3 old = new Vec3(danmaku.xOld, danmaku.yOld, danmaku.zOld);
 						var callback = ProjectileCallbackContext.point(ProjectileCallbackContext.Kind.EXPIRY,
 								danmaku, pos, danmaku.getDeltaMovement(), old, pos, null, null, null);
 						danmaku.afterExpiry.execute(this, callback);
 					}
-					if (e instanceof ItemLaserEntity laser && laser.afterExpiry != null) {
+					if (!sp.isErased() && e instanceof ItemLaserEntity laser && laser.afterExpiry != null) {
 						laser.runExpiryActionOnce(this, createPreviewLaserExpiryContext(
 								laser, laser.beamStart(), laser.getDeltaMovement()));
 					}

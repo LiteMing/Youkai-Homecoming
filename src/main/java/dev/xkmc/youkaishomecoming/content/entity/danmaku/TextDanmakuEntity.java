@@ -107,8 +107,8 @@ public class TextDanmakuEntity extends YHBaseLaserEntity implements MoverOwner {
 	}
 
 	@Override
-	protected void prepareMoveState() {
-		if (mover != null) mover.prepare(this);
+	protected void prepareMoveState(int moveTick) {
+		if (mover != null) mover.prepare(this, moveTick);
 	}
 
 	@Override

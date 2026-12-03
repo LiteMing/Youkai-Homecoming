@@ -61,6 +61,9 @@ public class NumberProviders {
 		register("target_facing_x", TargetFacingX.CODEC, TargetFacingX.class);
 		register("target_facing_y", TargetFacingY.CODEC, TargetFacingY.class);
 		register("target_facing_z", TargetFacingZ.CODEC, TargetFacingZ.class);
+		register("caster_facing_x", CasterFacingX.CODEC, CasterFacingX.class);
+		register("caster_facing_y", CasterFacingY.CODEC, CasterFacingY.class);
+		register("caster_facing_z", CasterFacingZ.CODEC, CasterFacingZ.class);
 		register("target_height", TargetHeight.CODEC, TargetHeight.class);
 		register("game_difficulty", GameDifficulty.CODEC, GameDifficulty.class);
 		register("target_fly_time", TargetFlyTime.CODEC, TargetFlyTime.class);
@@ -729,6 +732,21 @@ public class NumberProviders {
 	public record TargetFacingZ() implements NumberProvider {
 		public static final Codec<TargetFacingZ> CODEC = Codec.unit(TargetFacingZ::new);
 		@Override public double get(SpellContext ctx) { return ctx.targetFacing().z; }
+	}
+
+	public record CasterFacingX() implements NumberProvider {
+		public static final Codec<CasterFacingX> CODEC = Codec.unit(CasterFacingX::new);
+		@Override public double get(SpellContext ctx) { return ctx.self().getLookAngle().x; }
+	}
+
+	public record CasterFacingY() implements NumberProvider {
+		public static final Codec<CasterFacingY> CODEC = Codec.unit(CasterFacingY::new);
+		@Override public double get(SpellContext ctx) { return ctx.self().getLookAngle().y; }
+	}
+
+	public record CasterFacingZ() implements NumberProvider {
+		public static final Codec<CasterFacingZ> CODEC = Codec.unit(CasterFacingZ::new);
+		@Override public double get(SpellContext ctx) { return ctx.self().getLookAngle().z; }
 	}
 
 	/**

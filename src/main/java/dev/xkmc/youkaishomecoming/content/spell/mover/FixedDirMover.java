@@ -26,6 +26,11 @@ public class FixedDirMover extends DanmakuMover {
 	}
 
 	@Override
+	public void prepare(MoverOwner owner, int tick) {
+		mover.prepare(owner, tick);
+	}
+
+	@Override
 	public ProjectileMovement move(MoverInfo info) {
 		return new ProjectileMovement(mover.move(info).vec(),
 				ProjectileMovement.of(dir).rot());

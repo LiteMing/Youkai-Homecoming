@@ -169,6 +169,8 @@ tasks.register('runSpellDraftDiagnosticsTest', JavaExec) {
 def compileSpellCardRenderTest = tasks.register('compileSpellCardRenderTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/client/render/SpellCardRenderPipelineTest.java',
             'src/test/java/dev/xkmc/fastprojectileapi/spellcircle/SpellCircleOverlayTest.java',
+            'src/test/java/dev/xkmc/fastprojectileapi/spellcircle/SpellCircleRenderPipelineTest.java',
+            'src/test/java/dev/xkmc/fastprojectileapi/spellcircle/CustomSpellCircleStorageTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
     classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
     destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-card-render'))
@@ -176,10 +178,12 @@ def compileSpellCardRenderTest = tasks.register('compileSpellCardRenderTest', Ja
 }
 
 ['runSpellCardRenderPipelineTest': 'dev.xkmc.youkaishomecoming.client.render.SpellCardRenderPipelineTest',
- 'runSpellCircleOverlayTest': 'dev.xkmc.fastprojectileapi.spellcircle.SpellCircleOverlayTest'].each { taskName, entryPoint ->
+ 'runSpellCircleOverlayTest': 'dev.xkmc.fastprojectileapi.spellcircle.SpellCircleOverlayTest',
+ 'runSpellCircleRenderPipelineTest': 'dev.xkmc.fastprojectileapi.spellcircle.SpellCircleRenderPipelineTest',
+ 'runSpellCircleStorageTest': 'dev.xkmc.fastprojectileapi.spellcircle.CustomSpellCircleStorageTest'].each { taskName, entryPoint ->
     tasks.register(taskName, JavaExec) {
         group = 'verification'
-        description = 'Verify card vertices/foil or the shared overlay in a hidden GL context; no Minecraft launch.'
+        description = 'Run focused card/spell-circle rendering and persistence checks without launching Minecraft.'
         dependsOn compileSpellCardRenderTest
         classpath = files(compileSpellCardRenderTest.flatMap { it.destinationDirectory }) +
                 sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath

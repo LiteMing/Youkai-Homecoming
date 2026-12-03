@@ -2,6 +2,7 @@ package dev.xkmc.fastprojectileapi.spellcircle;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
@@ -14,10 +15,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.FileWriter;
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class CustomSpellCircleStorage {
 
@@ -68,7 +76,7 @@ public class CustomSpellCircleStorage {
 		return file;
 	}
 
-	private static void saveCircles(File file, Map<ResourceLocation, SpellComponent> components) {
+	static void saveCircles(File file, Map<ResourceLocation, SpellComponent> components) {
 		try {
 			JsonObject map = new JsonObject();
 			for (var entry : components.entrySet()) {
@@ -77,12 +85,17 @@ public class CustomSpellCircleStorage {
 			}
 			JsonObject root = new JsonObject();
 			root.add("map", map);
-			try (var writer = new FileWriter(file)) {
-				GSON.toJson(root, writer);
-			}
+			writeJson(file, root);
+			pruneDuplicateDefinitions(file.getParentFile().getParentFile(), file, components.keySet());
 			LOGGER.info("Saved {} custom spell circles to {}", components.size(), file.getPath());
 		} catch (Exception e) {
 			LOGGER.error("Failed to save spell circles to {}", file.getPath(), e);
+		}
+	}
+
+	static void writeJson(File file, JsonObject json) throws IOException {
+		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+			GSON.toJson(json, writer);
 		}
 	}
 
@@ -120,8 +133,7 @@ public class CustomSpellCircleStorage {
 
 	private static void deleteCircleFromFile(File file, String id) {
 		try {
-			String content = Files.readString(file.toPath());
-			var json = JsonParser.parseString(content);
+			var json = readJson(file);
 			if (!json.isJsonObject()) {
 				return;
 			}
@@ -136,13 +148,55 @@ public class CustomSpellCircleStorage {
 					LOGGER.warn("Failed to delete empty spell circle file {}", file.getPath());
 				}
 			} else {
-				try (var writer = new FileWriter(file)) {
-					GSON.toJson(object, writer);
-				}
+				writeJson(file, object);
 			}
 			LOGGER.info("Deleted custom spell circle {} from {}", id, file.getPath());
 		} catch (Exception e) {
 			LOGGER.warn("Failed to delete spell circle {} from {}: {}", id, file.getPath(), e.getMessage());
+		}
+	}
+
+	static JsonElement readJson(File file) throws IOException {
+		return JsonParser.parseString(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+	}
+
+	private static void pruneDuplicateDefinitions(File storageRoot, File savedFile, Set<ResourceLocation> savedIds) {
+		if (!storageRoot.isDirectory()) return;
+		Set<String> ids = savedIds.stream().map(ResourceLocation::toString).collect(java.util.stream.Collectors.toSet());
+		pruneDuplicateDefinitionsInDirectory(storageRoot, savedFile.getAbsoluteFile(), ids);
+	}
+
+	private static void pruneDuplicateDefinitionsInDirectory(File dir, File savedFile, Set<String> ids) {
+		File[] files = dir.listFiles();
+		if (files == null) return;
+		for (File file : files) {
+			if (file.isDirectory()) {
+				pruneDuplicateDefinitionsInDirectory(file, savedFile, ids);
+			} else if (file.getName().endsWith(".json") && !file.getAbsoluteFile().equals(savedFile)) {
+				removeDefinitions(file, ids);
+			}
+		}
+	}
+
+	private static void removeDefinitions(File file, Set<String> ids) {
+		try {
+			JsonElement json = readJson(file);
+			if (!json.isJsonObject()) return;
+			JsonObject object = json.getAsJsonObject();
+			JsonObject map = object.has("map") && object.get("map").isJsonObject()
+					? object.getAsJsonObject("map") : object;
+			boolean changed = false;
+			for (String id : ids) {
+				changed |= map.remove(id) != null;
+			}
+			if (!changed) return;
+			if (map.entrySet().isEmpty()) {
+				Files.deleteIfExists(file.toPath());
+			} else {
+				writeJson(file, object);
+			}
+		} catch (Exception e) {
+			LOGGER.warn("Failed to remove duplicate spell circle entries from {}: {}", file.getPath(), e.getMessage());
 		}
 	}
 
@@ -155,31 +209,37 @@ public class CustomSpellCircleStorage {
 		return definitions;
 	}
 
-	private static void loadStorageDir(String label, File dir, Map<ResourceLocation, SpellComponent> definitions) {
+	static void loadStorageDir(String label, File dir, Map<ResourceLocation, SpellComponent> definitions) {
 		LOGGER.info("Loading {} custom spell circles from {}", label, dir.getPath());
 		if (!dir.exists() || !dir.isDirectory()) {
 			LOGGER.info("No {} custom spell circle directory found at {}", label, dir.getPath());
 			return;
 		}
-		loadRecursive(dir, definitions);
+		List<File> files = new ArrayList<>();
+		collectJsonFiles(dir, files);
+		files.sort(Comparator.comparingLong(File::lastModified).thenComparing(File::getAbsolutePath));
+		Map<ResourceLocation, File> sources = new HashMap<>();
+		for (File file : files) {
+			loadCircleFile(file, definitions, sources);
+		}
 	}
 
-	private static void loadRecursive(File dir, Map<ResourceLocation, SpellComponent> definitions) {
-		File[] files = dir.listFiles();
-		if (files == null) return;
-		for (File file : files) {
-			if (file.isDirectory()) {
-				loadRecursive(file, definitions);
-			} else if (file.getName().endsWith(".json")) {
-				loadCircleFile(file, definitions);
+	private static void collectJsonFiles(File dir, List<File> files) {
+		File[] children = dir.listFiles();
+		if (children == null) return;
+		for (File child : children) {
+			if (child.isDirectory()) {
+				collectJsonFiles(child, files);
+			} else if (child.getName().endsWith(".json")) {
+				files.add(child);
 			}
 		}
 	}
 
-	private static void loadCircleFile(File file, Map<ResourceLocation, SpellComponent> definitions) {
+	private static void loadCircleFile(File file, Map<ResourceLocation, SpellComponent> definitions,
+			Map<ResourceLocation, File> sources) {
 		try {
-			String content = Files.readString(file.toPath());
-			var json = JsonParser.parseString(content);
+			var json = readJson(file);
 			if (!json.isJsonObject()) {
 				return;
 			}
@@ -197,6 +257,11 @@ public class CustomSpellCircleStorage {
 					continue;
 				}
 				component.invalidateCache();
+				File previous = sources.put(id, file);
+				if (previous != null && !previous.equals(file)) {
+					LOGGER.warn("Duplicate spell circle {} in {} and {}; the newer file wins",
+							id, previous.getPath(), file.getPath());
+				}
 				definitions.put(id, component);
 				LOGGER.info("Loaded custom spell circle {} from {}", id, file.getPath());
 			}

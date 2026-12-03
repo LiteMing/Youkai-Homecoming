@@ -35,6 +35,10 @@ import dev.xkmc.youkaishomecoming.content.spell.item.PlayerHolder;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
 import dev.xkmc.youkaishomecoming.content.spell.item.ItemSpell;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
+import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
+import dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer;
+import dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
 import dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.fairy.SmallFairy;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiTargetContainer;
@@ -169,6 +173,7 @@ public final class SpellCombatEntryTest {
 		testCreativeCombatDamage();
 		testHitCleanupAndActiveCards();
 		testPvpLifeAndSound();
+		testPaintedCardBinding();
 		testPvpConfirmationAndSelectedTargets();
 		testPvpRosterAndLayout();
 		testClassicSpellAimTarget();
@@ -883,6 +888,7 @@ public final class SpellCombatEntryTest {
 		// PvP confirmation requires both players to have explicitly entered the
 		// ready state; use one headless level so the service sees a valid pair.
 		target.testLevel = attacker.testLevel;
+		target.operator = true;
 		set(attacker.graze, "forcedDanmakuCombat", true);
 		target.inventory.items.set(0, new ItemStack(bombItem));
 		set(target.graze, "statusInitialized", true);
@@ -894,8 +900,36 @@ public final class SpellCombatEntryTest {
 		bombItem.casts = 0;
 		TestNonSpellProxy attack = allocate(TestNonSpellProxy.class);
 		SpellContainer.trackProxy(attacker, attack, "spell:attack");
+		ItemStack nonSpell = card(SpellCardType.NON_SPELL, true);
+		target.inventory.items.set(1, nonSpell);
+		String nonSpellKey = GrazeHelper.spellCardKey(nonSpell);
+		TestTickingNonSpellProxy sustained = allocate(TestTickingNonSpellProxy.class);
+		sustained.testLevel = target.testLevel;
+		var runtime = new SpellRuntime(DynamicSpellItem.getSpellDefinition(nonSpell)) {
+			@Override
+			public void tick(SpellRuntimeHost host) {
+				sustained.castTicks++;
+			}
+		};
+		for (var entry : Map.of("ownerPlayer", target, "targetCache", attacker, "runtime", runtime,
+				"danmakuHolder", new VirtualDanmakuHolder(), "maxDuration", 10).entrySet()) {
+			Field field = DanmakuProxyEntity.class.getDeclaredField(entry.getKey());
+			field.setAccessible(true);
+			field.set(sustained, entry.getValue());
+		}
+		SpellContainer.trackProxy(target, sustained, nonSpellKey);
+		SpellContainer.bindSourceCard(target, nonSpell, false);
+		target.graze.setActiveNonSpellCard(nonSpellKey);
+		sustained.tick();
+		check("right-click non-spell ticks before a miss", sustained.castTicks == 1);
 		check("PvP hit consumes Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.LIFE
 				&& target.graze.getLife() == 5);
+		target.conditional.tick();
+		check("miss clears victim output but leaves the non-spell enabled", sustained.erases == 1
+				&& sustained.isGenerating() && DanmakuClientState.isActiveCard(target, nonSpell));
+		for (int i = 0; i < 12; i++) sustained.tick();
+		check("a weak victim's non-spell does not tick or use up its cast duration", sustained.castTicks == 1
+				&& sustained.isGenerating());
 		check("auto PvP does not trigger automatic Bomb", bombItem.casts == 0);
 		TestPackets packets = (TestPackets) YoukaisHomecoming.HANDLER;
 		check("Life loss uses one tracking-and-self fanout without a duplicate private packet",
@@ -908,6 +942,9 @@ public final class SpellCombatEntryTest {
 		check("i-frames do not repeat attacker confirmation", attacker.sounds == 1 && attack.erases == 1);
 		set(target.graze, "invul", 0);
 		set(target.graze, "weak", 0);
+		sustained.tick();
+		check("the same runtime resumes on the first tick after weakness", sustained.castTicks == 2
+				&& sustained.isGenerating());
 		check("another hit can consume the next Life", target.graze.performDanmakuHit(attacker, 1) == GrazeCapability.HitType.LIFE
 				&& target.graze.getLife() == 0 && attacker.sounds == 2 && attack.isGenerating());
 		set(target.graze, "invul", 0);
@@ -1393,6 +1430,37 @@ public final class SpellCombatEntryTest {
 		check("old runtime cannot keep its captured permission after forbid", runtime.getVariable("fired") == 0);
 	}
 
+	private static void testPaintedCardBinding() {
+		ItemStack card = card(SpellCardType.NORMAL, true);
+		String key = GrazeHelper.spellCardKey(card);
+		var original = card.copy();
+		byte[] pixels = new byte[SpellCardArt.PIXEL_BYTES];
+		Arrays.fill(pixels, (byte) 0xBE);
+		check("invalid artwork cannot bind", !SpellCardArt.bind(card, new byte[12]) && ItemStack.matches(original, card));
+		check("valid artwork binds to the original card", SpellCardArt.bind(card, pixels)
+				&& key.equals(GrazeHelper.spellCardKey(card)));
+		check("painted face survives item save and reload",
+				Arrays.equals(pixels, SpellCardArt.pixels(ItemStack.of(card.save(new net.minecraft.nbt.CompoundTag())))));
+		var firstFace = SpellCardArt.id(card);
+		check("repainting changes the face reference only", SpellCardArt.bind(card, pixels)
+				&& !firstFace.equals(SpellCardArt.id(card)) && key.equals(GrazeHelper.spellCardKey(card)));
+		SpellCardArt.copy(card, original);
+		check("a draft's face can follow the certification reward", ItemStack.matches(card, original));
+		var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+		var token = UUID.randomUUID();
+		try {
+			new FinishCardPaintingToServer(token, pixels).write(buffer);
+			check("a full canvas fits the serverbound payload with room for the channel discriminator",
+					buffer.readableBytes() < 32_760);
+			var packet = new FinishCardPaintingToServer(buffer);
+			packet.write(buffer);
+			check("the painted face packet round trips", token.equals(buffer.readUUID())
+					&& Arrays.equals(pixels, buffer.readByteArray(SpellCardArt.PIXEL_BYTES)));
+		} finally {
+			buffer.release();
+		}
+	}
+
 	private static ItemStack card(SpellCardType type, boolean complete) {
 		ResourceLocation id = new ResourceLocation("yh_test", type.getSerializedName() + (complete ? "_complete" : "_draft"));
 		SpellDefinition definition = new SpellDefinition(id,
@@ -1508,6 +1576,15 @@ public final class SpellCombatEntryTest {
 		protected TestNonSpellProxy() { super(null, null); }
 		@Override public SpellCardType cardType() { return SpellCardType.NON_SPELL; }
 		@Override public void eraseAllDanmaku(net.minecraft.world.entity.player.Player player) { erases++; }
+	}
+
+	private static final class TestTickingNonSpellProxy extends TestNonSpellProxy {
+		ServerLevel testLevel;
+		int castTicks;
+
+		@Override public Level level() { return testLevel; }
+		@Override public void baseTick() {}
+		@Override public void moveTo(Vec3 position) {}
 	}
 
 	private static final class TestCardProxy extends DanmakuProxyEntity {

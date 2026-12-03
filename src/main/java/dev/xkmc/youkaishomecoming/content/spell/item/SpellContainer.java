@@ -70,7 +70,7 @@ public class SpellContainer extends ConditionalToken {
 		DanmakuManager.flushErases();
 	}
 
-	/** Clear an attacker's output after a hit without disabling sustained non-spell fire. */
+	/** Clear combat output on a hit or miss while preserving enabled non-spells. */
 	public static void clearCombatOnHit(ServerPlayer sp) {
 		var data = get(sp);
 		data.clearActiveSpellCardState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);

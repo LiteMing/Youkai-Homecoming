@@ -436,7 +436,11 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		weak = Math.max(weak, invul);
 		if (player instanceof ServerPlayer sp) {
 			YoukaisHomecoming.HANDLER.toClientPlayer(new GrazeHelper.GrazeToClient().set(1), sp);
-			SpellContainer.clearCombat(sp);
+			if (life >= SHARD) {
+				SpellContainer.clearCombatOnHit(sp);
+			} else {
+				SpellContainer.clearCombat(sp);
+			}
 		}
 		if (life < SHARD) {
 			if (source != null && MinecraftForge.EVENT_BUS.post(new DanmakuLastHitEvent(player, source))) {

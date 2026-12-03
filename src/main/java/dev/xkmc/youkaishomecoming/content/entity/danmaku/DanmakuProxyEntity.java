@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.entity.danmaku;
 import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
+import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
@@ -232,7 +233,8 @@ public class DanmakuProxyEntity extends PathfinderMob
 		// Drive the spell runtime while generation is enabled.  A stopped non-spell
 		// keeps its runtime available to callbacks owned by already emitted
 		// projectiles, but must not execute its cast loop or create new output.
-		if (runtime != null && !generationStopped && refreshNonSpellBudget()) {
+		boolean paused = isGenerationPaused();
+		if (runtime != null && !generationStopped && !paused && refreshNonSpellBudget()) {
 			// A fixed player-card duration ends the normal on_tick cast loop, but
 			// held projectiles may still own persistent release callbacks. Keep the
 			// proxy alive and advance only that callback queue until it drains.
@@ -246,6 +248,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 		// Existing virtual projectiles continue to move, collide, expire, and run
 		// their own callbacks after a non-spell key-up/toggle-off.
 		tickDanmaku();
+		if (paused) return;
 
 		if (SpellProxyLifecycle.shouldFinishStoppedGeneration(generationStopped,
 				danmakuHolder.isEmpty())) {
@@ -383,7 +386,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 
 	@Override
 	public void shoot(Entity danmaku) {
-		if (isRemoved() || generationStopped || nonSpellRank != null
+		if (isRemoved() || generationStopped || isGenerationPaused() || nonSpellRank != null
 				&& (!refreshNonSpellBudget() || !nonSpellLimiterBypassActive
 				&& !reserveNonSpellSpawn(level().getGameTime(), nonSpellSpawnLimit))) {
 			if (danmaku instanceof SimplifiedProjectile projectile) {
@@ -592,6 +595,12 @@ public class DanmakuProxyEntity extends PathfinderMob
 
 	public boolean isGenerating() {
 		return !generationStopped && !isRemoved();
+	}
+
+	/** A miss pauses the cast clock while leaving the non-spell enabled. */
+	public boolean isGenerationPaused() {
+		return !generationStopped && cardType() == SpellCardType.NON_SPELL && ownerPlayer != null
+				&& GrazeCapability.HOLDER.get(ownerPlayer).isWeak();
 	}
 
 	private void finishStoppedGeneration() {

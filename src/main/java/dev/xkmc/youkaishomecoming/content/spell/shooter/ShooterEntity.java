@@ -193,7 +193,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public void serverAiStep() {
-		if (spellCard != null && isAlive()) {
+		if (spellCard != null && isAlive() && (nonSpellHost == null || !nonSpellHost.isGenerationPaused())) {
 			spellCard.tick(this);
 		}
 	}

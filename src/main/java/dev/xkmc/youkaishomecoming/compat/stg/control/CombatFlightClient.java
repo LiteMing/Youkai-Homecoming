@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.compat.stg.control;
 import dev.xkmc.youkaishomecoming.compat.stg.event.CombatFlightCameraPresetEvent;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
+import dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient;
 import dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.client.Minecraft;
@@ -10,6 +11,7 @@ import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
@@ -129,16 +131,23 @@ public final class CombatFlightClient {
 		return CombatFlightMotion.speedTier(classic, modifierHeld);
 	}
 
+	@Nullable
+	public static LivingEntity mouseFlightAimTarget(Minecraft mc) {
+		if (!SpellTargetLockClient.isManuallyPinned()) return null;
+		LocalPlayer player = mc.player;
+		if (!usesManualFlight(player) || CombatMouseMovementClient.getFlightMode() == MouseMovementMode.OFF
+				|| mc.screen != null || mc.isPaused() || !mc.isWindowActive() || !mc.mouseHandler.isMouseGrabbed()
+				|| CombatControlWheelOverlay.isOpen() || CombatControlWheelOverlay.isSelecting(player)
+				|| CombatMouseMovementClient.isSuppressed()) return null;
+		return SpellTargetLockClient.confirmedPinnedTarget();
+	}
+
 	/** Drive the player aim used by vanilla and follow cameras during an explicit lock. */
 	public static void updateMouseFlightAim() {
 		Minecraft mc = Minecraft.getInstance();
-		LocalPlayer player = mc.player;
-		if (!usesManualFlight(player) || mc.screen != null || mc.isPaused() || !mc.isWindowActive()
-				|| !mc.mouseHandler.isMouseGrabbed() || CombatControlWheelOverlay.isOpen()
-				|| CombatControlWheelOverlay.isSelecting(player) || CombatMouseMovementClient.getFlightMode() == MouseMovementMode.OFF
-				|| CombatMouseMovementClient.isSuppressed()) return;
-		var target = dev.xkmc.youkaishomecoming.content.client.SpellTargetLockClient.confirmedPinnedTarget();
+		var target = mouseFlightAimTarget(mc);
 		if (target == null) return;
+		LocalPlayer player = mc.player;
 		Vec3 direction = target.getEyePosition().subtract(player.getEyePosition());
 		if (direction.lengthSqr() < 1.0E-8) return;
 		float yaw = player.getYRot();
@@ -147,6 +156,8 @@ public final class CombatFlightClient {
 			yaw += Mth.wrapDegrees(targetYaw - yaw);
 		}
 		player.setYRot(yaw);
+		// Follow cameras interpolate head yaw, while the local view uses player yaw.
+		player.yHeadRotO = player.yRotO;
 		player.setYHeadRot(yaw);
 		player.setXRot((float) -Math.toDegrees(Mth.atan2(direction.y, direction.horizontalDistance())));
 	}

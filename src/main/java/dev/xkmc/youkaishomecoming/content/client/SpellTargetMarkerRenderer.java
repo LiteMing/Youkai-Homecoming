@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
@@ -89,7 +90,7 @@ public final class SpellTargetMarkerRenderer {
 		float partialTick = event.getPartialTick();
 		boolean detached = event.getCamera().isDetached() || event.getCamera().getEntity() != mc.player;
 		reticleAim = detached
-				? SpellTargetMarkerProjection.projectAim(tracePlayerAim(mc, partialTick).subtract(camera),
+				? SpellTargetMarkerProjection.projectAim(visualAimPoint(mc, partialTick).subtract(camera),
 						view, projection, width, height)
 				: new SpellTargetMarkerProjection.Marker(width * 0.5f, height * 0.5f, 0, 0, false);
 		if (!DanmakuClientState.canUseSpellAttacks(mc.player)) {
@@ -166,8 +167,11 @@ public final class SpellTargetMarkerRenderer {
 		frame = List.copyOf(next);
 	}
 
-	/** Trace visual aim independently of the camera and the player's interaction reach. */
-	private static Vec3 tracePlayerAim(Minecraft mc, float partialTick) {
+	private static Vec3 visualAimPoint(Minecraft mc, float partialTick) {
+		var pinned = CombatFlightClient.mouseFlightAimTarget(mc);
+		if (pinned != null) return pinned.getEyePosition(partialTick);
+
+		// Trace free aim independently of the camera and the player's interaction reach.
 		var player = mc.player;
 		Vec3 start = player.getEyePosition(partialTick);
 		Vec3 end = start.add(player.getViewVector(partialTick).scale(AIM_TRACE_DISTANCE));

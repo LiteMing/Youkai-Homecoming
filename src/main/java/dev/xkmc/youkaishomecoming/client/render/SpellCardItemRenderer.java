@@ -5,6 +5,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleOverlay;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellRenderState;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
+import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
+import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -17,6 +19,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 符卡自定义卡面物品渲染器 (BEWLR)。
@@ -28,8 +31,29 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 
 	public static final SpellCardItemRenderer INSTANCE = new SpellCardItemRenderer();
 
+	private static final ResourceLocation NON_SPELL_FRAME = typeFrame("non_spell");
+	private static final ResourceLocation TIMEOUT_FRAME = typeFrame("timeout_spell");
+	private static final ResourceLocation LAST_FRAME = typeFrame("last_spell");
+	private static final ResourceLocation EX_FRAME = typeFrame("ex_spell");
+	private static final ResourceLocation TIMEOUT_EX_FRAME = typeFrame("timeout_ex_spell");
+	private static final ResourceLocation LAST_EX_FRAME = typeFrame("last_ex_spell");
+
 	public SpellCardItemRenderer() {
 		super(Minecraft.getInstance().getBlockEntityRenderDispatcher(), Minecraft.getInstance().getEntityModels());
+	}
+
+	private static ResourceLocation typeFrame(String name) {
+		return new ResourceLocation(YoukaisHomecoming.MODID, "textures/spell_cards/frames/" + name + ".png");
+	}
+
+	@Nullable
+	static ResourceLocation typeFrame(SpellCardType type, boolean ex) {
+		return switch (type) {
+			case NORMAL -> ex ? EX_FRAME : null;
+			case NON_SPELL -> NON_SPELL_FRAME;
+			case TIMEOUT_SPELL -> ex ? TIMEOUT_EX_FRAME : TIMEOUT_FRAME;
+			case LAST_SPELL -> ex ? LAST_EX_FRAME : LAST_FRAME;
+		};
 	}
 
 	@Override
@@ -61,16 +85,8 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 	private void renderCard(ItemStack stack, ItemDisplayContext transformType,
 			PoseStack poseStack, MultiBufferSource buffer, boolean applyItemTransform, float alpha) {
 		String hash = DynamicSpellItem.getCardFaceHash(stack);
-		ResourceLocation textureLoc = hash != null && !hash.isBlank()
-				? SpellCardTextureCache.getOrRequestCertified(hash)
-				: null;
-
-		if (textureLoc == null && (hash == null || hash.isBlank())) {
-			var id = DynamicSpellItem.getSpellId(stack);
-			if (id != null) {
-				textureLoc = SpellCardTextureCache.getLocalBySpellId(id);
-			}
-		}
+		ResourceLocation textureLoc = hash.isBlank() ? SpellCardTextureCache.getLocalBySpellId(DynamicSpellItem.getSpellId(stack))
+				: SpellCardTextureCache.getOrRequestCertified(hash);
 
 		// 如果无快照，正面和背面统一使用程序化生成的该 Rank 专属 84x128 东方风卡牌边框底纹，并带上单色染色
 		dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCardRank rank = DynamicSpellItem.getRank(stack);
@@ -140,6 +156,12 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 			VertexConsumer frameBuilder = buffer.getBuffer(frameRenderType);
 			float frameOffset = 0.0005f;
 			SpellCardMesh.faces(frameBuilder, poseStack.last(), frameOffset, 0xFFFFFFFF, alpha);
+		}
+
+		var typeFrame = typeFrame(DynamicSpellItem.getCardType(stack), DynamicSpellItem.isExSpell(stack));
+		if (typeFrame != null) {
+			var outline = buffer.getBuffer(SpellRenderState.getCard(typeFrame));
+			SpellCardMesh.faces(outline, poseStack.last(), 0.001f, 0xFFFFFFFF, alpha);
 		}
 
 		poseStack.popPose();

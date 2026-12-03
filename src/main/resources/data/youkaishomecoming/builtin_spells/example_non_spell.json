@@ -1,0 +1,35 @@
+{
+  "id": "youkaishomecoming:example_non_spell",
+  "entry_phase": "youkaishomecoming:example_non_spell/main",
+  "display": {
+    "name": "spell.youkaishomecoming.example_non_spell.name"
+  },
+  "item_form": {
+    "generate": true,
+    "card_type": "non_spell",
+    "cooldown": 0
+  },
+  "phases": {
+    "youkaishomecoming:example_non_spell/main": {
+      "id": "youkaishomecoming:example_non_spell/main",
+      "on_tick": [
+        {
+          "type": "conditional",
+          "condition": { "type": "tick_interval", "interval": 2 },
+          "if_true": [
+            {
+              "type": "fire_danmaku",
+              "bullet": "circle",
+              "color": "white",
+              "count": { "type": "add", "a": { "type": "caster_power" }, "b": 1.0 },
+              "speed": 2.0,
+              "lifetime": 64.0,
+              "spread": 2.0,
+              "base_scale": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

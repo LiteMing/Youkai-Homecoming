@@ -50,7 +50,14 @@ public final class SpellCardTextureCache {
 	@Nullable
 	public static ResourceLocation getLocalBySpellId(ResourceLocation spellId) {
 		if (spellId == null) return null;
-		return loadLocalSnapshot(spellId.toString());
+		var snapshot = loadLocalSnapshot(spellId.toString());
+		if (snapshot != null) return snapshot;
+		var builtIn = builtInFace(spellId);
+		return Minecraft.getInstance().getResourceManager().getResource(builtIn).isPresent() ? builtIn : null;
+	}
+
+	private static ResourceLocation builtInFace(ResourceLocation spellId) {
+		return new ResourceLocation(spellId.getNamespace(), "textures/spell_cards/" + spellId.getPath() + ".png");
 	}
 
 	/**

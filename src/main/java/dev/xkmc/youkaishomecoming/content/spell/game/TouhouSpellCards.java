@@ -32,7 +32,7 @@ public class TouhouSpellCards {
 		MAP.put(id, card);
 		// Also register in the new SpellRegistry via legacy bridge
 		ResourceLocation rl = new ResourceLocation(id);
-		SpellRegistry.registerDefault(rl, LegacySpellBridge.fromLegacy(rl, card, id));
+		SpellRegistry.registerDefault(rl, BuiltinSpellPresentation.decorate(LegacySpellBridge.fromLegacy(rl, card, id), rl));
 	}
 
 	public static void registerSpells() {
@@ -91,7 +91,7 @@ public class TouhouSpellCards {
 	 * No legacy SpellCard is created — the new runtime handles everything.
 	 */
 	public static void registerMigrated(dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition def) {
-		SpellRegistry.registerDefault(def.id, def);
+		SpellRegistry.registerDefault(def.id, BuiltinSpellPresentation.decorate(def, def.id));
 	}
 
 	public static void setSpell(GeneralYoukaiEntity e, String id) {

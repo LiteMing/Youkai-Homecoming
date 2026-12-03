@@ -253,6 +253,7 @@ public class YoukaisHomecoming {
 			((ItemAccessor) Items.POTION).setCraftingRemainingItem(Items.GLASS_BOTTLE);
 
 			TouhouSpellCards.registerSpells();
+			dev.xkmc.youkaishomecoming.content.spell.registry.SpellItemAutoRegister.registerExamples();
 
 			var thrower = new AbstractProjectileDispenseBehavior() {
 				protected Projectile getProjectile(Level level, Position pos, ItemStack stack) {

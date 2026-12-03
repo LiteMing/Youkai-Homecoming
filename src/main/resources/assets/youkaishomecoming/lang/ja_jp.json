@@ -1,0 +1,22 @@
+{
+  "spell.youkaishomecoming.example_non_spell.name": "見本通常弾「白い環弾」",
+  "item.youkaishomecoming.spell_aura.blank_or_draft": "金床で白紙のスペルカードまたは未完成の下書きと合成し、通常弾に変換する。",
+  "item.youkaishomecoming.spell_aura.bound_draft": "金床でスペルが設定された未完成の下書きと合成する。",
+  "spell.touhou_little_maid.kirisame_marisa.desc": "恋符「マスタースパーク」",
+  "spell.touhou_little_maid.sunny_milk.desc": "日符「サンシャインブラスト」",
+  "spell.touhou_little_maid.luna_child.desc": "月符「ルナサイクロン」",
+  "spell.touhou_little_maid.star_sapphire.desc": "星符「スターライトレイン」",
+  "spell.touhou_little_maid.cirno.desc": "氷符「アイシクルフォール」",
+  "spell.touhou_little_maid.mystia_lorelei.desc": "夜盲「夜雀の歌」",
+  "spell.touhou_little_maid.konpaku_youmu.desc": "獄界剣「二百由旬の一閃」",
+  "spell.touhou_little_maid.eternity_larva.desc": "蝶符「ミニットスケールス」",
+  "spell.touhou_little_maid.kochiya_sanae.desc": "奇跡「ミラクルフルーツ」",
+  "spell.touhou_little_maid.clownpiece.desc": "獄符「ヘルエクリプス」",
+  "spell.touhou_little_maid.izayoi_sakuya.desc": "幻符「殺人ドール」",
+  "spell.touhou_little_maid.kisin_sagume.desc": "玉符「烏合の逆呪」",
+  "spell.touhou_little_maid.remilia_scarlet.desc": "紅符「スカーレットシュート」",
+  "spell.touhou_little_maid.doremy_sweet.desc": "夢符「ドリームキャッチャー」",
+  "spell.touhou_little_maid.komeiji_koishi.desc": "抑制「スーパーエゴ」",
+  "spell.touhou_little_maid.hakurei_reimu.desc": "霊符「夢想封印」",
+  "spell.touhou_little_maid.yukari_yakumo.desc": "境符「四重結界」"
+}

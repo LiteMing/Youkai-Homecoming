@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "youkaishomecoming:item/spell_card_brush"
+  }
+}

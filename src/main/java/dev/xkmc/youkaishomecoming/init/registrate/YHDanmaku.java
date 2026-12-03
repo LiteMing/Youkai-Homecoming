@@ -9,6 +9,7 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuPoofParticleOpti
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DanmakuItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellAuraItem;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellCardBrushItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellReplicaFilmItem;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.LaserItem;
@@ -226,6 +227,7 @@ public class YHDanmaku {
 	public static final ItemEntry<SpellItem> CLOWNPIECE_SPELL;
 	public static final ItemEntry<DynamicSpellItem> DYNAMIC_SPELL;
 	public static final ItemEntry<SpellReplicaFilmItem> SPELL_REPLICA_FILM;
+	public static final ItemEntry<SpellCardBrushItem> SPELL_CARD_BRUSH;
 	public static final ItemEntry<SpellAuraItem> NON_SPELL_AURA, TIMEOUT_SPELL_AURA, LAST_SPELL_AURA, EX_SPELL_AURA;
 
 	static {
@@ -244,6 +246,10 @@ public class YHDanmaku {
 					.item("spell_replica_film", SpellReplicaFilmItem::new)
 					.model((ctx, pvd) -> pvd.generated(ctx, pvd.modLoc("item/" + ctx.getName())))
 					.lang("Spell Replica Film")
+					.register();
+			SPELL_CARD_BRUSH = YoukaisHomecoming.REGISTRATE
+					.item("spell_card_brush", SpellCardBrushItem::new)
+					.lang("Spell Card Brush")
 					.register();
 			NON_SPELL_AURA = aura("non_spell_aura", SpellCardType.NON_SPELL, "Non-spell Aura");
 			TIMEOUT_SPELL_AURA = aura("timeout_spell_aura", SpellCardType.TIMEOUT_SPELL, "Timeout Spell Aura");

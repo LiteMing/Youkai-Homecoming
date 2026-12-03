@@ -64,6 +64,10 @@ public class CertificationController {
 		this.consumedDraft = draft.copy();
 		dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.setCardFaceHash(consumedDraft, definitionHash);
 	}
+
+	void copyDraftArtworkTo(ItemStack stack) {
+		if (consumedDraft != null) dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt.copy(consumedDraft, stack);
+	}
 	@Nullable private Vec3 lastPlayerPos;
 	private long lastSyncTick = -1;
 

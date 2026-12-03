@@ -49,11 +49,17 @@ public final class CertifiedSpellStorage {
 
 	@Nullable
 	public static byte[] loadSnapshot(MinecraftServer server, String hash) {
+		return loadSnapshot(server, hash, Integer.MAX_VALUE - 1);
+	}
+
+	@Nullable
+	public static byte[] loadSnapshot(MinecraftServer server, String hash, int maxBytes) {
 		if (hash == null || hash.isBlank()) return null;
 		Path file = getDir(server).resolve(hash + ".png");
 		if (!Files.isRegularFile(file)) return null;
-		try {
-			return Files.readAllBytes(file);
+		try (var in = Files.newInputStream(file)) {
+			byte[] bytes = in.readNBytes(maxBytes + 1);
+			return bytes.length > maxBytes ? null : bytes;
 		} catch (IOException e) {
 			return null;
 		}

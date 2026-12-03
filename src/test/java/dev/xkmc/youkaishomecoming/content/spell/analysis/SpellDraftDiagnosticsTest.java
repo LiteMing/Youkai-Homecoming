@@ -14,6 +14,8 @@ import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationQuote
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationService;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.*;
 import dev.xkmc.youkaishomecoming.content.spell.definition.*;
+import dev.xkmc.youkaishomecoming.content.spell.registry.SpellItemAutoRegister;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.content.spell.payment.*;
 import dev.xkmc.youkaishomecoming.content.spell.preview.*;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
@@ -64,7 +66,27 @@ public final class SpellDraftDiagnosticsTest {
 		delayedEditorSnapshots(definition);
 		payments(definition);
 		heldDraft(definition);
+		builtinExamples();
 		System.out.println("SpellDraftDiagnosticsTest: " + checks + " checks passed; no in-game acceptance");
+	}
+
+	private static void builtinExamples() {
+		SpellItemAutoRegister.registerExamples();
+		var nonSpell = SpellRegistry.getDefault(SpellItemAutoRegister.EXAMPLE_NON_SPELL);
+		check(nonSpell != null && nonSpell.itemForm.generate() && nonSpell.itemForm.cardType() == SpellCardType.NON_SPELL,
+				"the starter non-spell survives registry encoding");
+		for (int power = 0; power <= 4; power++) {
+			NonSpellValidator.validateForPlayer(nonSpell, SpellCardRank.LESSER_WISDOM, power, 0);
+		}
+		var spell = SpellRegistry.getDefault(SpellItemAutoRegister.EXAMPLE_SPELL);
+		check(spell != null && spell.itemForm.generate() && spell.itemForm.cardType() == SpellCardType.NORMAL,
+				"the starter spell survives registry encoding");
+		check(SpellHealthPlan.analyze(spell, SpellRegistry::get).totalDurationTicks() == spell.itemForm.duration(),
+				"the starter card declares its actual duration");
+		var intro = spell.getPhase(spell.entryPhase).onEnter;
+		check(intro.stream().anyMatch(ShowSpellTitleAction.class::isInstance)
+						&& intro.stream().anyMatch(ShowSpellCardAction.class::isInstance),
+				"the starter spell has both declaration cues");
 	}
 
 	private static SpellDefinition parse() {

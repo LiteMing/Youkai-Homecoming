@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.client.render;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertifiedSpellSnapshotRequestToServer;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import net.minecraft.client.Minecraft;
@@ -58,6 +59,30 @@ public final class SpellCardTextureCache {
 
 	private static ResourceLocation builtInFace(ResourceLocation spellId) {
 		return new ResourceLocation(spellId.getNamespace(), "textures/spell_cards/" + spellId.getPath() + ".png");
+	}
+
+	@Nullable
+	public static byte[] readPaintingPhoto(@Nullable ResourceLocation spellId, boolean localPhoto) {
+		if (spellId == null) return null;
+		var minecraft = Minecraft.getInstance();
+		if (localPhoto) {
+			Path path = minecraft.gameDirectory.toPath().resolve("spell_snapshots")
+					.resolve(toStorageKey(spellId.toString()) + ".png");
+			if (Files.isRegularFile(path)) {
+				try (var in = Files.newInputStream(path)) {
+					byte[] photo = in.readNBytes(SpellCardArt.MAX_PHOTO_BYTES + 1);
+					if (SpellCardArt.isCardPhoto(photo)) return photo;
+				} catch (java.io.IOException ignored) {
+					// Fall back to the bundled face.
+				}
+			}
+		}
+		try (var in = minecraft.getResourceManager().open(builtInFace(spellId))) {
+			byte[] photo = in.readNBytes(SpellCardArt.MAX_PHOTO_BYTES + 1);
+			return SpellCardArt.isCardPhoto(photo) ? photo : null;
+		} catch (java.io.IOException ignored) {
+			return null;
+		}
 	}
 
 	/**

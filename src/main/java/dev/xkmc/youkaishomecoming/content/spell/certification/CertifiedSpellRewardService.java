@@ -84,6 +84,7 @@ public final class CertifiedSpellRewardService {
 		CertifiedSpellStorage.save(level.getServer(), certificate, certification.controller().healthPlan());
 
 		ItemStack stack = buildCertifiedStack(level.getServer(), certificate, definition);
+		certification.controller().copyDraftArtworkTo(stack);
 
 		// The reward floats at the certification enemy's death spot. It remains
 		// owner-locked for the configured grace period, then becomes public.

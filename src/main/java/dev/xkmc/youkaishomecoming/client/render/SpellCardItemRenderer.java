@@ -85,8 +85,11 @@ public class SpellCardItemRenderer extends BlockEntityWithoutLevelRenderer {
 	private void renderCard(ItemStack stack, ItemDisplayContext transformType,
 			PoseStack poseStack, MultiBufferSource buffer, boolean applyItemTransform, float alpha) {
 		String hash = DynamicSpellItem.getCardFaceHash(stack);
-		ResourceLocation textureLoc = hash.isBlank() ? SpellCardTextureCache.getLocalBySpellId(DynamicSpellItem.getSpellId(stack))
-				: SpellCardTextureCache.getOrRequestCertified(hash);
+		ResourceLocation textureLoc = PaintedCardTextures.get(stack);
+		if (textureLoc == null) {
+			textureLoc = hash.isBlank() ? SpellCardTextureCache.getLocalBySpellId(DynamicSpellItem.getSpellId(stack))
+					: SpellCardTextureCache.getOrRequestCertified(hash);
+		}
 
 		// 如果无快照，正面和背面统一使用程序化生成的该 Rank 专属 84x128 东方风卡牌边框底纹，并带上单色染色
 		dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCardRank rank = DynamicSpellItem.getRank(stack);

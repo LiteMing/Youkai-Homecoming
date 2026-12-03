@@ -21,8 +21,8 @@ import java.util.Optional;
 @OnlyIn(Dist.CLIENT)
 public final class SpellCardFrameGenerator {
 
-	public static final int CARD_WIDTH = 84;
-	public static final int CARD_HEIGHT = 128;
+	public static final int CARD_WIDTH = dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt.WIDTH;
+	public static final int CARD_HEIGHT = dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt.HEIGHT;
 
 	private static final ResourceLocation FRAME_TEXTURE = new ResourceLocation("youkaishomecoming", "textures/gui/spell_card_frame.png");
 	private static final Map<SpellCardRank, ResourceLocation> RANK_DEFAULT_TEXTURES = new EnumMap<>(SpellCardRank.class);

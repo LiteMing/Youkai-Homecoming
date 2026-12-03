@@ -96,7 +96,7 @@ public class YoukaisHomecoming {
 	public static final L2Registrate REGISTRATE = new L2Registrate(MODID);
 
 	public static final PacketHandlerWithConfig HANDLER = new PacketHandlerWithConfig(
-			loc("main"), 7,
+			loc("main"), 8,
 			e -> e.create(dev.xkmc.youkaishomecoming.content.entity.flight.PlayerFlightMotionToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(FrogSyncPacket.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.effect.FloatingInputToServer.class, NetworkDirection.PLAY_TO_SERVER),
@@ -144,7 +144,11 @@ public class YoukaisHomecoming {
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.preview.SpellDraftContextToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteErrorToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.entity.flight.FlightTraceToClient.class, NetworkDirection.PLAY_TO_CLIENT),
-			e -> e.create(dev.xkmc.fastprojectileapi.render.virtual.DanmakuMotionToClient.class, NetworkDirection.PLAY_TO_CLIENT));
+			e -> e.create(dev.xkmc.fastprojectileapi.render.virtual.DanmakuMotionToClient.class, NetworkDirection.PLAY_TO_CLIENT),
+			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.art.OpenCardPaintingToClient.class,
+					dev.xkmc.youkaishomecoming.content.spell.art.OpenCardPaintingToClient::new, NetworkDirection.PLAY_TO_CLIENT),
+			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer.class,
+					dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer::new, NetworkDirection.PLAY_TO_SERVER));
 
 	public static final ConfigTypeEntry<SpellCircleConfig> SPELL = new ConfigTypeEntry<>(HANDLER, "spell_circle",
 			SpellCircleConfig.class);

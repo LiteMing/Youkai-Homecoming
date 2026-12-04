@@ -9,7 +9,6 @@ import dev.xkmc.youkaishomecoming.content.spell.SpellProgressColor;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHDamageTypes;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
-import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -70,7 +69,7 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity {
 
 	@Override
 	public boolean canBeAffected(MobEffectInstance ins) {
-		return ins.getEffect() == YHEffects.BEATEN.get() || ins.getEffect() == YHEffects.AUTO_DODGE.get();
+		return acceptsEffectWithImmunity(ins.getEffect());
 	}
 
 	@Override
@@ -97,10 +96,9 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity {
 			hurtCD++;
 		super.aiStep();
 
-		// Preserve the two YH effects that are explicitly allowed on bosses.
 		if (!getActiveEffectsMap().isEmpty()) {
 			var effectsToRemove = getActiveEffectsMap().keySet().stream()
-					.filter(effect -> effect != YHEffects.BEATEN.get() && effect != YHEffects.AUTO_DODGE.get())
+					.filter(effect -> !acceptsEffectWithImmunity(effect))
 					.toList();
 
 			for (var effect : effectsToRemove) {

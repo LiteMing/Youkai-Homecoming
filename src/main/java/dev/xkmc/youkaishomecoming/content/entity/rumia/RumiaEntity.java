@@ -145,8 +145,7 @@ public class RumiaEntity extends YoukaiEntity implements IYoukaiMerchant {
 
 	@Override
 	public boolean canBeAffected(MobEffectInstance ins) {
-		return ins.getEffect() == YHEffects.BEATEN.get() || ins.getEffect() == YHEffects.AUTO_DODGE.get() ||
-				!isEx() && super.canBeAffected(ins);
+		return acceptsEffectWithImmunity(ins.getEffect()) || !isEx() && super.canBeAffected(ins);
 	}
 
 
@@ -171,7 +170,7 @@ public class RumiaEntity extends YoukaiEntity implements IYoukaiMerchant {
 		state.tick();
 		if (isEx() && !getActiveEffectsMap().isEmpty()) {
 			var effectsToRemove = getActiveEffectsMap().keySet().stream()
-					.filter(effect -> effect != YHEffects.BEATEN.get() && effect != YHEffects.AUTO_DODGE.get())
+					.filter(effect -> !acceptsEffectWithImmunity(effect))
 					.toList();
 			for (var effect : effectsToRemove) {
 				removeEffect(effect);

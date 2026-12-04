@@ -14,6 +14,7 @@ import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.compat.touhoulittlemaid.TouhouConditionalSpawns;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
+import dev.xkmc.youkaishomecoming.content.effect.DrunkEffect;
 import dev.xkmc.youkaishomecoming.content.entity.boss.BossYoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
@@ -53,6 +54,8 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -256,6 +259,12 @@ public abstract class YoukaiEntity extends PathfinderMob
 		data().register(entityData);
 	}
 
+	protected static boolean acceptsEffectWithImmunity(MobEffect effect) {
+		return effect == MobEffects.GLOWING || effect == YHEffects.BEATEN.get()
+				|| effect == YHEffects.AUTO_DODGE.get() || effect == YHEffects.HYPNOSIS.get()
+				|| effect == YHEffects.APHRODISIAC.get() || effect == YHEffects.DRUNK.get();
+	}
+
 	public void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
 		tag.putFloat("Health", this.getCombatProgress());
@@ -274,6 +283,11 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
+		for (var effect : getActiveEffects()) {
+			if (effect.getEffect() instanceof DrunkEffect drunk) {
+				drunk.removeAttributeModifiers(this, getAttributes(), effect.getAmplifier());
+			}
+		}
 		tickCount = tag.getInt("Age");
 		if (tag.contains("auto-serial")) {
 			Wrappers.run(() -> TagCodec.fromTag(tag.getCompound("auto-serial"), getClass(), this, (f) -> true));

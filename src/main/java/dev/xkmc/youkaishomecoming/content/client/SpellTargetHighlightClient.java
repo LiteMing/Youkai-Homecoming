@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.client;
 
+import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
@@ -33,15 +34,19 @@ public final class SpellTargetHighlightClient {
 
 	public static void tick() {
 		Player player = Minecraft.getInstance().player;
-		highlightedTarget = isEnabled() && DanmakuClientState.canUseSpellAttacks(player)
-				? findAimedTarget(player) : null;
+		highlightedTarget = canHighlightTarget(player) ? findAimedTarget(player) : null;
 	}
 
 	public static boolean shouldHighlight(Entity entity) {
 		Player player = Minecraft.getInstance().player;
-		return isEnabled() && entity == highlightedTarget && player != null
-				&& player.isAlive() && !player.isSpectator()
+		return entity == highlightedTarget && canHighlightTarget(player)
 				&& isEligibleTarget(player, highlightedTarget);
+	}
+
+	public static boolean canHighlightTarget(@Nullable Player player) {
+		return player != null && isEnabled() && GrazeCapability.HOLDER.get(player).isInDanmakuCombat()
+				&& (GrazeHelper.isSpellStack(player.getMainHandItem()) || GrazeHelper.isSpellStack(player.getOffhandItem()))
+				&& DanmakuClientState.canUseSpellAttacks(player);
 	}
 
 	/** Prevent YH's target and duel indicators from marking excluded spell entities. */

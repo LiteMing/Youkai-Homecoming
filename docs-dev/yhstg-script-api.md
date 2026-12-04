@@ -226,12 +226,11 @@ This additive presentation API has identical signatures in Java and client
 scripts; it is not a server API or an authorization to attack.
 
 The CLIENT configuration `spellTargetHighlightEnabled` defaults to true.
-Highlighting is active only when the local player can use a non-spell/spell
-carried in either hand, ordinary inventory or Curios, or a spell is already
-running. Holding a card is optional. Readiness uses synced permission, defeated
-state, ordinary spell cooldown, broken-card and resource projections. Non-spell
-held-fire follows its existing cooldown-free entry. Costs overridden by server
-scripts and final spell validation remain server-authoritative.
+The aimed-target outline requires danmaku combat, a cast-ready card in either
+hand, and local spell attack readiness. Readiness uses synced permission,
+defeated state, ordinary spell cooldown, broken-card and resource projections.
+Non-spell held-fire follows its existing cooldown-free entry. Costs overridden
+by server scripts and final spell validation remain server-authoritative.
 
 `setTargetHighlightEnabled(false)` immediately suppresses the YH aimed-target
 outline for this connection. `true` releases that suppression; it cannot override

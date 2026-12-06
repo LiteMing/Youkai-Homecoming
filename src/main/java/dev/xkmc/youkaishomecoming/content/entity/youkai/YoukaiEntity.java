@@ -5,6 +5,7 @@ import dev.xkmc.fastprojectileapi.collision.UserCacheHolder;
 import dev.xkmc.fastprojectileapi.entity.EntityCachingUser;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
+import dev.xkmc.youkaishomecoming.compat.furniture.FurnitureSleepCompat;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
@@ -42,6 +43,7 @@ import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationRuntime;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -92,8 +94,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	private static final int GROUND_HEIGHT = 5, ATTEMPT_ABOVE = 3;
 	private static final String ASSIGNED_BED_TAG = "YoukaiBed";
+	private static final String FURNITURE_SLEEP_EXIT_TAG = "YoukaiFurnitureSleepExit";
 	private YoukaiSleepGoal sleepGoal;
 	@Nullable private YoukaiSleepGoal.BedAssignment assignedBed;
+	@Nullable private BlockPos furnitureSleepExit;
 
 	private static <T> EntityDataAccessor<T> defineId(EntityDataSerializer<T> ser) {
 		return SynchedEntityData.defineId(YoukaiEntity.class, ser);
@@ -274,6 +278,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
 		if (assignedBed != null) tag.put(ASSIGNED_BED_TAG, assignedBed.save());
+		if (furnitureSleepExit != null && isSleeping()) tag.putLong(FURNITURE_SLEEP_EXIT_TAG, furnitureSleepExit.asLong());
 		tag.putFloat("Health", this.getCombatProgress());
 		tag.putInt("Age", tickCount);
 		tag.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
@@ -291,6 +296,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
 		assignedBed = YoukaiSleepGoal.BedAssignment.load(tag.getCompound(ASSIGNED_BED_TAG));
+		furnitureSleepExit = tag.contains(FURNITURE_SLEEP_EXIT_TAG) ? BlockPos.of(tag.getLong(FURNITURE_SLEEP_EXIT_TAG)) : null;
 		for (var effect : getActiveEffects()) {
 			if (effect.getEffect() instanceof DrunkEffect drunk) {
 				drunk.removeAttributeModifiers(this, getAttributes(), effect.getAmplifier());
@@ -521,8 +527,32 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	public void stopSleeping() {
 		boolean sleeping = isSleeping();
+		BlockPos exit = furnitureSleepExit;
+		furnitureSleepExit = null;
+		if (exit != null && !level().isClientSide() && getSleepingPos()
+				.filter(pos -> !FurnitureSleepCompat.isFurniture(level(), pos)).isPresent()) {
+			// The anchor may now belong to a different bed. Keep its occupancy untouched.
+			clearSleepingPos();
+		}
 		super.stopSleeping();
-		if (sleeping && !level().isClientSide()) sleepGoal.onWake();
+		if (sleeping && !level().isClientSide()) {
+			if (exit != null) {
+				for (BlockPos cell : BlockPos.spiralAround(exit, 1, Direction.EAST, Direction.SOUTH)) {
+					if (!YoukaiSleepGoal.isStandable(level(), cell)) continue;
+					Vec3 feet = Vec3.atBottomCenterOf(cell);
+					if (!level().noCollision(this, getDimensions(Pose.STANDING).makeBoundingBox(feet))) continue;
+					setPos(feet.x, feet.y, feet.z);
+					break;
+				}
+			}
+			sleepGoal.onWake();
+		}
+	}
+
+	public void startFurnitureSleep(BlockPos base, Vec3 position) {
+		furnitureSleepExit = blockPosition().immutable();
+		startSleeping(base);
+		setPos(position.x, position.y, position.z);
 	}
 
 	@Override
@@ -1466,6 +1496,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 		super.tick();
 		if (traceStart != null) tracedGoal.traceTick(traceStart);
 		if (!level().isClientSide()) {
+			sleepGoal.keepFurnitureFacing();
 			YsmPresentationRuntime.tick(this);
 			int expiredMask = 0;
 			if (isYsmFieldExpired(YSM_MODEL_OVERRIDE_UNTIL)) {

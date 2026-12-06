@@ -1,16 +1,21 @@
 package dev.xkmc.youkaishomecoming.content.entity.goal;
 
+import dev.xkmc.youkaishomecoming.compat.furniture.FurnitureSleepCompat;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumSet;
@@ -22,6 +27,7 @@ public final class YoukaiSleepGoal extends Goal {
 	private final YoukaiEntity youkai;
 	@Nullable private BedAssignment activeBed;
 	private long nextAttempt;
+	private float furnitureYaw = Float.NaN;
 
 	public YoukaiSleepGoal(YoukaiEntity youkai) {
 		this.youkai = youkai;
@@ -37,9 +43,7 @@ public final class YoukaiSleepGoal extends Goal {
 		if (level.getGameTime() < nextAttempt) return false;
 		nextAttempt = level.getGameTime() + RETRY_TICKS;
 		if (!youkai.onGround()) return false;
-		BlockPos head = assignment.bed().pos();
-		BlockState state = bedHeadState(level, head);
-		return isUsableBed(level, head, state) && !state.getValue(BedBlock.OCCUPIED);
+		return availableBed(assignment) != null;
 	}
 
 	@Override
@@ -48,11 +52,9 @@ public final class YoukaiSleepGoal extends Goal {
 		if (activeBed == null || youkai.isSleeping()) return;
 		youkai.setWalking();
 		Level level = youkai.level();
-		BlockPos head = activeBed.bed().pos();
-		BlockState state = bedHeadState(level, head);
-		if (!isUsableBed(level, head, state) || state.getValue(BedBlock.OCCUPIED)) return;
-		if (trySleep(head, state)) return;
-		var approach = approachCells(level, head, state);
+		var site = availableBed(activeBed);
+		if (site == null || trySleep(site)) return;
+		var approach = site.approachCells(level);
 		if (approach.isEmpty()) return;
 		var path = youkai.getNavigation().createPath(approach, 0);
 		if (path != null && path.canReach()) youkai.getNavigation().moveTo(path, 1);
@@ -62,20 +64,15 @@ public final class YoukaiSleepGoal extends Goal {
 	public boolean canContinueToUse() {
 		if (youkai.isSleeping()) return canStayAsleep();
 		if (!canRest(activeBed) || !activeBed.equals(youkai.getAssignedBed())) return false;
-		BlockPos head = activeBed.bed().pos();
-		BlockState state = bedHeadState(youkai.level(), head);
-		return isUsableBed(youkai.level(), head, state) && !state.getValue(BedBlock.OCCUPIED)
-				&& (!youkai.getNavigation().isDone() || atBed(head, state));
+		var site = availableBed(activeBed);
+		return site != null && (!youkai.getNavigation().isDone() || site.atBed(youkai));
 	}
 
 	@Override
 	public void tick() {
 		if (activeBed == null || youkai.isSleeping() || !youkai.onGround()) return;
-		Level level = youkai.level();
-		BlockPos head = activeBed.bed().pos();
-		BlockState state = bedHeadState(level, head);
-		if (!isUsableBed(level, head, state) || state.getValue(BedBlock.OCCUPIED)) return;
-		trySleep(head, state);
+		var site = availableBed(activeBed);
+		if (site != null) trySleep(site);
 	}
 
 	@Override
@@ -88,17 +85,60 @@ public final class YoukaiSleepGoal extends Goal {
 
 	public void onWake() {
 		activeBed = null;
+		furnitureYaw = Float.NaN;
 		nextAttempt = youkai.level().getGameTime() + RETRY_TICKS;
 	}
 
 	public boolean canStayAsleep() {
 		var assignment = youkai.getAssignedBed();
 		if (!canRest(assignment)) return false;
+		if (youkai.getSleepingPos().filter(assignment.bed().pos()::equals).isEmpty()) return false;
+		var site = resolve(assignment);
+		if (site == null) return false;
+		if (site.furniture == null) return site.vanillaOccupied;
+		if (youkai.position().distanceToSqr(site.slot().position()) >= 1.0e-4
+				|| FurnitureSleepCompat.playerOccupies((ServerLevel) youkai.level(), site.furniture, site.slotNumber)) return false;
+		furnitureYaw = site.slot().yaw();
+		return true;
+	}
+
+	/** Apply the sleep slot after vanilla AI and body rotation have ticked. */
+	public void keepFurnitureFacing() {
+		if (!youkai.isSleeping() || !Float.isFinite(furnitureYaw)) return;
+		youkai.setYRot(furnitureYaw);
+		youkai.setYHeadRot(furnitureYaw);
+		youkai.setYBodyRot(furnitureYaw);
+	}
+
+	@Nullable
+	private BedSite availableBed(BedAssignment assignment) {
+		var site = resolve(assignment);
+		if (site == null || site.vanillaOccupied) return null;
+		if (site.furniture == null) return site;
+		var level = (ServerLevel) youkai.level();
+		if (FurnitureSleepCompat.playerOccupies(level, site.furniture, site.slotNumber)) return null;
+		var bounds = new AABB(site.slot().position(), site.slot().position()).inflate(1);
+		return level.getEntitiesOfClass(YoukaiEntity.class, bounds, other -> other != youkai && other.isSleeping()
+				&& other.getSleepingPos().filter(site.head::equals).isPresent()
+				&& other.getAssignedBed() != null && other.getAssignedBed().slot() == site.slotNumber).isEmpty() ? site : null;
+	}
+
+	@Nullable
+	private BedSite resolve(BedAssignment assignment) {
 		Level level = youkai.level();
 		BlockPos head = assignment.bed().pos();
-		if (youkai.getSleepingPos().filter(head::equals).isEmpty()) return false;
-		BlockState state = bedHeadState(level, head);
-		return isUsableBed(level, head, state) && state.getValue(BedBlock.OCCUPIED);
+		if (assignment.slot() == 0) {
+			BlockState state = bedHeadState(level, head);
+			return isUsableBed(level, head, state)
+					? new BedSite(head, footOf(head, state), state.getValue(BedBlock.OCCUPIED), null, 0) : null;
+		}
+		var bed = FurnitureSleepCompat.findBed(level, head);
+		if (bed == null || !head.equals(bed.base()) || !bed.hash().equals(assignment.furnitureHash())
+				|| assignment.slot() > bed.slots().size()) return null;
+		var position = bed.slots().get(assignment.slot() - 1).position();
+		if (!isLoaded(level, BlockPos.containing(position)) || level.getBlockCollisions(youkai,
+				youkai.getDimensions(Pose.SLEEPING).makeBoundingBox(position)).iterator().hasNext()) return null;
+		return new BedSite(head, bed.far(), false, bed, assignment.slot());
 	}
 
 	private boolean canRest(@Nullable BedAssignment assignment) {
@@ -108,40 +148,55 @@ public final class YoukaiSleepGoal extends Goal {
 				&& assignment.isRestTime(level.getDayTime()) && youkai.canRest();
 	}
 
-	private boolean trySleep(BlockPos head, BlockState state) {
-		if (!atBed(head, state)) return false;
+	private boolean trySleep(BedSite site) {
+		if (!site.atBed(youkai)) return false;
 		youkai.getNavigation().stop();
 		youkai.setWalking();
 		youkai.getMoveControl().setWantedPosition(youkai.getX(), youkai.getY(), youkai.getZ(), 0);
 		youkai.setSprinting(false);
 		youkai.setJumping(false);
 		youkai.resetFlightDodge();
-		youkai.startSleeping(head);
+		if (site.furniture == null) youkai.startSleeping(site.head);
+		else {
+			furnitureYaw = site.slot().yaw();
+			youkai.startFurnitureSleep(site.head, site.slot().position());
+		}
 		return true;
 	}
 
-	private boolean atBed(BlockPos head, BlockState state) {
-		if (!youkai.onGround()) return false;
-		BlockPos cell = youkai.blockPosition();
-		BlockPos foot = footOf(head, state);
-		return cell.equals(head) || cell.equals(foot) || cell.getY() == head.getY()
-				&& (cell.distManhattan(head) == 1 || cell.distManhattan(foot) == 1)
-				&& isStandable(youkai.level(), cell);
-	}
-
-	private static Set<BlockPos> approachCells(Level level, BlockPos head, BlockState state) {
-		BlockPos foot = footOf(head, state);
-		Set<BlockPos> cells = new LinkedHashSet<>();
-		for (Direction direction : Direction.Plane.HORIZONTAL) {
-			BlockPos byHead = head.relative(direction);
-			BlockPos byFoot = foot.relative(direction);
-			if (!byHead.equals(foot) && isStandable(level, byHead)) cells.add(byHead);
-			if (!byFoot.equals(head) && isStandable(level, byFoot)) cells.add(byFoot);
+	private record BedSite(BlockPos head, BlockPos far, boolean vanillaOccupied,
+						   @Nullable FurnitureSleepCompat.Bed furniture, int slotNumber) {
+		private FurnitureSleepCompat.Slot slot() {
+			return furniture.slots().get(slotNumber - 1);
 		}
-		return cells;
+
+		private boolean atBed(YoukaiEntity youkai) {
+			if (!youkai.onGround()) return false;
+			BlockPos cell = youkai.blockPosition();
+			if (furniture == null && (cell.equals(head) || cell.equals(far))) return true;
+			return cell.getY() == head.getY() && beside(cell) && isStandable(youkai.level(), cell);
+		}
+
+		private boolean beside(BlockPos cell) {
+			int dx = Math.max(0, Math.max(Math.min(head.getX(), far.getX()) - cell.getX(),
+					cell.getX() - Math.max(head.getX(), far.getX())));
+			int dz = Math.max(0, Math.max(Math.min(head.getZ(), far.getZ()) - cell.getZ(),
+					cell.getZ() - Math.max(head.getZ(), far.getZ())));
+			return dx + dz == 1;
+		}
+
+		private Set<BlockPos> approachCells(Level level) {
+			Set<BlockPos> cells = new LinkedHashSet<>();
+			for (BlockPos cell : BlockPos.betweenClosed(Math.min(head.getX(), far.getX()) - 1, head.getY(),
+					Math.min(head.getZ(), far.getZ()) - 1, Math.max(head.getX(), far.getX()) + 1,
+					head.getY(), Math.max(head.getZ(), far.getZ()) + 1)) {
+				if (beside(cell) && isStandable(level, cell)) cells.add(cell.immutable());
+			}
+			return cells;
+		}
 	}
 
-	private static boolean isStandable(Level level, BlockPos cell) {
+	public static boolean isStandable(Level level, BlockPos cell) {
 		if (!isLoaded(level, cell) || !isLoaded(level, cell.below())) return false;
 		BlockPos floor = cell.below();
 		return level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)
@@ -185,7 +240,11 @@ public final class YoukaiSleepGoal extends Goal {
 		return state != null && isClear(level, head.above()) && isClear(level, footOf(head, state).above());
 	}
 
-	public record BedAssignment(GlobalPos bed, boolean daytime) {
+	public record BedAssignment(GlobalPos bed, boolean daytime, int slot, String furnitureHash) {
+		public BedAssignment(GlobalPos bed, boolean daytime) {
+			this(bed, daytime, 0, "");
+		}
+
 		public boolean isRestTime(long dayTime) {
 			return daytime == (Math.floorMod(dayTime, 24000L) < 12000);
 		}
@@ -194,6 +253,10 @@ public final class YoukaiSleepGoal extends Goal {
 			var tag = new CompoundTag();
 			GlobalPos.CODEC.encodeStart(NbtOps.INSTANCE, bed).result().ifPresent(pos -> tag.put("bed", pos));
 			tag.putBoolean("daytime", daytime);
+			if (slot > 0) {
+				tag.putInt("slot", slot);
+				tag.putString("furnitureHash", furnitureHash);
+			}
 			return tag;
 		}
 
@@ -201,7 +264,8 @@ public final class YoukaiSleepGoal extends Goal {
 		public static BedAssignment load(CompoundTag tag) {
 			if (!tag.contains("bed")) return null;
 			return GlobalPos.CODEC.parse(NbtOps.INSTANCE, tag.get("bed")).result()
-					.map(bed -> new BedAssignment(bed, tag.getBoolean("daytime"))).orElse(null);
+					.map(bed -> new BedAssignment(bed, tag.getBoolean("daytime"),
+							Math.max(0, tag.getInt("slot")), tag.getString("furnitureHash"))).orElse(null);
 		}
 	}
 }

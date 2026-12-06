@@ -223,21 +223,26 @@ using this event to infer client rendering state.
 
 | Method | Result |
 |---|---|
-| `bindBed(entity, x, y, z, daytime)` | Assigns either half of a loaded bed in the character's dimension. Returns false for an invalid bed. |
+| `bindBed(entity, x, y, z, daytime)` | Assigns either half of a loaded vanilla bed or the nearest sleep slot on supported furniture in the character's dimension. Returns false for an invalid bed. |
+| `bindBed(entity, x, y, z, daytime, slot)` | Selects a 1-based furniture sleep slot in the order its sleep markers are defined. Use `0` for automatic selection. |
 | `clearBed(entity)` | Removes the assignment and wakes the character. Returns false if there was no assignment. |
-| `getBed(entity)` | NBT snapshot with `dimension`, `x`, `y`, `z`, and `daytime`, or an empty tag. |
+| `getBed(entity)` | NBT snapshot with `dimension`, `x`, `y`, `z`, and `daytime`, plus `slot` for furniture, or an empty tag. Furniture coordinates identify the base block. |
 | `isSleeping(entity)` | Returns the character's current vanilla sleeping state. |
 
 ```js
 YHSleep.bindBed(remilia, 14, 64, 20, true)
 ```
 
-Operators can also use `/yhdev sleep set <target> <x> <y> <z> [day|night]`,
+Operators can also use `/yhdev sleep set <target> <x> <y> <z> [day|night] [slot <number>]`,
 `/yhdev sleep get <target>`, and `/yhdev sleep clear <target>`. The command
 defaults to `night`. In dimensions with skylight, daytime is 0–11999 on the
 world's day clock and nighttime is 12000–23999. Assignments are saved with the
 entity. Characters walk to a reachable, unoccupied bed during their rest
 period. Damage, combat, movement orders, and bed loss interrupt sleep.
+
+With Immersive Furniture 0.4.1 installed, a placed furniture block with a
+`SLEEPING` marker can be assigned from any of its blocks. Each slot is checked
+individually. A player using the same slot takes priority over a sleeping Youkai.
 
 ## Classic control client hook (0.28.5)
 

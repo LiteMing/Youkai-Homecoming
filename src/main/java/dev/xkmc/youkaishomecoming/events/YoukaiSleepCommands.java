@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.events;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -20,9 +21,10 @@ final class YoukaiSleepCommands {
 				.then(Commands.literal("set")
 						.then(Commands.argument("target", EntityArgument.entity())
 								.then(Commands.argument("bed", BlockPosArgument.blockPos())
-										.executes(ctx -> bind(ctx, false))
-										.then(Commands.literal("night").executes(ctx -> bind(ctx, false)))
-										.then(Commands.literal("day").executes(ctx -> bind(ctx, true))))))
+									.executes(ctx -> bind(ctx, false, 0))
+									.then(slot(false))
+									.then(Commands.literal("night").executes(ctx -> bind(ctx, false, 0)).then(slot(false)))
+									.then(Commands.literal("day").executes(ctx -> bind(ctx, true, 0)).then(slot(true))))))
 				.then(Commands.literal("get")
 						.then(Commands.argument("target", EntityArgument.entity())
 								.executes(ctx -> report(ctx.getSource(), getYoukai(ctx)))))
@@ -31,14 +33,19 @@ final class YoukaiSleepCommands {
 								.executes(YoukaiSleepCommands::clear)));
 	}
 
-	private static int bind(CommandContext<CommandSourceStack> context, boolean daytime) throws CommandSyntaxException {
+	private static LiteralArgumentBuilder<CommandSourceStack> slot(boolean daytime) {
+		return Commands.literal("slot").then(Commands.argument("number", IntegerArgumentType.integer(1))
+				.executes(ctx -> bind(ctx, daytime, IntegerArgumentType.getInteger(ctx, "number"))));
+	}
+
+	private static int bind(CommandContext<CommandSourceStack> context, boolean daytime, int slot) throws CommandSyntaxException {
 		YoukaiEntity youkai = getYoukai(context);
 		var source = context.getSource();
 		if (source.getLevel() != youkai.level()) {
 			throw new SimpleCommandExceptionType(Component.translatable(LANG + "dimension")).create();
 		}
 		var pos = BlockPosArgument.getLoadedBlockPos(context, "bed");
-		if (!YHSleepApi.bindBed(youkai, pos.getX(), pos.getY(), pos.getZ(), daytime)) {
+		if (!YHSleepApi.bindBed(youkai, pos.getX(), pos.getY(), pos.getZ(), daytime, slot)) {
 			throw new SimpleCommandExceptionType(Component.translatable(LANG + "invalid_bed")).create();
 		}
 		return report(source, youkai);
@@ -51,8 +58,10 @@ final class YoukaiSleepCommands {
 			return 0;
 		}
 		var bed = assignment.bed();
+		var location = Component.literal(bed.pos().toShortString());
+		if (assignment.slot() > 0) location.append(Component.translatable(LANG + "slot", assignment.slot()));
 		source.sendSuccess(() -> Component.translatable(LANG + "assigned", youkai.getDisplayName(),
-				bed.dimension().location().toString(), bed.pos().toShortString(),
+				bed.dimension().location().toString(), location,
 				Component.translatable(LANG + (assignment.daytime() ? "day" : "night")),
 				Component.translatable(LANG + (youkai.isSleeping() ? "asleep" : "awake"))), false);
 		return 1;

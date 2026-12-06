@@ -1,7 +1,8 @@
 {
   "commands.youkaishomecoming.sleep.invalid_target": "请选择一名妖怪角色。",
   "commands.youkaishomecoming.sleep.dimension": "床须位于角色当前所在的维度。",
-  "commands.youkaishomecoming.sleep.invalid_bed": "请选择完整床的任意一半。",
+  "commands.youkaishomecoming.sleep.invalid_bed": "请选择一张完整的床，或兼容家具上的有效睡位。",
+  "commands.youkaishomecoming.sleep.slot": "，睡位 %s",
   "commands.youkaishomecoming.sleep.assigned": "%s 的床位在 %s（%s），休息时段为%s，目前%s。",
   "commands.youkaishomecoming.sleep.unbound": "%s 尚未指定床位。",
   "commands.youkaishomecoming.sleep.cleared": "已清除 %s 的床位。",

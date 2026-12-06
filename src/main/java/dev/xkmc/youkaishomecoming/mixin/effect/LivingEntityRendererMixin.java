@@ -2,18 +2,44 @@ package dev.xkmc.youkaishomecoming.mixin.effect;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.xkmc.youkaishomecoming.compat.furniture.FurnitureSleepCompat;
 import dev.xkmc.youkaishomecoming.compat.ysm.YSMClientCompat;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LivingEntityRenderer.class)
 public abstract class LivingEntityRendererMixin {
+
+	@ModifyVariable(method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
+			at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private float youkaishomecoming$furnitureSleepYaw(float yaw, LivingEntity entity) {
+		if (entity instanceof YoukaiEntity && entity.getPose() == Pose.SLEEPING) {
+			float furnitureYaw = FurnitureSleepCompat.sleepingYaw(entity);
+			if (Float.isFinite(furnitureYaw)) return furnitureYaw;
+		}
+		return yaw;
+	}
+
+	@Inject(method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
+			at = @At("HEAD"))
+	private void youkaishomecoming$furnitureSleepOffset(LivingEntity entity, PoseStack pose, float ageInTicks,
+			float rotationYaw, float partialTick, CallbackInfo ci) {
+		if (!(entity instanceof YoukaiEntity) || entity.getPose() != Pose.SLEEPING) return;
+		float yaw = FurnitureSleepCompat.sleepingYaw(entity);
+		if (!Float.isFinite(yaw)) return;
+		float angle = yaw * Mth.DEG_TO_RAD;
+		float offset = entity.getEyeHeight(Pose.STANDING) - 0.1f;
+		// Furniture replaces the vanilla bed direction; translate from its sleeping anchor to the model origin.
+		pose.translate(Mth.cos(angle) * offset, 0, -Mth.sin(angle) * offset);
+	}
 
 	@Inject(method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V", at = @At("TAIL"))
 	private void youkaishomecoming$applyBeatenPose(LivingEntity entity, PoseStack pose, float ageInTicks,

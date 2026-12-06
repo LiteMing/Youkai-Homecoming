@@ -1,7 +1,8 @@
 {
   "commands.youkaishomecoming.sleep.invalid_target": "Select a Youkai character.",
   "commands.youkaishomecoming.sleep.dimension": "The bed must be in the character's current dimension.",
-  "commands.youkaishomecoming.sleep.invalid_bed": "Select either half of an intact bed.",
+  "commands.youkaishomecoming.sleep.invalid_bed": "Select an intact bed or a valid sleep slot on supported furniture.",
+  "commands.youkaishomecoming.sleep.slot": ", slot %s",
   "commands.youkaishomecoming.sleep.assigned": "%s's bed is at %s (%s). Schedule: %s. Currently %s.",
   "commands.youkaishomecoming.sleep.unbound": "%s has no assigned bed.",
   "commands.youkaishomecoming.sleep.cleared": "Cleared %s's bed assignment.",

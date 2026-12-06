@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.compat.ysm;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.xkmc.youkaishomecoming.compat.furniture.FurnitureSleepCompat;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiRenderer;
 import dev.xkmc.youkaishomecoming.content.entity.reimu.ReimuRenderer;
@@ -104,6 +105,7 @@ public final class YSMClientCompat {
         try {
             String clip = entity instanceof YsmRenderOverrideTarget target && !isYoukaiSleeping(entity)
                     ? target.getYsmAnimationOverride() : null;
+            if (isYoukaiSleeping(entity) && Float.isFinite(FurnitureSleepCompat.sleepingYaw(entity))) clip = "sleep";
             if (entity instanceof ShooterEntity shooter && shooter.hasYsmProjectile()) clip = shooterClip(shooter);
             if (YsmClientPresentation.isPreview(entity) && entity instanceof YsmRenderOverrideTarget target)
                 EntityPresentationClientAPI.previewSignals(entity, model, clip, target.getYsmPresentationTime());

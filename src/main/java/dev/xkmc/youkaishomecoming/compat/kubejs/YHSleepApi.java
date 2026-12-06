@@ -1,0 +1,57 @@
+package dev.xkmc.youkaishomecoming.compat.kubejs;
+
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiSleepGoal;
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.Entity;
+
+/** Persistent bed assignments for server-side scripts and Java integrations. */
+public final class YHSleepApi {
+	private YHSleepApi() {}
+
+	/** Accepts either half of a loaded bed in the character's dimension. */
+	public static boolean bindBed(Entity entity, int x, int y, int z, boolean daytime) {
+		var youkai = requireServerYoukai(entity);
+		var level = youkai.level();
+		var head = YoukaiSleepGoal.findBedHead(level, new BlockPos(x, y, z));
+		if (head == null) return false;
+		youkai.setAssignedBed(new YoukaiSleepGoal.BedAssignment(GlobalPos.of(level.dimension(), head), daytime));
+		return true;
+	}
+
+	public static boolean clearBed(Entity entity) {
+		var youkai = requireServerYoukai(entity);
+		if (youkai.getAssignedBed() == null) return false;
+		youkai.setAssignedBed(null);
+		return true;
+	}
+
+	/** Returns a snapshot of the assignment, or an empty tag. */
+	public static CompoundTag getBed(Entity entity) {
+		var assignment = requireServerYoukai(entity).getAssignedBed();
+		var result = new CompoundTag();
+		if (assignment != null) {
+			var bed = assignment.bed();
+			result.putString("dimension", bed.dimension().location().toString());
+			result.putInt("x", bed.pos().getX());
+			result.putInt("y", bed.pos().getY());
+			result.putInt("z", bed.pos().getZ());
+			result.putBoolean("daytime", assignment.daytime());
+		}
+		return result;
+	}
+
+	public static boolean isSleeping(Entity entity) {
+		return requireServerYoukai(entity).isSleeping();
+	}
+
+	private static YoukaiEntity requireServerYoukai(Entity entity) {
+		if (!(entity instanceof YoukaiEntity youkai) || youkai.isRemoved() || youkai.level().isClientSide()
+				|| youkai.getServer() == null || !youkai.getServer().isSameThread()) {
+			throw new IllegalArgumentException("Bed assignments require a loaded Youkai on the server thread");
+		}
+		return youkai;
+	}
+}

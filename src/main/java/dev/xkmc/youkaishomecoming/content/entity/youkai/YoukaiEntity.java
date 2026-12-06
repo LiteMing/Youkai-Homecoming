@@ -8,6 +8,7 @@ import dev.xkmc.fastprojectileapi.spellcircle.SpellCircleHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiSleepGoal;
 import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.l2serial.serialization.codec.TagCodec;
 import dev.xkmc.l2serial.util.Wrappers;
@@ -90,6 +91,9 @@ public abstract class YoukaiEntity extends PathfinderMob
 		implements SpellCircleHolder, SpellRuntimeHost, EntityCachingUser, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
 
 	private static final int GROUND_HEIGHT = 5, ATTEMPT_ABOVE = 3;
+	private static final String ASSIGNED_BED_TAG = "YoukaiBed";
+	private YoukaiSleepGoal sleepGoal;
+	@Nullable private YoukaiSleepGoal.BedAssignment assignedBed;
 
 	private static <T> EntityDataAccessor<T> defineId(EntityDataSerializer<T> ser) {
 		return SynchedEntityData.defineId(YoukaiEntity.class, ser);
@@ -223,6 +227,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	protected void registerGoals() {
 		super.registerGoals();
+		sleepGoal = new YoukaiSleepGoal(this);
+		goalSelector.addGoal(6, sleepGoal);
 		if (getNavigation() instanceof GroundPathNavigation) {
 			// Path planning through doors and actually opening them are separate.
 			// This vanilla goal has no MOVE flag, so it also works while scripts
@@ -267,6 +273,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	public void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
+		if (assignedBed != null) tag.put(ASSIGNED_BED_TAG, assignedBed.save());
 		tag.putFloat("Health", this.getCombatProgress());
 		tag.putInt("Age", tickCount);
 		tag.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
@@ -283,6 +290,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
+		assignedBed = YoukaiSleepGoal.BedAssignment.load(tag.getCompound(ASSIGNED_BED_TAG));
 		for (var effect : getActiveEffects()) {
 			if (effect.getEffect() instanceof DrunkEffect drunk) {
 				drunk.removeAttributeModifiers(this, getAttributes(), effect.getAmplifier());
@@ -492,6 +500,45 @@ public abstract class YoukaiEntity extends PathfinderMob
 		return spellMovementClaimed && spellMovementTick == level().getGameTime();
 	}
 
+	@Nullable
+	public YoukaiSleepGoal.BedAssignment getAssignedBed() {
+		return assignedBed;
+	}
+
+	public void setAssignedBed(@Nullable YoukaiSleepGoal.BedAssignment assignment) {
+		if (Objects.equals(assignedBed, assignment)) return;
+		if (isSleeping()) stopSleeping();
+		assignedBed = assignment;
+	}
+
+	public boolean canRest() {
+		return isAlive() && !isNoAi() && !isBeaten() && !isPassenger() && !isVehicle()
+				&& !isInWaterOrBubble() && !isInLava() && !isOnFire() && !isSpellMovementControlled()
+				&& super.getTarget() == null && getTarget() == null
+				&& (flightGoal() == null || !flightGoal().hasRoute()) && !hasAvailableCompanionFlight();
+	}
+
+	@Override
+	public void stopSleeping() {
+		boolean sleeping = isSleeping();
+		super.stopSleeping();
+		if (sleeping && !level().isClientSide()) sleepGoal.onWake();
+	}
+
+	@Override
+	public void travel(Vec3 movement) {
+		if (isSleeping()) {
+			setDeltaMovement(Vec3.ZERO);
+			return;
+		}
+		super.travel(movement);
+	}
+
+	@Override
+	public boolean isPushable() {
+		return !isSleeping() && super.isPushable();
+	}
+
 	/** Flight consumes dodge advice; it remains the sole velocity writer. */
 	public Vec3 suggestFlightDodge(Vec3 preferred) { return dodgePilot.suggest(this, preferred); }
 
@@ -520,9 +567,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if (!beaten && isAlive() && deathTime == 0 && !dead) {
 				deathSpellCleanupDone = false;
 				targets.tick(super.getTarget());
+				if (isSleeping() && getTarget() != null) stopSleeping();
 				if (spellRuntime != null) {
 					// New runtime takes priority over legacy
-					if (shouldTickSpell()) {
+					if (!isSleeping() && shouldTickSpell()) {
 						spellRuntime.tick(this);
 						applySpellMovement();
 						tickDanmaku();
@@ -536,7 +584,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 						danmakuHolder.clearSentQueue();
 					}
 				} else if (spellCard != null) {
-					if (shouldTickSpell()) {
+					if (!isSleeping() && shouldTickSpell()) {
 						spellCard.tick(this);
 						tickDanmaku();
 					} else {
@@ -554,7 +602,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if ((tickCount & 15) == 0) {
 				syncSpellState();
 			}
-			if (!hasEffect(YHEffects.BEATEN.get()) && !isFlightControlled() && !isSpellMovementControlled()) {
+			if (!isSleeping() && !hasEffect(YHEffects.BEATEN.get()) && !isFlightControlled() && !isSpellMovementControlled()) {
 				dodgePilot.tick(this);
 			}
 		}
@@ -778,6 +826,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void setTarget(@Nullable LivingEntity e) {
 		if (e != null && (!GrazeHelper.canReceiveDanmaku(this) || shouldIgnore(e))) return;
 		super.setTarget(e);
+		if (e != null && super.getTarget() != null && !level().isClientSide() && isSleeping()) stopSleeping();
 	}
 
 	@Nullable
@@ -886,6 +935,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public void beginDanmakuDefeat() {
+		if (isSleeping()) stopSleeping();
 		clearVanillaDefeatState();
 		recoverFromBeaten = false;
 		setBeatenPhase(BEATEN_DEFEAT);
@@ -1197,6 +1247,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void remove(RemovalReason reason) {
+		if (!level().isClientSide() && isSleeping()
+				&& (reason.shouldDestroy() || reason == RemovalReason.CHANGED_DIMENSION)) stopSleeping();
 		if (flightGoal() != null) flightGoal().removed();
 		if (actorChunkLeases() != null) actorChunkLeases().close();
 		if (companionFlightGoal() != null) stopCompanionFlightGoal();
@@ -1405,6 +1457,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 		var tracedGoal = level().isClientSide() ? null : flightGoal();
 		Vec3 traceStart = tracedGoal != null && tracedGoal.isTracing() ? position() : null;
 		if (!level().isClientSide()) {
+			if (isSleeping() && !sleepGoal.canStayAsleep()) stopSleeping();
 			if (flightGoal() != null) flightGoal().checkLifecycle();
 			if (companionFlightGoal() != null) companionFlightGoal().checkLifecycle();
 			if (flightGoal() != null) flightGoal().refreshChunkLease();

@@ -51,6 +51,7 @@ public class YoukaiTargetContainer {
 	public void add(LivingEntity le) {
 		if (isValid(le)) {
 			list.add(le.getUUID());
+			if (youkai.isSleeping()) youkai.stopSleeping();
 		}
 	}
 

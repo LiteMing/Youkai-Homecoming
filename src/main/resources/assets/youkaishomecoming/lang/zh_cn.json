@@ -2487,5 +2487,15 @@
   "youkaishomecoming.usage_fairy_wings": "在%s状态下激活创造飞行",
   "youkaishomecoming.constant_effect": "适用时提供持续的%s",
   "youkaishomecoming.no_consume_1": "使用%s弹幕时不消耗",
-  "youkaishomecoming.no_consume_2": "使用%s和%s弹幕时不消耗"
+  "youkaishomecoming.no_consume_2": "使用%s和%s弹幕时不消耗",
+  "commands.youkaishomecoming.sleep.invalid_target": "请选择一名妖怪角色。",
+  "commands.youkaishomecoming.sleep.dimension": "床须位于角色当前所在的维度。",
+  "commands.youkaishomecoming.sleep.invalid_bed": "请选择完整床的任意一半。",
+  "commands.youkaishomecoming.sleep.assigned": "%s 的床位在 %s（%s），休息时段为%s，目前%s。",
+  "commands.youkaishomecoming.sleep.unbound": "%s 尚未指定床位。",
+  "commands.youkaishomecoming.sleep.cleared": "已清除 %s 的床位。",
+  "commands.youkaishomecoming.sleep.day": "白天",
+  "commands.youkaishomecoming.sleep.night": "夜晚",
+  "commands.youkaishomecoming.sleep.asleep": "已入睡",
+  "commands.youkaishomecoming.sleep.awake": "醒着"
 }

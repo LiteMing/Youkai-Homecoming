@@ -701,6 +701,7 @@ public class YHCommands {
 
 		// /yhdev developer commands
 		event.getDispatcher().register(literal("yhdev")				.requires(e -> e.hasPermission(2))
+				.then(YoukaiSleepCommands.sleep())
 				.then(literal("spell_analyzer_self_test")
 						.executes(ctx -> runAnalyzerSelfTest(ctx.getSource())))
 				.then(literal("certification")

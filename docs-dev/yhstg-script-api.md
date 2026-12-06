@@ -216,6 +216,29 @@ Available fields:
 Listeners should treat the entity references as server-side objects and avoid
 using this event to infer client rendering state.
 
+## Youkai bed assignments
+
+`YHSleep` is available to server-side KubeJS scripts. Java integrations can use
+`dev.xkmc.youkaishomecoming.compat.kubejs.YHSleepApi` on the server thread.
+
+| Method | Result |
+|---|---|
+| `bindBed(entity, x, y, z, daytime)` | Assigns either half of a loaded bed in the character's dimension. Returns false for an invalid bed. |
+| `clearBed(entity)` | Removes the assignment and wakes the character. Returns false if there was no assignment. |
+| `getBed(entity)` | NBT snapshot with `dimension`, `x`, `y`, `z`, and `daytime`, or an empty tag. |
+| `isSleeping(entity)` | Returns the character's current vanilla sleeping state. |
+
+```js
+YHSleep.bindBed(remilia, 14, 64, 20, true)
+```
+
+Operators can also use `/yhdev sleep set <target> <x> <y> <z> [day|night]`,
+`/yhdev sleep get <target>`, and `/yhdev sleep clear <target>`. The command
+defaults to `night`. In dimensions with skylight, daytime is 0–11999 on the
+world's day clock and nighttime is 12000–23999. Assignments are saved with the
+entity. Characters walk to a reachable, unoccupied bed during their rest
+period. Damage, combat, movement orders, and bed loss interrupt sleep.
+
 ## Classic control client hook (0.28.5)
 
 ### Spell target highlighting (0.38.0 amend, 2026-11-18)

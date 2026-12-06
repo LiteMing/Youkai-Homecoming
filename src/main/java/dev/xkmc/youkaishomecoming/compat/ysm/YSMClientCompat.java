@@ -40,7 +40,7 @@ public final class YSMClientCompat {
             var events = new java.util.ArrayList<rip.ysm.api.PresentationSignalAPI.Occurrence>();
             boolean protectedBody = isBeatenProjection(living);
             float resting = protectedBody ? 1 : 0;
-            if (entity instanceof YsmRenderOverrideTarget target) {
+            if (entity instanceof YsmRenderOverrideTarget target && !isYoukaiSleeping(living)) {
                 var signals = target.getYsmSignals();
                 var phase = signals.state();
                 long since = signals.stateAt();
@@ -102,12 +102,16 @@ public final class YSMClientCompat {
         if (model.isBlank()) return false;
         delegatedRenderDepth++;
         try {
-            String clip = entity instanceof YsmRenderOverrideTarget target ? target.getYsmAnimationOverride() : null;
+            String clip = entity instanceof YsmRenderOverrideTarget target && !isYoukaiSleeping(entity)
+                    ? target.getYsmAnimationOverride() : null;
             if (entity instanceof ShooterEntity shooter && shooter.hasYsmProjectile()) clip = shooterClip(shooter);
             if (YsmClientPresentation.isPreview(entity) && entity instanceof YsmRenderOverrideTarget target)
                 EntityPresentationClientAPI.previewSignals(entity, model, clip, target.getYsmPresentationTime());
             return ExternalModelRenderAPI.render(entity, model, texture, clip, yaw, entity.getXRot(), tick, pose, buffer, light);
         } finally { delegatedRenderDepth--; }
+    }
+    private static boolean isYoukaiSleeping(LivingEntity entity) {
+        return entity instanceof YoukaiEntity && entity.isSleeping();
     }
     public static List<String> loadedModelIds() { return isLoaded() ? ExternalModelRenderAPI.getLoadedModelReferences() : List.of(); }
     public static List<String> loadedTextureNames(String model) { return isLoaded() ? ExternalModelRenderAPI.getModelTextureNames(model) : List.of(); }

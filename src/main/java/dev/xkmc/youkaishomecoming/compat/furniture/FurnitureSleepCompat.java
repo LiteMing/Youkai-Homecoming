@@ -35,6 +35,16 @@ public final class FurnitureSleepCompat {
 		return Access.INSTANCE != null && isLoaded(level, pos) && Access.INSTANCE.isBase(level.getBlockState(pos));
 	}
 
+	public static boolean belongsTo(Level level, BlockPos pos, BlockPos base) {
+		var access = Access.INSTANCE;
+		if (access == null || !isLoaded(level, pos)) return false;
+		try {
+			return base.equals(access.basePos(level.getBlockState(pos), pos));
+		} catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+			return false;
+		}
+	}
+
 	@Nullable
 	public static Bed findBed(Level level, BlockPos pos) {
 		var access = Access.INSTANCE;

@@ -10,6 +10,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.level.BlockCollisions;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -136,8 +137,12 @@ public final class YoukaiSleepGoal extends Goal {
 		if (bed == null || !head.equals(bed.base()) || !bed.hash().equals(assignment.furnitureHash())
 				|| assignment.slot() > bed.slots().size()) return null;
 		var position = bed.slots().get(assignment.slot() - 1).position();
-		if (!isLoaded(level, BlockPos.containing(position)) || level.getBlockCollisions(youkai,
-				youkai.getDimensions(Pose.SLEEPING).makeBoundingBox(position)).iterator().hasNext()) return null;
+		if (!isLoaded(level, BlockPos.containing(position))) return null;
+		var bounds = youkai.getDimensions(Pose.SLEEPING).makeBoundingBox(position);
+		// Furniture markers can intentionally overlap pillows or bedding on their own model.
+		var collisions = new BlockCollisions<>(level, youkai, bounds, false,
+				(pos, shape) -> FurnitureSleepCompat.belongsTo(level, pos, head));
+		while (collisions.hasNext()) if (!collisions.next()) return null;
 		return new BedSite(head, bed.far(), false, bed, assignment.slot());
 	}
 
@@ -174,6 +179,8 @@ public final class YoukaiSleepGoal extends Goal {
 			if (!youkai.onGround()) return false;
 			BlockPos cell = youkai.blockPosition();
 			if (furniture == null && (cell.equals(head) || cell.equals(far))) return true;
+			if (furniture != null && Math.abs(youkai.getY() - slot().position().y) <= 1
+					&& FurnitureSleepCompat.belongsTo(youkai.level(), youkai.getOnPos(), head)) return true;
 			return cell.getY() == head.getY() && beside(cell) && isStandable(youkai.level(), cell);
 		}
 

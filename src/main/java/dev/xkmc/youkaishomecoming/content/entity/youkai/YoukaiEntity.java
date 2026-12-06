@@ -46,6 +46,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -97,7 +99,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	private static final String FURNITURE_SLEEP_EXIT_TAG = "YoukaiFurnitureSleepExit";
 	private YoukaiSleepGoal sleepGoal;
 	@Nullable private YoukaiSleepGoal.BedAssignment assignedBed;
-	@Nullable private BlockPos furnitureSleepExit;
+	@Nullable private Vec3 furnitureSleepExit;
 
 	private static <T> EntityDataAccessor<T> defineId(EntityDataSerializer<T> ser) {
 		return SynchedEntityData.defineId(YoukaiEntity.class, ser);
@@ -278,7 +280,10 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void addAdditionalSaveData(CompoundTag tag) {
 		super.addAdditionalSaveData(tag);
 		if (assignedBed != null) tag.put(ASSIGNED_BED_TAG, assignedBed.save());
-		if (furnitureSleepExit != null && isSleeping()) tag.putLong(FURNITURE_SLEEP_EXIT_TAG, furnitureSleepExit.asLong());
+		if (furnitureSleepExit != null && isSleeping()) {
+			Vec3.CODEC.encodeStart(NbtOps.INSTANCE, furnitureSleepExit).result()
+					.ifPresent(exit -> tag.put(FURNITURE_SLEEP_EXIT_TAG, exit));
+		}
 		tag.putFloat("Health", this.getCombatProgress());
 		tag.putInt("Age", tickCount);
 		tag.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
@@ -296,7 +301,12 @@ public abstract class YoukaiEntity extends PathfinderMob
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
 		assignedBed = YoukaiSleepGoal.BedAssignment.load(tag.getCompound(ASSIGNED_BED_TAG));
-		furnitureSleepExit = tag.contains(FURNITURE_SLEEP_EXIT_TAG) ? BlockPos.of(tag.getLong(FURNITURE_SLEEP_EXIT_TAG)) : null;
+		furnitureSleepExit = null;
+		if (tag.contains(FURNITURE_SLEEP_EXIT_TAG, Tag.TAG_LONG)) {
+			furnitureSleepExit = Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FURNITURE_SLEEP_EXIT_TAG)));
+		} else if (tag.contains(FURNITURE_SLEEP_EXIT_TAG)) {
+			furnitureSleepExit = Vec3.CODEC.parse(NbtOps.INSTANCE, tag.get(FURNITURE_SLEEP_EXIT_TAG)).result().orElse(null);
+		}
 		for (var effect : getActiveEffects()) {
 			if (effect.getEffect() instanceof DrunkEffect drunk) {
 				drunk.removeAttributeModifiers(this, getAttributes(), effect.getAmplifier());
@@ -527,7 +537,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	public void stopSleeping() {
 		boolean sleeping = isSleeping();
-		BlockPos exit = furnitureSleepExit;
+		Vec3 exit = furnitureSleepExit;
 		furnitureSleepExit = null;
 		if (exit != null && !level().isClientSide() && getSleepingPos()
 				.filter(pos -> !FurnitureSleepCompat.isFurniture(level(), pos)).isPresent()) {
@@ -536,21 +546,25 @@ public abstract class YoukaiEntity extends PathfinderMob
 		}
 		super.stopSleeping();
 		if (sleeping && !level().isClientSide()) {
-			if (exit != null) {
-				for (BlockPos cell : BlockPos.spiralAround(exit, 1, Direction.EAST, Direction.SOUTH)) {
+			if (exit != null && !moveToFurnitureSleepExit(exit)) {
+				for (BlockPos cell : BlockPos.spiralAround(BlockPos.containing(exit), 1, Direction.EAST, Direction.SOUTH)) {
 					if (!YoukaiSleepGoal.isStandable(level(), cell)) continue;
-					Vec3 feet = Vec3.atBottomCenterOf(cell);
-					if (!level().noCollision(this, getDimensions(Pose.STANDING).makeBoundingBox(feet))) continue;
-					setPos(feet.x, feet.y, feet.z);
-					break;
+					if (moveToFurnitureSleepExit(Vec3.atBottomCenterOf(cell))) break;
 				}
 			}
 			sleepGoal.onWake();
 		}
 	}
 
+	private boolean moveToFurnitureSleepExit(Vec3 feet) {
+		if (!FurnitureSleepCompat.isLoaded(level(), BlockPos.containing(feet))
+				|| !level().noCollision(this, getDimensions(Pose.STANDING).makeBoundingBox(feet))) return false;
+		setPos(feet.x, feet.y, feet.z);
+		return true;
+	}
+
 	public void startFurnitureSleep(BlockPos base, Vec3 position) {
-		furnitureSleepExit = blockPosition().immutable();
+		furnitureSleepExit = position();
 		startSleeping(base);
 		setPos(position.x, position.y, position.z);
 	}

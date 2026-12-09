@@ -61,7 +61,6 @@ public class YHModConfig {
 		public final ForgeConfigSpec.ConfigValue<String> classicControlAscendKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlDescendKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlFocusKey;
-		public final ForgeConfigSpec.ConfigValue<String> classicControlToggleKey;
 		public final ForgeConfigSpec.BooleanValue classicControlSpellKeysOnlyInClassic;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlNonSpellKey;
 		public final ForgeConfigSpec.ConfigValue<String> classicControlNextSpellKey;
@@ -279,9 +278,6 @@ public class YHModConfig {
 				classicControlFocusKey = builder.comment("Serialized Minecraft keyboard key used for focus and low-speed movement.")
 						.translation("config.youkaishomecoming.client.classicControlFocusKey")
 						.define("classicControlFocusKey", "key.keyboard.left.shift");
-				classicControlToggleKey = builder.comment("Serialized Minecraft keyboard key combined with the focus key to toggle classic controls.")
-						.translation("config.youkaishomecoming.client.classicControlToggleKey")
-						.define("classicControlToggleKey", "key.keyboard.space");
 				classicControlSpellKeysOnlyInClassic = builder.comment("Restrict the configured non-spell and next-spell keys (default Z/X) to classic controls. When false, they also work outside classic controls and danmaku combat.")
 						.translation("config.youkaishomecoming.client.classicControlSpellKeysOnlyInClassic")
 						.define("classicControlSpellKeysOnlyInClassic", false);

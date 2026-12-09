@@ -85,10 +85,7 @@ public final class ClassicControlClient {
 					ControlKey.FORWARD.displayName(), ControlKey.BACKWARD.displayName(),
 					ControlKey.LEFT.displayName(), ControlKey.RIGHT.displayName(),
 					ControlKey.ASCEND.displayName(), ControlKey.DESCEND.displayName());
-			case ClassicControlSyncToClient.NOTICE_DISABLED -> YHLangData.CLASSIC_CONTROL_DISABLED.get(
-					ControlKey.FOCUS.displayName(), ControlKey.TOGGLE.displayName());
-			case ClassicControlSyncToClient.NOTICE_AVAILABLE -> YHLangData.CLASSIC_CONTROL_AVAILABLE.get(
-					ControlKey.FOCUS.displayName(), ControlKey.TOGGLE.displayName());
+			case ClassicControlSyncToClient.NOTICE_DISABLED -> YHLangData.CLASSIC_CONTROL_DISABLED.get();
 			default -> null;
 		};
 		if (message != null) minecraft.player.displayClientMessage(message, true);
@@ -100,7 +97,6 @@ public final class ClassicControlClient {
 		String key = contents.getKey();
 		return key.equals(YHLangData.STG_ENTER.key()) || key.equals(YHLangData.STG_EXIT.key())
 				|| key.equals(YHLangData.CLASSIC_CONTROL_ENABLED.key()) || key.equals(YHLangData.CLASSIC_CONTROL_DISABLED.key())
-				|| key.equals(YHLangData.CLASSIC_CONTROL_AVAILABLE.key())
 				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_OFF.key())
 				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_HORIZONTAL.key())
 				|| key.equals(YHLangData.COMBAT_MOUSE_MODE_VERTICAL.key())
@@ -122,11 +118,6 @@ public final class ClassicControlClient {
 			return;
 		}
 		if (event.getAction() != GLFW.GLFW_PRESS) return;
-		if (ControlKey.TOGGLE.matches(event) && ControlKey.FOCUS.isDown(minecraft)
-				&& !CombatFlightClient.usesManualFlight(minecraft.player)) {
-			send(ClassicControlRequestToServer.TOGGLE_MODE);
-			return;
-		}
 		boolean standardCastSent = false;
 		while (CAST_NEXT_SPELL.consumeClick()) {
 			SpellTargetLockClient.commitCastLock();
@@ -170,9 +161,7 @@ public final class ClassicControlClient {
 		}
 		if (!enabled || minecraft.player == null || event.getEntity() != minecraft.player
 				|| minecraft.screen != null) return;
-		boolean toggleDown = ControlKey.TOGGLE.isDown(minecraft);
-		boolean focusDown = ControlKey.FOCUS.isDown(minecraft);
-		boolean focused = focusDown && !toggleDown;
+		boolean focused = ControlKey.FOCUS.isDown(minecraft);
 		float existingForward = event.getInput().forwardImpulse;
 		float existingLeft = event.getInput().leftImpulse;
 		if (focused && event.getInput().shiftKeyDown) {
@@ -192,9 +181,6 @@ public final class ClassicControlClient {
 		event.getInput().forwardImpulse = forward * speedScale;
 		event.getInput().leftImpulse = left * speedScale;
 		event.getInput().shiftKeyDown = ControlKey.DESCEND.isDown(minecraft);
-		if (toggleDown && focusDown && ControlKey.TOGGLE.matches(minecraft.options.keyJump.getKey())) {
-			event.getInput().jumping = false;
-		}
 		event.getInput().jumping |= ControlKey.ASCEND.isDown(minecraft);
 		event.getEntity().setSprinting(!focused && Math.abs(forward) + Math.abs(left) > 0.01f);
 	}
@@ -202,7 +188,7 @@ public final class ClassicControlClient {
 	public static boolean isFocusHeld() {
 		Minecraft minecraft = Minecraft.getInstance();
 		return enabled && minecraft.player != null && minecraft.screen == null
-				&& ControlKey.FOCUS.isDown(minecraft) && !ControlKey.TOGGLE.isDown(minecraft);
+				&& ControlKey.FOCUS.isDown(minecraft);
 	}
 
 	public static boolean isDirectionalKeyHeld() {
@@ -285,7 +271,6 @@ public final class ClassicControlClient {
 		ASCEND(() -> YHModConfig.CLIENT.classicControlAscendKey),
 		DESCEND(() -> YHModConfig.CLIENT.classicControlDescendKey),
 		FOCUS(() -> YHModConfig.CLIENT.classicControlFocusKey),
-		TOGGLE(() -> YHModConfig.CLIENT.classicControlToggleKey),
 		CLASSIC_NON_SPELL(() -> YHModConfig.CLIENT.classicControlNonSpellKey),
 		CLASSIC_NEXT_SPELL(() -> YHModConfig.CLIENT.classicControlNextSpellKey),
 		COMBAT_MODIFIER(() -> YHModConfig.CLIENT.danmakuCombatModifierKey),
@@ -317,10 +302,6 @@ public final class ClassicControlClient {
 
 		private boolean matches(InputEvent.Key event) {
 			return event.getKey() == key().getValue();
-		}
-
-		private boolean matches(InputConstants.Key other) {
-			return key().equals(other);
 		}
 	}
 }

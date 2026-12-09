@@ -28,7 +28,6 @@ import java.util.UUID;
 public final class ClassicControlService {
 
 	private static final Set<UUID> ENABLED = new HashSet<>();
-	private static final Set<UUID> HINTED = new HashSet<>();
 	private static final Map<UUID, UUID> SPELL_AIM_TARGETS = new HashMap<>();
 	private static final Map<UUID, UUID> PLAYER_LOCK_TARGETS = new HashMap<>();
 	// Retain the last eligible held-card aim only while spell/non-spell output is running.
@@ -161,12 +160,9 @@ public final class ClassicControlService {
 		}
 		if (enabled) {
 			ENABLED.add(player.getUUID());
-			HINTED.add(player.getUUID());
 		} else {
 			ENABLED.remove(player.getUUID());
 			SPELL_AIM_TARGETS.remove(player.getUUID());
-			if (YHStgApi.isInDanmakuSession(player)) HINTED.add(player.getUUID());
-			else HINTED.remove(player.getUUID());
 		}
 		sync(player, enabled, enabled
 				? ClassicControlSyncToClient.NOTICE_ENABLED
@@ -176,15 +172,8 @@ public final class ClassicControlService {
 
 	public static void tick(ServerPlayer player) {
 		getSpellAimTarget(player);
-		boolean inCombat = player.isAlive() && YHStgApi.isInDanmakuSession(player);
-		if (isEnabled(player) && !inCombat) {
+		if (isEnabled(player) && (!player.isAlive() || !YHStgApi.isInDanmakuSession(player))) {
 			setEnabled(player, false);
-			return;
-		}
-		if (!inCombat) {
-			HINTED.remove(player.getUUID());
-		} else if (!isEnabled(player) && HINTED.add(player.getUUID())) {
-			sync(player, false, ClassicControlSyncToClient.NOTICE_AVAILABLE);
 		}
 	}
 
@@ -194,7 +183,6 @@ public final class ClassicControlService {
 		PLAYER_LOCK_TARGETS.remove(player.getUUID());
 		CARD_AIM_TARGETS.remove(player.getUUID());
 		boolean removed = ENABLED.remove(player.getUUID());
-		HINTED.remove(player.getUUID());
 		if (removed || GrazeCapability.HOLDER.get(player).getActiveNonSpellCardKey() != null) {
 			SpellContainer.clearActiveNonSpell(player);
 		}
@@ -207,7 +195,6 @@ public final class ClassicControlService {
 		PLAYER_LOCK_TARGETS.clear();
 		CARD_AIM_TARGETS.clear();
 		ENABLED.clear();
-		HINTED.clear();
 	}
 
 	public static void handleInput(ServerPlayer player, int action) {

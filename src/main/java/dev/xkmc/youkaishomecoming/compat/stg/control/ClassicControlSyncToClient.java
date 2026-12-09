@@ -10,7 +10,6 @@ public class ClassicControlSyncToClient extends SerialPacketBase {
 	public static final int NOTICE_NONE = 0;
 	public static final int NOTICE_ENABLED = 1;
 	public static final int NOTICE_DISABLED = 2;
-	public static final int NOTICE_AVAILABLE = 3;
 
 	@SerialClass.SerialField
 	public boolean enabled;

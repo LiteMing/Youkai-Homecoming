@@ -166,8 +166,6 @@
 	"config.youkaishomecoming.client.classicControlDescendKey.tooltip": "潜行或下降使用的 Minecraft 按键名，例如 key.keyboard.right.control",
 	"config.youkaishomecoming.client.classicControlFocusKey": "经典操作低速键",
 	"config.youkaishomecoming.client.classicControlFocusKey.tooltip": "低速聚焦使用的 Minecraft 按键名，例如 key.keyboard.left.shift",
-	"config.youkaishomecoming.client.classicControlToggleKey": "经典模式切换键",
-	"config.youkaishomecoming.client.classicControlToggleKey.tooltip": "与低速键组合使用以切换经典平面操作的 Minecraft 按键名",
 	"config.youkaishomecoming.client.classicControlSpellKeysOnlyInClassic": "Z/X 施法键仅经典模式启用",
 	"config.youkaishomecoming.client.classicControlSpellKeysOnlyInClassic.tooltip": "开启后，配置的非符键和下一张符卡键（默认 Z/X）仅在经典平面操作中生效；默认关闭，日常也可使用。战斗内符卡沿用 Bomb 规则，战斗外沿用普通施法消耗。",
 	"config.youkaishomecoming.client.classicControlNonSpellKey": "非符发射键",

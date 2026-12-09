@@ -58,6 +58,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffects;
@@ -80,6 +81,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.MinecraftForge;
@@ -563,10 +565,53 @@ public abstract class YoukaiEntity extends PathfinderMob
 		return true;
 	}
 
-	public void startFurnitureSleep(BlockPos base, Vec3 position) {
+	@Override
+	public void startSleeping(BlockPos bed) {
+		super.startSleeping(bed);
+		setBoundingBox(makeBoundingBox());
+	}
+
+	public void startFurnitureSleep(BlockPos base, Vec3 position, float yaw) {
 		furnitureSleepExit = position();
 		startSleeping(base);
+		setYRot(yaw);
 		setPos(position.x, position.y, position.z);
+	}
+
+	@Override
+	protected AABB makeBoundingBox() {
+		if (getPose() == Pose.SLEEPING && isSleeping()) {
+			float yaw = FurnitureSleepCompat.sleepingYaw(this);
+			if (Float.isFinite(yaw)) return sleepingBounds(position(), yaw);
+			Direction bedDirection = getBedOrientation();
+			if (bedDirection != null && bedDirection.getAxis().isHorizontal()) {
+				return sleepingBounds(position(), bedDirection);
+			}
+		}
+		return super.makeBoundingBox();
+	}
+
+	public AABB sleepingBounds(Vec3 anchor, Direction bedDirection) {
+		return sleepingBounds(anchor, -bedDirection.getStepX(), -bedDirection.getStepZ());
+	}
+
+	public AABB sleepingBounds(Vec3 anchor, float furnitureYaw) {
+		float angle = furnitureYaw * Mth.DEG_TO_RAD;
+		return sleepingBounds(anchor, Mth.cos(angle), -Mth.sin(angle));
+	}
+
+	private AABB sleepingBounds(Vec3 anchor, double feetX, double feetZ) {
+		var standing = getDimensions(Pose.STANDING);
+		double halfLength = standing.height / 2.0;
+		double halfWidth = standing.width / 2.0;
+		// The sleep anchor is near the head. Vanilla and furniture both shift the model origin toward the feet.
+		double centerOffset = getEyeHeight(Pose.STANDING) - 0.1 - halfLength;
+		double centerX = anchor.x + feetX * centerOffset;
+		double centerZ = anchor.z + feetZ * centerOffset;
+		double halfX = Math.abs(feetX) * halfLength + Math.abs(feetZ) * halfWidth;
+		double halfZ = Math.abs(feetZ) * halfLength + Math.abs(feetX) * halfWidth;
+		return new AABB(centerX - halfX, anchor.y, centerZ - halfZ,
+				centerX + halfX, anchor.y + standing.width, centerZ + halfZ);
 	}
 
 	@Override
@@ -1526,6 +1571,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 				clearYsmRenderOverride(expiredMask);
 			}
 		}
+		// The client's interpolated yaw can change after its position update.
+		if (isSleeping()) setBoundingBox(makeBoundingBox());
 	}
 
 }

@@ -8,7 +8,6 @@ import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.level.BlockCollisions;
 import net.minecraft.world.level.Level;
@@ -130,15 +129,19 @@ public final class YoukaiSleepGoal extends Goal {
 		BlockPos head = assignment.bed().pos();
 		if (assignment.slot() == 0) {
 			BlockState state = bedHeadState(level, head);
-			return isUsableBed(level, head, state)
-					? new BedSite(head, footOf(head, state), state.getValue(BedBlock.OCCUPIED), null, 0) : null;
+			if (!isUsableBed(level, head, state)) return null;
+			// Match LivingEntity's placement at the head of the bed.
+			var anchor = Vec3.atBottomCenterOf(head).add(0, 11.0 / 16, 0);
+			var bounds = youkai.sleepingBounds(anchor, state.getValue(BedBlock.FACING));
+			if (level.getBlockCollisions(youkai, bounds).iterator().hasNext()) return null;
+			return new BedSite(head, footOf(head, state), state.getValue(BedBlock.OCCUPIED), null, 0);
 		}
 		var bed = FurnitureSleepCompat.findBed(level, head);
 		if (bed == null || !head.equals(bed.base()) || !bed.hash().equals(assignment.furnitureHash())
 				|| assignment.slot() > bed.slots().size()) return null;
-		var position = bed.slots().get(assignment.slot() - 1).position();
-		if (!isLoaded(level, BlockPos.containing(position))) return null;
-		var bounds = youkai.getDimensions(Pose.SLEEPING).makeBoundingBox(position);
+		var slot = bed.slots().get(assignment.slot() - 1);
+		if (!isLoaded(level, BlockPos.containing(slot.position()))) return null;
+		var bounds = youkai.sleepingBounds(slot.position(), slot.yaw());
 		// Furniture markers can intentionally overlap pillows or bedding on their own model.
 		var collisions = new BlockCollisions<>(level, youkai, bounds, false,
 				(pos, shape) -> FurnitureSleepCompat.belongsTo(level, pos, head));
@@ -164,7 +167,7 @@ public final class YoukaiSleepGoal extends Goal {
 		if (site.furniture == null) youkai.startSleeping(site.head);
 		else {
 			furnitureYaw = site.slot().yaw();
-			youkai.startFurnitureSleep(site.head, site.slot().position());
+			youkai.startFurnitureSleep(site.head, site.slot().position(), furnitureYaw);
 		}
 		return true;
 	}

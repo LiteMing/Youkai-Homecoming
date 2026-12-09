@@ -656,7 +656,6 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if (!beaten && isAlive() && deathTime == 0 && !dead) {
 				deathSpellCleanupDone = false;
 				targets.tick(super.getTarget());
-				if (isSleeping() && getTarget() != null) stopSleeping();
 				if (spellRuntime != null) {
 					// New runtime takes priority over legacy
 					if (!isSleeping() && shouldTickSpell()) {
@@ -913,6 +912,11 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	@Override
 	public void setTarget(@Nullable LivingEntity e) {
+		if (e != null && isSleeping()) return;
+		setCombatTarget(e);
+	}
+
+	private void setCombatTarget(@Nullable LivingEntity e) {
 		if (e != null && (!GrazeHelper.canReceiveDanmaku(this) || shouldIgnore(e))) return;
 		super.setTarget(e);
 		if (e != null && super.getTarget() != null && !level().isClientSide() && isSleeping()) stopSleeping();
@@ -931,7 +935,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 			cap.initSession(this);
 			return;
 		}
-		setTarget(le);
+		setCombatTarget(le);
 	}
 
 	protected void customServerAiStep() {

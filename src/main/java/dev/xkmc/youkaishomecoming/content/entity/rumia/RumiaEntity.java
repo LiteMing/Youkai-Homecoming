@@ -83,7 +83,8 @@ public class RumiaEntity extends YoukaiEntity implements IYoukaiMerchant {
 		goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 24));
 		goalSelector.addGoal(8, new RandomLookAroundGoal(this));
 		targetSelector.addGoal(1, new MultiHurtByTargetGoal(this, RumiaEntity.class));
-		targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true, this::wouldAttack));
+		targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true,
+				entity -> !isSleeping() && wouldAttack(entity)));
 	}
 
 	private boolean wouldAttack(LivingEntity entity) {

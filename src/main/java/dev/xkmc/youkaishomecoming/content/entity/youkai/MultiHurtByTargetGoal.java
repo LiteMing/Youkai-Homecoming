@@ -12,6 +12,11 @@ public class MultiHurtByTargetGoal extends HurtByTargetGoal {
 	}
 
 	@Override
+	public boolean canUse() {
+		return !youkai.isSleeping() && super.canUse();
+	}
+
+	@Override
 	public void start() {
 		youkai.targets.checkTarget();
 		super.start();
@@ -19,6 +24,7 @@ public class MultiHurtByTargetGoal extends HurtByTargetGoal {
 
 	@Override
 	public boolean canContinueToUse() {
+		if (youkai.isSleeping()) return false;
 		targetMob = youkai.getTarget();
 		if (targetMob == null) {
 			youkai.setLastHurtByMob(null);

@@ -29,7 +29,7 @@ public class YoukaiTargetContainer {
 	}
 
 	public void tick(@Nullable LivingEntity vanillaTarget) {
-		if (youkai.level().isClientSide()) return;
+		if (youkai.level().isClientSide() || youkai.isSleeping()) return;
 		LivingEntity le = youkai.getLastHurtByMob();
 		if (le != null && isValid(le) && !list.contains(le.getUUID())) {
 			list.add(le.getUUID());
@@ -79,11 +79,11 @@ public class YoukaiTargetContainer {
 	}
 
 	public boolean contains(LivingEntity e) {
-		return youkai.getTarget() == e || list.contains(e.getUUID());
+		return !youkai.isSleeping() && (youkai.getTarget() == e || list.contains(e.getUUID()));
 	}
 
 	public void checkTarget() {
-		if (!(youkai.level() instanceof ServerLevel sl)) return;
+		if (youkai.isSleeping() || !(youkai.level() instanceof ServerLevel sl)) return;
 		var last = youkai.getLastHurtByMob();
 		if ((last == null || !isValid(last)) && !list.isEmpty()) {
 			var tmp = new ArrayList<>(list);
@@ -96,7 +96,7 @@ public class YoukaiTargetContainer {
 
 	public List<LivingEntity> getTargets() {
 		List<LivingEntity> ans = new ArrayList<>();
-		if (!(youkai.level() instanceof ServerLevel sl)) return ans;
+		if (youkai.isSleeping() || !(youkai.level() instanceof ServerLevel sl)) return ans;
 		for (var id : list) {
 			Entity e = sl.getEntity(id);
 			if (e instanceof LivingEntity le && isValid(le))

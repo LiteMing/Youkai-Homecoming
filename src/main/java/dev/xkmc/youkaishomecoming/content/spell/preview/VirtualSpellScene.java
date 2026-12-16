@@ -42,6 +42,7 @@ public class VirtualSpellScene {
 	private boolean playing = false;
 	private Runnable beforeTimelineAdvance;
 	private int speedIndex = 2; // index into SPEED_OPTIONS
+	private float slowMotionAccumulator = 0.0f;
 	private float targetDistance = 32f;
 	private float healthRatio = 1.0f;
 	/** Preview-only cadence for simulating damage dealt to the caster. Zero disables it. */
@@ -106,15 +107,17 @@ public class VirtualSpellScene {
 		long t0 = System.nanoTime();
 		float speed = SPEED_OPTIONS[speedIndex];
 		if (speed >= 1.0f) {
+			slowMotionAccumulator = 0.0f;
 			int ticks = (int) speed;
-			for (int i = 0; i < ticks; i++) {
+			for (int i = 0; i < ticks && playing; i++) {
 				doTick();
 			}
 		} else {
-			// Slow motion: skip frames
-			// At 0.5x, tick every 2nd call; at 0.25x, every 4th
-			int interval = Math.round(1.0f / speed);
-			if (runtime.getTotalTick() % interval == 0) {
+			// Accumulate fractional ticks independently of runtime.getTotalTick() so skipped frames advance.
+			slowMotionAccumulator += speed;
+			if (slowMotionAccumulator >= 1.0f - 1.0e-5f) {
+				slowMotionAccumulator -= 1.0f;
+				if (slowMotionAccumulator < 0.0f) slowMotionAccumulator = 0.0f;
 				doTick();
 			}
 		}
@@ -358,6 +361,7 @@ public class VirtualSpellScene {
 	public void reset() {
 		releaseYsmPreview();
 		playing = false;
+		slowMotionAccumulator = 0.0f;
 		runtime.setPhasePreviewLock(null);
 		runtime.reset();
 		holder.clear();
@@ -374,6 +378,7 @@ public class VirtualSpellScene {
 	public void resetToPhase(ResourceLocation phaseId) {
 		releaseYsmPreview();
 		playing = false;
+		slowMotionAccumulator = 0.0f;
 		holder.clear();
 		holder.resetTargetHitCount();
 		holder.clearYsmRenderOverride();
@@ -399,6 +404,7 @@ public class VirtualSpellScene {
 
 	public void setSpeedIndex(int index) {
 		this.speedIndex = Math.max(0, Math.min(index, SPEED_OPTIONS.length - 1));
+		this.slowMotionAccumulator = 0.0f;
 	}
 
 	public float getCurrentSpeed() {

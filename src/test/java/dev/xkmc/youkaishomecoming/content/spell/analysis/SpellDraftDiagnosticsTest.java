@@ -224,8 +224,12 @@ public final class SpellDraftDiagnosticsTest {
 		check(bomb.equals("1.0"), "UI displays fifths as full Bomb units");
 		check(key(CertificationScreen.paymentText(packet.payments.getCompound("start"))).endsWith("payment.experience"), "UI names experience levels explicitly");
 		check(packet.refundRatio == .5 && (long) (5 * packet.refundRatio) == 2, "refund display matches integer resource rounding");
-		check(new ExperiencePaymentProvider().quote(null, 0, SpellCostContext.CERTIFICATION_START).amount() == 1,
-				"existing minimum XP semantics are displayed without changing payment rules");
+		var free = new CertificationQuote("free", "hash", 100, 16, 0, 0, 100, 100, 1, 0, budget,
+				SpecialNodeCounter.summarize(definition), false, plan, analysis, 128, 0);
+		var freeStart = roundTrip(new CertificationQuoteToClient(null, definition.id.toString(), 102, free,
+				SpellDraftDiagnostics.Report.EMPTY)).payments.getCompound("start");
+		check(freeStart.contains("amount") && freeStart.getLong("amount") == 0,
+				"a zero start fee is explicitly quoted as zero XP");
 		YHModConfig.COMMON.timeoutSpellXpCostMultiplier.set(2.0);
 		YHModConfig.COMMON.timeoutSpellBombCostMultiplier.set(3.0);
 		check(SpellItemCost.certifiedUnitsForContext(200, SpellCardType.TIMEOUT_SPELL, SpellCostContext.SPELL_CAST_STG) == 300,

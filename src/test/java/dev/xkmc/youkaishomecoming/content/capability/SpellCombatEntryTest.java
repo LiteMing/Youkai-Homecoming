@@ -25,8 +25,12 @@ import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItem;
 import dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenTrailAction;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
+import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellHealthAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
+import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider;
+import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDisplay;
@@ -37,6 +41,8 @@ import dev.xkmc.youkaishomecoming.content.spell.feedback.NoopFeedbackSink;
 import dev.xkmc.youkaishomecoming.content.spell.item.PlayerHolder;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
 import dev.xkmc.youkaishomecoming.content.spell.item.ItemSpell;
+import dev.xkmc.youkaishomecoming.content.spell.payment.PointsPaymentProvider;
+import dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.VirtualDanmakuHolder;
 import dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer;
@@ -179,6 +185,10 @@ public final class SpellCombatEntryTest {
 		}
 		testInventoryEligibility();
 		testPaymentAndBrokenCards();
+		testCertificationPoints();
+		testSurvivalSettlement();
+		testSurvivalCancellation();
+		testPlayerHealthSegments();
 		testLastSpellEntry();
 		testPermissionCastBoundary();
 		testSourcePossessionAndCancellation();
@@ -1425,6 +1435,7 @@ public final class SpellCombatEntryTest {
 		boolean allowBeaten;
 		int resets;
 		private TestSessionFairy() { super(null, null); }
+		@Override public boolean isSleeping() { return false; }
 		@Override public Level level() { return testLevel; }
 		@Override public boolean isAlive() { return health > 0; }
 		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }
@@ -1477,6 +1488,179 @@ public final class SpellCombatEntryTest {
 		check("mainhand precedes offhand", GrazeHelper.findSpellCard(player) == normal);
 		player.inventory.items.set(0, ItemStack.EMPTY);
 		check("timeout spell also qualifies", GrazeHelper.hasSpellCard(player) && GrazeHelper.findSpellCard(player) == timeout);
+	}
+
+	private static void testSurvivalSettlement() throws Exception {
+		for (var reason : List.of(DanmakuProxyEntity.EndReason.TIMEOUT, DanmakuProxyEntity.EndReason.PLAYER_CANCEL,
+				DanmakuProxyEntity.EndReason.SPELL_BREAK)) {
+			var player = player();
+			var cap = player.graze;
+			set(cap, "forcedDanmakuCombat", true);
+			cap.setLife(5);
+			cap.setBomb(0);
+			var proxy = allocate(TestTimedProxy.class);
+			proxy.bindCardKey("test:survival");
+			check("empty Bomb cannot spend Life", !SpellItemCost.tryPayCertifiedUnits(player, 100, SpellCardType.TIMEOUT_SPELL)
+					&& cap.getLife() == 5 && !cap.isSpellCardUnavailable(proxy.cardKey()));
+			cap.setBomb(15);
+			check("declaration pays one Bomb", SpellItemCost.tryPayCertifiedUnits(player, 100, SpellCardType.TIMEOUT_SPELL)
+					&& cap.getBomb() == 10);
+			SpellContainer.onProxyEnded(player, proxy, reason);
+			SpellContainer.onProxyEnded(player, proxy, reason);
+			check("single end penalty and combat lock " + reason, cap.getLife() == 5 && cap.getBomb() == 5
+					&& cap.isSpellCardUnavailable(proxy.cardKey()) && !cap.isSpellCardUnavailable("test:other"));
+			proxy.bindCardKey("test:empty");
+			cap.setBomb(0);
+			SpellContainer.onProxyEnded(player, proxy, reason);
+			check("zero Bomb never takes Life", cap.getBomb() == 0 && cap.getLife() == 5 && cap.isSpellCardUnavailable(proxy.cardKey()));
+		}
+	}
+
+	private static void testSurvivalCancellation() throws Exception {
+		setStatic(YHEffects.class, "BEATEN", allocate(TestEffectEntry.class));
+		var card = card(SpellCardType.TIMEOUT_SPELL, true);
+		var reissue = card.copy();
+		card.getOrCreateTag().putString(CertifiedSpellValidator.TAG_CERTIFICATE_ID, UUID.randomUUID().toString());
+		reissue.getOrCreateTag().putString(CertifiedSpellValidator.TAG_CERTIFICATE_ID, UUID.randomUUID().toString());
+		String key = GrazeHelper.spellCardKey(card);
+		String other = GrazeHelper.spellCardKey(reissue);
+		for (boolean combat : new boolean[]{true, false}) {
+			for (boolean cancel : new boolean[]{true, false}) {
+				var player = player();
+				var cap = player.graze;
+				set(cap, "resourcesPrimed", true);
+				cap.setForcedDanmakuCombat(combat);
+				check("fixture enters the requested combat mode", cap.isInDanmakuCombat() == combat);
+				cap.setLife(10);
+				cap.setBomb(7);
+				var proxy = allocate(TestTimedProxy.class);
+				proxy.attach(player);
+				SpellContainer.trackProxy(player, proxy, key);
+				if (cancel) {
+					check("manual cancel reaches the active proxy", SpellContainer.forceCloseActiveSpell(player, other));
+				} else {
+					SpellContainer.clearActiveSpellCards(player);
+				}
+				check("removed spell cannot be canceled again", !SpellContainer.forceCloseActiveSpell(player, other));
+				boolean charged = combat && cancel;
+				check("only manual combat cancellation spends one Bomb", cap.getLife() == 10 && cap.getBomb() == (charged ? 2 : 7));
+				check("only the active certificate is locked", cap.isSpellCardUnavailable(key) == charged && !cap.isSpellCardUnavailable(other));
+				cap.setForcedDanmakuCombat(false);
+				cap.setForcedDanmakuCombat(true);
+				check("next combat releases both certificates", cap.isInDanmakuCombat() && !cap.isSpellCardUnavailable(key)
+						&& !cap.isSpellCardUnavailable(other));
+			}
+		}
+	}
+
+	private static void testPlayerHealthSegments() throws Exception {
+		var first = new ResourceLocation("yh_test", "start");
+		var next = new ResourceLocation("yh_test", "next");
+		for (var type : List.of(SpellCardType.TIMEOUT_SPELL, SpellCardType.NORMAL)) {
+			var player = player();
+			player.connection = allocate(TestConnection.class);
+			player.graze.setSpellPermissionOverride(1);
+			set(player.graze, "forcedDanmakuCombat", true);
+			player.graze.setLife(10);
+			player.graze.setBomb(10);
+			boolean survival = type == SpellCardType.TIMEOUT_SPELL;
+			var edge = new SpellActions.ForcePhase(next, false);
+			var startHealth = new SetSpellHealthAction(SetSpellHealthAction.Mode.SET, NumberProvider.constant(10),
+					NumberProvider.constant(20), Optional.ofNullable(survival ? edge : null), Optional.ofNullable(survival ? null : edge));
+			var endHealth = new SetSpellHealthAction(SetSpellHealthAction.Mode.SET, NumberProvider.constant(13), NumberProvider.constant(180));
+			var definition = new SpellDefinition(first, new SpellDisplay("Segments", "", Optional.empty(), Optional.empty()),
+					new SpellItemForm(false, 0, false, Optional.empty(), false, 0, 0, type, false), first, Map.of(
+					first, new PhaseDefinition(first, List.of(startHealth), List.of(), List.of(), List.of(), List.of()),
+					next, new PhaseDefinition(next, List.of(endHealth), List.of(), List.of(), List.of(), List.of())), DifficultyProfile.DEFAULT);
+			var plan = SpellHealthPlan.analyze(definition, id -> null);
+			var proxy = allocate(TestBarProxy.class);
+			proxy.attach(player);
+			var runtime = SpellRuntime.forPlayerCast(plan.rootDefinition(), plan, true);
+			proxy.setSpellRuntime(runtime);
+			SpellContainer.trackProxy(player, proxy, "test:bar");
+			SpellContainer.startSpellBar(player, plan.totalHealth(), proxy.cardKey(), Component.literal("Segments"));
+			runtime.enterCurrentPhase(proxy);
+			SpellContainer.consumeSpellBarHit(player, null, 3);
+			check("first segment took damage", SpellContainer.activeSpellStatus(player).health() == 7);
+			if (survival) {
+				for (int i = 0; i < 20; i++) runtime.tick(proxy);
+			} else {
+				SpellContainer.consumeSpellBarHit(player, null, 99);
+			}
+			var status = SpellContainer.activeSpellStatus(player);
+			check("second segment starts full without spill or carry", status.health() == 13 && status.maxHealth() == 13
+					&& status.completedHealth() == 10 && status.durationTicks() == 180 && status.elapsedTicks() == 0);
+			SpellContainer.consumeSpellBarHit(player, null, 2.5f);
+			proxy.syncSpellState();
+			SpellContainer.consumeSpellBarHit(player, null, 0.5f);
+			check("sync preserves fractional damage", SpellContainer.activeSpellStatus(player).health() == 10);
+			if (survival) {
+				check("breaking a timed bar spends Bomb", SpellContainer.consumeSpellBarHit(player, null, 10) == GrazeCapability.HitType.BOMB);
+				check("breaking a timed bar settles once", !SpellContainer.hasActiveSpellBar(player) && player.graze.getLife() == 10
+						&& player.graze.getBomb() == 5 && player.graze.isSpellCardUnavailable(proxy.cardKey()));
+			} else {
+				SpellContainer.clearActiveSpellCards(player);
+				check("external cleanup is free", !SpellContainer.hasActiveSpellBar(player) && player.graze.getLife() == 10
+						&& player.graze.getBomb() == 10 && !player.graze.isSpellCardUnavailable(proxy.cardKey()));
+			}
+		}
+	}
+
+	private static final class TestConnection extends net.minecraft.server.network.ServerGamePacketListenerImpl {
+		TestConnection() { super(null, null, null); }
+		@Override public void send(net.minecraft.network.protocol.Packet<?> packet) {}
+	}
+
+	private static class TestBarProxy extends DanmakuProxyEntity {
+		TestPlayer player;
+		TestBarProxy() { super(null, null); }
+		void attach(TestPlayer player) throws ReflectiveOperationException {
+			this.player = player;
+			var owner = DanmakuProxyEntity.class.getDeclaredField("ownerPlayer");
+			owner.setAccessible(true);
+			owner.set(this, player);
+		}
+		@Override public SpellCardType cardType() { return getSpellRuntime().getDefinition().itemForm.cardType(); }
+		@Override public boolean isCertifiedCard() { return true; }
+		@Override public Level level() { return player.level(); }
+		@Override public float getHealth() { return 20; }
+		@Override public double getAttributeValue(Attribute attribute) { return 20; }
+		@Override public LivingEntity targetEntity() { return null; }
+		@Override public int activeDanmakuCount() { return 0; }
+		@Override public void eraseAllDanmaku(net.minecraft.world.entity.player.Player player) {}
+		@Override public void remove(RemovalReason reason) { SpellContainer.onProxyRemoved(player, this); }
+	}
+
+	private static final class TestTimedProxy extends TestBarProxy {
+		@Override public SpellCardType cardType() { return SpellCardType.TIMEOUT_SPELL; }
+	}
+
+	private static void testCertificationPoints() throws Exception {
+		var player = player();
+		var provider = new PointsPaymentProvider();
+		var quote = provider.quote(player, 100, SpellCostContext.CERTIFICATION_START);
+		YHStgApi.setPointsRaw(player, 9);
+		check("nine points cannot cover ten", !provider.tryPay(player, quote).success() && YHStgApi.getPointsRaw(player) == 9);
+		YHStgApi.setPointsRaw(player, 10);
+		var payment = provider.tryPay(player, quote);
+		check("ten progress points pay the entry", payment.success() && payment.receipt().amount() == 10
+				&& YHStgApi.getPointsRaw(player) == 0);
+		provider.refund(player, payment.receipt());
+		check("point refund preserves the public display scale", YHStgApi.getPointsRaw(player) == 10 && YHStgApi.getPoints(player) == 0.1);
+		var config = YHModConfig.COMMON.certificationStartPaymentProvider;
+		var previous = config.get();
+		try {
+			config.set(provider.id().toString());
+			set(player.graze, "certificationCombat", true);
+			player.graze.setCertificationCombat(false);
+			player.graze.clearCombatState(false);
+			check("billing in points preserves the refund on exit and logout", YHStgApi.getPointsRaw(player) == 10);
+		} finally {
+			config.set(previous);
+		}
+		set(player.graze, "certificationCombat", true);
+		player.graze.setCertificationCombat(false);
+		check("default billing retains the normal progress reset", YHStgApi.getPointsRaw(player) == 0);
 	}
 
 	private static void testPaymentAndBrokenCards() throws Exception {

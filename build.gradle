@@ -151,6 +151,29 @@ def compileFlightControlTest = tasks.register('compileFlightControlTest', JavaCo
     }
 }
 
+// Keep the certification regression independent of the full test source set and game runs.
+def compileCertificationRuntimeTest = tasks.register('compileCertificationRuntimeTest', JavaCompile) {
+    source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/runtime/CertificationRuntimeTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/certification/CertificationStorageTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/item/danmaku/ProxyStartTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/compat/exposure/PendingPhotoCapturesTest.java')
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+    destinationDirectory = layout.buildDirectory.dir('focused-tests/certification-runtime')
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('runCertificationRuntimeTest', JavaExec) {
+    group = 'verification'
+    description = 'Check certified casts, preview clocks, trial isolation, storage and delivery.'
+    dependsOn compileCertificationRuntimeTest
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    classpath = files(compileCertificationRuntimeTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.runtime.CertificationRuntimeTest'
+    maxHeapSize = '512m'
+}
+
 // Draft diagnostics and quote regressions without the full test source set.
 def compileSpellDraftDiagnosticsTest = tasks.register('compileSpellDraftDiagnosticsTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/analysis/SpellDraftDiagnosticsTest.java',

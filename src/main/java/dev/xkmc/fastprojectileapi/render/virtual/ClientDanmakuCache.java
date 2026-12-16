@@ -14,6 +14,7 @@ import dev.xkmc.fastprojectileapi.render.type.LayeredRotatingProjectileType;
 import dev.xkmc.fastprojectileapi.render.type.RotatingProjectileType;
 import dev.xkmc.fastprojectileapi.render.type.SimpleProjectileType;
 import dev.xkmc.l2serial.util.Wrappers;
+import dev.xkmc.youkaishomecoming.compat.timeclock.VirtualDanmakuClock;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemDanmakuRenderer;
@@ -122,6 +123,7 @@ public class ClientDanmakuCache {
 	}
 
 	private final Level level;
+	private float lastGlobalPartialTick;
 	private final LinkedList<SimplifiedProjectile> all = new LinkedList<>();
 	private final Int2ObjectOpenHashMap<SimplifiedProjectile> map = new Int2ObjectOpenHashMap<>(2048);
 	private final Int2ObjectOpenHashMap<SimplifiedProjectile> tracked = new Int2ObjectOpenHashMap<>();
@@ -252,6 +254,8 @@ public class ClientDanmakuCache {
 		}
 		int size = all.size();
 		if (size == 0) return;
+		var clock = VirtualDanmakuClock.capture(level);
+		if (clock.advancesGlobalTick()) lastGlobalPartialTick = 0;
 
 		if (size < PARALLEL_TICK_THRESHOLD) {
 			// Single-threaded path: original behavior
@@ -259,7 +263,8 @@ public class ClientDanmakuCache {
 			var itr = all.iterator();
 			while (itr.hasNext()) {
 				var e = itr.next();
-				e.setOldPosAndRot();
+				if (!clock.advance(e)) continue;
+				e.snapVirtualInterpolation();
 				++e.tickCount;
 				e.tick();
 				if (!e.isValid()) {
@@ -287,8 +292,11 @@ public class ClientDanmakuCache {
 
 		// Snapshot to ArrayList for indexed parallel access
 		List<SimplifiedProjectile> snapshot = new ArrayList<>(all);
-		for (SimplifiedProjectile projectile : snapshot) {
-			if (projectile instanceof AsyncProjectile async) {
+		boolean[] advancing = new boolean[size];
+		for (int i = 0; i < size; i++) {
+			var projectile = snapshot.get(i);
+			advancing[i] = clock.advance(projectile);
+			if (advancing[i] && projectile instanceof AsyncProjectile async) {
 				async.prepareParallelTick(async.tickCount + 1);
 			}
 		}
@@ -310,7 +318,8 @@ public class ClientDanmakuCache {
 					for (int i = from; i < to; i++) {
 						attempted[i] = true;
 						var e = snapshot.get(i);
-						e.setOldPosAndRot();
+						if (!advancing[i]) continue;
+						e.snapVirtualInterpolation();
 						++e.tickCount;
 						if (e instanceof AsyncProjectile async) async.tickAfterParallelPreparation();
 						else e.tick();
@@ -335,7 +344,8 @@ public class ClientDanmakuCache {
 			for (int i = 0; i < size; i++) {
 				if (attempted[i]) continue;
 				var e = snapshot.get(i);
-				e.setOldPosAndRot();
+				if (!advancing[i]) continue;
+				e.snapVirtualInterpolation();
 				++e.tickCount;
 				if (e instanceof AsyncProjectile async) async.tickAfterParallelPreparation();
 				else e.tick();
@@ -385,14 +395,19 @@ public class ClientDanmakuCache {
 		// Cache danmaku renderer (all ItemDanmakuEntity share the same EntityType → same renderer)
 		ItemDanmakuRenderer<?> cachedRenderer = null;
 		Map<String, Integer> ysmInstances = new HashMap<>();
+		float rawPartialTick = Minecraft.getInstance().isPaused() ? pTick : Minecraft.getInstance().getFrameTime();
+		var clock = VirtualDanmakuClock.capture(level);
+		float normalPartialTick = clock.normalPartialTick(pTick, rawPartialTick);
+		float globalPartialTick = globalPartialTick(clock, rawPartialTick);
 
 		for (var e : all) {
 			if (!e.isValid()) continue;
+			float partialTick = renderPartialTick(e, normalPartialTick, rawPartialTick, globalPartialTick);
 			// Billboard fast path for ItemDanmakuEntity
 			if (e instanceof ItemDanmakuEntity danmaku) {
 				DanmakuItem item = danmaku.getItem().getItem() instanceof DanmakuItem di ? di : null;
 				if (item != null) {
-					acceptGiantOverlay(danmaku, item, pTick, camx, camy, camz);
+					acceptGiantOverlay(danmaku, item, partialTick, camx, camy, camz);
 				}
 				if (cachedRenderer == null) {
 					var r = getRenderer(disp, e);
@@ -406,10 +421,10 @@ public class ClientDanmakuCache {
 					var type = typeHolder.getType();
 
 					// Camera-relative world position + render offset (bbHeight/2)
-					float wx = (float) (Mth.lerp(pTick, danmaku.xOld, danmaku.getX()) - camx);
-					float wy = (float) (Mth.lerp(pTick, danmaku.yOld, danmaku.getY()) - camy + danmaku.getBbHeight() / 2.0);
-					float wz = (float) (Mth.lerp(pTick, danmaku.zOld, danmaku.getZ()) - camz);
-					int renderColor = cachedRenderer.color(danmaku, pTick);
+					float wx = (float) (Mth.lerp(partialTick, danmaku.xOld, danmaku.getX()) - camx);
+					float wy = (float) (Mth.lerp(partialTick, danmaku.yOld, danmaku.getY()) - camy + danmaku.getBbHeight() / 2.0);
+					float wz = (float) (Mth.lerp(partialTick, danmaku.zOld, danmaku.getZ()) - camz);
+					int renderColor = cachedRenderer.color(danmaku, partialTick);
 					if (danmaku.hasYsmProjectile()) {
 						String key = danmaku.ysmProjectileModel()
 								+ "|" + danmaku.ysmProjectileMaxInstances();
@@ -417,7 +432,7 @@ public class ClientDanmakuCache {
 						ysmInstances.put(key, ordinal + 1);
 						int ysmTint = DanmakuRenderStates.fading(item.type.display(), renderColor, cachedRenderer, danmaku);
 						if (YsmProjectileRenderBridge.render(danmaku, pose, buffer, LightTexture.FULL_BRIGHT,
-								pTick, wx, wy, wz, ordinal, ysmTint)) continue;
+								partialTick, wx, wy, wz, ordinal, ysmTint)) continue;
 					}
 
 					if (type instanceof SimpleProjectileType st) {
@@ -433,7 +448,7 @@ public class ClientDanmakuCache {
 						float vy = viewMat.m01() * wx + viewMat.m11() * wy + viewMat.m21() * wz + viewMat.m31();
 						float vz = viewMat.m02() * wx + viewMat.m12() * wy + viewMat.m22() * wz + viewMat.m32();
 						float scale = viewScale * danmaku.scale();
-						float zAngle = (float) Math.toRadians((danmaku.tickCount + pTick) * 360f / (float) lt.rot());
+						float zAngle = (float) Math.toRadians((danmaku.tickCount + partialTick) * 360f / (float) lt.rot());
 						int tint = DanmakuRenderStates.fading(lt.display(), renderColor, cachedRenderer, danmaku);
 						int white = (tint & 0xff000000) | 0xffffff;
 						((ProjTypeHolder) typeHolder).accept(new LayeredRotatingProjectileType.Ins(
@@ -444,7 +459,7 @@ public class ClientDanmakuCache {
 						float vy = viewMat.m01() * wx + viewMat.m11() * wy + viewMat.m21() * wz + viewMat.m31();
 						float vz = viewMat.m02() * wx + viewMat.m12() * wy + viewMat.m22() * wz + viewMat.m32();
 						float scale = viewScale * danmaku.scale();
-						float zAngle = (float) Math.toRadians((danmaku.tickCount + pTick) * 360f / (float) rt.rot());
+						float zAngle = (float) Math.toRadians((danmaku.tickCount + partialTick) * 360f / (float) rt.rot());
 						int col = DanmakuRenderStates.fading(rt.display(), renderColor, cachedRenderer, danmaku);
 						((ProjTypeHolder) typeHolder).accept(new RotatingProjectileType.Ins(vx, vy, vz, scale, zAngle, col));
 						continue;
@@ -454,9 +469,24 @@ public class ClientDanmakuCache {
 			}
 
 			// Standard path: PoseStack-based rendering for non-billboard types and non-danmaku entities
-			this.maybeRenderEntity(disp, frustum, e, camx, camy, camz, pTick, pose, buffer, false);
+			this.maybeRenderEntity(disp, frustum, e, camx, camy, camz, partialTick, pose, buffer, false);
 		}
 		YsmProjectileRenderBridge.endFrame();
+	}
+
+	private float globalPartialTick(VirtualDanmakuClock clock, float rawPartialTick) {
+		// Rate changes and TimeClock sync can rebase the fractional clock mid-segment.
+		lastGlobalPartialTick = Math.max(lastGlobalPartialTick, clock.globalPartialTick(rawPartialTick));
+		return lastGlobalPartialTick;
+	}
+
+	private static float renderPartialTick(SimplifiedProjectile e, float normal, float raw, float global) {
+		return switch (e.virtualClockMode()) {
+			case VirtualDanmakuClock.FROZEN -> 0;
+			case VirtualDanmakuClock.GLOBAL_SLOW -> global;
+			case VirtualDanmakuClock.ENTITY_SLOW -> VirtualDanmakuClock.entityPartialTick(e, raw);
+			default -> normal;
+		};
 	}
 
 	/** Render debug hit boxes after the complete world pass, above all entity models. */
@@ -471,15 +501,20 @@ public class ClientDanmakuCache {
 		double camz = camera.z();
 		var lineBuffers = MultiBufferSource.immediate(new BufferBuilder(DANMAKU_HITBOX_LINES.bufferSize()));
 		VertexConsumer lines = lineBuffers.getBuffer(DANMAKU_HITBOX_LINES);
+		float rawPartialTick = minecraft.isPaused() ? pTick : minecraft.getFrameTime();
+		var clock = VirtualDanmakuClock.capture(level);
+		float normalPartialTick = clock.normalPartialTick(pTick, rawPartialTick);
+		float globalPartialTick = globalPartialTick(clock, rawPartialTick);
 		for (var e : all) {
 			EntityRenderer renderer = getRenderer(disp, e);
 			if (!renderer.shouldRender(e, frustum, camx, camy, camz)) continue;
-			double x = Mth.lerp(pTick, e.xOld, e.getX()) - camx;
-			double y = Mth.lerp(pTick, e.yOld, e.getY()) - camy;
-			double z = Mth.lerp(pTick, e.zOld, e.getZ()) - camz;
+			float partialTick = renderPartialTick(e, normalPartialTick, rawPartialTick, globalPartialTick);
+			double x = Mth.lerp(partialTick, e.xOld, e.getX()) - camx;
+			double y = Mth.lerp(partialTick, e.yOld, e.getY()) - camy;
+			double z = Mth.lerp(partialTick, e.zOld, e.getZ()) - camz;
 			pose.pushPose();
 			pose.translate(x, y, z);
-			renderHitbox(pose, lines, e, pTick);
+			renderHitbox(pose, lines, e, partialTick);
 			pose.popPose();
 		}
 		// Detached camera mods can use a non-player camera entity; render the real player's box.

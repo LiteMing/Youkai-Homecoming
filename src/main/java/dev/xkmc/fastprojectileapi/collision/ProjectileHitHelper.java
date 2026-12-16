@@ -1,5 +1,6 @@
 package dev.xkmc.fastprojectileapi.collision;
 
+import dev.xkmc.fastprojectileapi.entity.AsyncProjectile;
 import dev.xkmc.fastprojectileapi.entity.BaseProjectile;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import net.minecraft.world.entity.Entity;
@@ -45,7 +46,11 @@ public class ProjectileHitHelper {
 		EntityInfo entity = null;
 		for (EntityInfo x : list) {
 			if (x.entity() == e || e.ignoresEntity(x.entity())) continue;
-			if (e instanceof IYHDanmaku danmaku && (x.danmakuProtected() || !danmaku.canHitDanmakuTarget(x))) continue;
+			if (e instanceof IYHDanmaku danmaku && !danmaku.canHitDanmakuTarget(x)) continue;
+			if (e instanceof IYHDanmaku && x.danmakuProtected()) {
+				collectProtectedGraze(e, x, radius, graze, src, dst);
+				continue;
+			}
 			var hpos = checkHit(x, e.alterHitBox(x, radius, 0), src, dst);
 			if (hpos != null) {
 				double d1 = src.distanceToSqr(hpos);
@@ -63,6 +68,15 @@ public class ProjectileHitHelper {
 		}
 		if (entity != null) {
 			hitEntities.add(entity.entity());
+		}
+	}
+
+	static void collectProtectedGraze(AsyncProjectile projectile, EntityInfo candidate,
+			float radius, float graze, Vec3 src, Vec3 dst) {
+		if (graze <= 0 || !(candidate.entity() instanceof Player player)) return;
+		if (checkHit(candidate, projectile.alterHitBox(candidate, radius, graze), src, dst) == null) return;
+		if (checkHit(candidate, projectile.alterHitBox(candidate, radius, 0), src, dst) == null) {
+			projectile.tickData().addProtectedGraze(player);
 		}
 	}
 

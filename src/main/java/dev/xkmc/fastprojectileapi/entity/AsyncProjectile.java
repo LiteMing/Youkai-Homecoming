@@ -5,6 +5,7 @@ import dev.xkmc.fastprojectileapi.collision.EntityStorageCache;
 import dev.xkmc.fastprojectileapi.collision.IEntityCache;
 import dev.xkmc.fastprojectileapi.collision.IEntityIterator;
 import dev.xkmc.fastprojectileapi.collision.UserMatrixCache;
+import dev.xkmc.youkaishomecoming.events.DanmakuProtectedGrazeEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -12,6 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import org.jetbrains.annotations.Nullable;
@@ -137,6 +139,11 @@ public abstract class AsyncProjectile extends SimplifiedProjectile {
 	}
 
 	protected void finishTick(TickData data) {
+		if (data.protectedGrazes != null) {
+			for (Player player : data.protectedGrazes) {
+				MinecraftForge.EVENT_BUS.post(new DanmakuProtectedGrazeEvent(player, this));
+			}
+		}
 		for (Player player : data.grazed) {
 			doGraze(player);
 		}
@@ -168,10 +175,17 @@ public abstract class AsyncProjectile extends SimplifiedProjectile {
 		public MoverInfo.OwnerInfo ownerInfo;
 		public final List<Entity> hitEntities = new ArrayList<>();
 		public final List<Player> grazed = new ArrayList<>();
+		@Nullable
+		private List<Player> protectedGrazes;
 		public int candidateCount;
 		public int grazeCount;
 		public boolean removed;
 		public boolean stopTick;
+
+		public void addProtectedGraze(Player player) {
+			if (protectedGrazes == null) protectedGrazes = new ArrayList<>();
+			protectedGrazes.add(player);
+		}
 
 		public void reset() {
 			preheatCache = null;
@@ -185,6 +199,7 @@ public abstract class AsyncProjectile extends SimplifiedProjectile {
 			ownerInfo = null;
 			hitEntities.clear();
 			grazed.clear();
+			if (protectedGrazes != null) protectedGrazes.clear();
 			candidateCount = 0;
 			grazeCount = 0;
 			removed = false;

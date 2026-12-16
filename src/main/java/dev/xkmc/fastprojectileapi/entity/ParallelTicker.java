@@ -2,6 +2,7 @@ package dev.xkmc.fastprojectileapi.entity;
 
 import dev.xkmc.fastprojectileapi.collision.IEntityIterator;
 import dev.xkmc.fastprojectileapi.collision.UserMatrixCache;
+import dev.xkmc.youkaishomecoming.compat.timeclock.VirtualDanmakuClock;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 
 import java.util.ArrayList;
@@ -36,13 +37,19 @@ public class ParallelTicker {
 		StageTrace trace = TRACE.get();
 		trace.reset();
 		long totalStart = System.nanoTime();
-		ArrayList<AsyncProjectile> active = new ArrayList<>(all);
+		ArrayList<AsyncProjectile> active = new ArrayList<>(all.size());
+		if (all.isEmpty()) return;
+		var clock = VirtualDanmakuClock.capture(all.get(0).level());
+		for (AsyncProjectile projectile : all) {
+			if (clock.advance(projectile)) active.add(projectile);
+		}
 		trace.projectileCount = active.size();
+		if (active.isEmpty()) return;
 		boolean useAsync = ENABLE_ASYNC && active.size() >= ASYNC_THRESHOLD && !EXECUTOR.isShutdown();
 		trace.asyncUsed = useAsync;
 
-		MoverInfo.OwnerInfo sharedOwnerInfo = active.isEmpty()
-				? null : active.get(0).snapshotOwnerInfo(active.get(0).getOwner());
+		var first = active.get(0);
+		MoverInfo.OwnerInfo sharedOwnerInfo = first.snapshotOwnerInfo(first.getOwner());
 
 		long prepareStart = System.nanoTime();
 		if (!shouldStop.getAsBoolean()) {
@@ -53,7 +60,7 @@ public class ParallelTicker {
 		long prepareNanos = System.nanoTime() - prepareStart;
 
 		trace.planNanos = prepareNanos + runStageAsync(active, shouldStop, (e, data) -> {
-				e.setOldPosAndRot();
+				e.snapVirtualInterpolation();
 				++e.tickCount;
 				data.preheatCache = preheatCache;
 				e.beginTick(data, sharedOwnerInfo);

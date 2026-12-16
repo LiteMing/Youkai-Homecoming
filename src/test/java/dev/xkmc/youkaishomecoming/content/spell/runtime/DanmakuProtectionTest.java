@@ -61,6 +61,8 @@ public final class DanmakuProtectionTest {
         casterResolution();
         independentShooter();
         collisions();
+        protectedGraze();
+        virtualClockInterpolation();
         certification();
         floatingFormula();
         System.out.println("DanmakuProtectionTest: " + checks + " checks passed");
@@ -190,6 +192,55 @@ public final class DanmakuProtectionTest {
         check("live contact guard accepts current protection", DanmakuProtection.isProtected(front));
     }
 
+    private static void protectedGraze() throws Exception {
+        var level = level();
+        level.time = 20;
+        var player = allocate(TestPlayer.class);
+        player.testLevel = level;
+        player.setUUID(UUID.randomUUID());
+        player.setBoundingBox(new AABB(-.3, -.3, 2, .3, .3, 2.6));
+        player.setDeltaMovement(Vec3.ZERO);
+        // Supply the real collision snapshot shape without loading Forge's effect registry.
+        var snapshot = allocate(EntityInfo.class);
+        for (var entry : Map.<String, Object>of("entity", player, "boundingBox", player.getBoundingBox(),
+                "deltaMovement", Vec3.ZERO, "danmakuProtected", true).entrySet()) {
+            var field = EntityInfo.class.getDeclaredField(entry.getKey());
+            field.setAccessible(true);
+            field.set(snapshot, entry.getValue());
+        }
+        IEntityIterator scan = (box, type) -> List.of(snapshot);
+        var bullet = allocate(Bullet.class);
+        bullet.testLevel = level;
+        bullet.data = new AsyncProjectile.TickData();
+        bullet.graze = 1.5f;
+        initializeProjectile(bullet);
+        var hits = new ArrayList<Entity>();
+        ProjectileHitHelper.collectEntityHitOnMoveVector(bullet, Vec3.ZERO, new Vec3(0, 0, 4), hits, scan);
+        var contacts = AsyncProjectile.TickData.class.getDeclaredField("protectedGrazes");
+        contacts.setAccessible(true);
+        check("direct protected hit is not a graze", hits.isEmpty() && contacts.get(bullet.data) == null);
+        ProjectileHitHelper.collectEntityHitOnMoveVector(bullet, new Vec3(2.3, 0, 0), new Vec3(2.3, 0, 4), hits, scan);
+        check("protected contact uses the ordinary graze range", hits.isEmpty() && contacts.get(bullet.data) == null);
+        ProjectileHitHelper.collectEntityHitOnMoveVector(bullet, new Vec3(1, 0, 0), new Vec3(1, 0, 4), hits, scan);
+        check("protected near miss identifies the player without a hit or ordinary graze reward", hits.isEmpty()
+                && bullet.data.grazed.isEmpty() && List.of(player).equals(contacts.get(bullet.data)));
+        bullet.data.reset();
+        check("old protected grazes do not repeat on the next tick", List.of().equals(contacts.get(bullet.data)));
+
+        var laser = allocate(Laser.class);
+        laser.testLevel = level;
+        laser.data = new AsyncProjectile.TickData();
+        laser.graze = 1.5f;
+        initializeProjectile(laser);
+        Vec3 direction = new Vec3(0, 0, 4);
+        LaserHitHelper.collectEntityHitOnProjection(laser, Vec3.ZERO, Vec3.ZERO, direction, direction, hits, scan);
+        check("protected direct laser contact is excluded", hits.isEmpty() && contacts.get(laser.data) == null);
+        Vec3 laserStart = new Vec3(1, 0, 0);
+        LaserHitHelper.collectEntityHitOnProjection(laser, laserStart, laserStart, laserStart.add(direction), direction, hits, scan);
+        check("protected laser near miss uses the same ordinary graze range", hits.isEmpty()
+                && laser.data.grazed.isEmpty() && List.of(player).equals(contacts.get(laser.data)));
+    }
+
     private static void casterResolution() throws Exception {
         var level = level(); var hostEntity = cow(level, 0); var realCaster = cow(level, 1);
         var runtime = runtime(List.of(), List.of());
@@ -252,6 +303,21 @@ public final class DanmakuProtectionTest {
         check("replacing shooter controller releases protection", !DanmakuProtection.isProtected(shooter));
         DanmakuProtection.grantSpell(ctx, 20);
         check("old shooter callbacks cannot revive protection", !DanmakuProtection.isProtected(shooter));
+    }
+
+    private static void virtualClockInterpolation() throws Exception {
+        var sample = dev.xkmc.youkaishomecoming.compat.timeclock.VirtualDanmakuClock.class
+                .getDeclaredMethod("renderFraction", double.class, double.class, float.class);
+        sample.setAccessible(true);
+        close("20 TPS uses the frame directly", (Float) sample.invoke(null, 0d, 1d, .5f), .5);
+        close("10 virtual TPS uses the first half of a movement segment",
+                (Float) sample.invoke(null, 0d, .5, .5f), .25);
+        close("10 virtual TPS completes the segment across a skipped tick",
+                (Float) sample.invoke(null, .5, .5, .5f), .75);
+        close("a fractional rate starts the new segment at the previous endpoint",
+                (Float) sample.invoke(null, .4, .7, 0f), 0);
+        close("a fractional rate does not wrap the segment early",
+                (Float) sample.invoke(null, .7, .7, .75f), .875);
     }
 
     private static void certification() throws Exception {
@@ -350,25 +416,26 @@ public final class DanmakuProtectionTest {
         @Override public float getDamage(dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku.IDanmakuType type) { return 1; }
     }
     private static class Bullet extends ItemDanmakuEntity {
-        Level testLevel; AsyncProjectile.TickData data;
+        Level testLevel; AsyncProjectile.TickData data; float graze;
         private Bullet() { super(null, (Level) null); }
         @Override public Level level() { return testLevel; }
         @Override public Vec3 position() { return Vec3.ZERO; }
         @Override public AsyncProjectile.TickData tickData() { return data; }
         @Override public boolean ignoresEntity(Entity entity) { return false; }
         @Override public boolean canHitDanmakuTarget(EntityInfo info) { return true; }
-        @Override public float grazeRange() { return 0; }
+        @Override public float grazeRange() { return graze; }
+        @Override public boolean isValid() { return true; }
         @Override public AABB alterHitBox(EntityInfo info, float radius, float graze) { return info.boundingBox().inflate(radius + graze); }
     }
     private static class Laser extends ItemLaserEntity {
-        Level testLevel; AsyncProjectile.TickData data;
+        Level testLevel; AsyncProjectile.TickData data; float graze;
         private Laser() { super(null, (Level) null); }
         @Override public Level level() { return testLevel; }
         @Override public Vec3 position() { return Vec3.ZERO; }
         @Override public AsyncProjectile.TickData tickData() { return data; }
         @Override public boolean ignoresEntity(Entity entity) { return false; }
         @Override public boolean canHitDanmakuTarget(EntityInfo info) { return true; }
-        @Override public float grazeRange() { return 0; }
+        @Override public float grazeRange() { return graze; }
         @Override public float getEffectiveHitRadius() { return .1f; }
         @Override public AABB alterHitBox(EntityInfo info, float radius, float graze) { return info.boundingBox().inflate(radius + graze); }
     }

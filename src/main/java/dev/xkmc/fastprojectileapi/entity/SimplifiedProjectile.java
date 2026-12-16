@@ -38,6 +38,19 @@ public abstract class SimplifiedProjectile extends SimplifiedEntity implements T
 	private Entity cachedOwner;
 	private boolean retainOwnerAfterRemoval;
 	private final Set<UUID> ignoredEntityIds = new HashSet<>();
+	private byte virtualClockMode;
+
+	public byte virtualClockMode() { return virtualClockMode; }
+
+	public void setVirtualClockMode(byte mode) { virtualClockMode = mode; }
+
+	public void snapVirtualInterpolation() {
+		xOld = xo = getX();
+		yOld = yo = getY();
+		zOld = zo = getZ();
+		xRotO = getXRot();
+		yRotO = getYRot();
+	}
 
 	public SimplifiedProjectile(EntityType<?> pEntityType, Level pLevel) {
 		super(pEntityType, pLevel);

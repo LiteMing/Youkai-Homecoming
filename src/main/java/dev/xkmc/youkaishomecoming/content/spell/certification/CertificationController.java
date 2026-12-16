@@ -3,9 +3,11 @@ package dev.xkmc.youkaishomecoming.content.spell.certification;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.SpellCertificationEntity;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
+import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import dev.xkmc.youkaishomecoming.content.spell.payment.PaymentReceipt;
-import dev.xkmc.youkaishomecoming.content.spell.payment.PaymentResult;
-import dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext;
+import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
+import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
+import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.content.spell.payment.SpellPaymentRouter;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellMovementDirective;
@@ -19,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -47,11 +50,15 @@ public class CertificationController {
 	private int countdown;
 	private int prepareTicks;
 	private int elapsedTicks;
+	private boolean survivedLastSegment;
 	private int successTicks;
 	private int activeThreatTicks;
 	@Nullable private CertificationFailReason failReason;
 	private @Nullable PaymentReceipt startReceipt;
-	private boolean combatForcedByCertification;
+	private boolean combatOwnedByCertification;
+	private boolean issuing;
+	@Nullable private String snapshotHash;
+	private final UUID draftReturnId = UUID.randomUUID();
 	/** The draft card consumed at trial start; returned (same path as the reward) when the trial fails. */
 	@Nullable private ItemStack consumedDraft;
 
@@ -59,14 +66,41 @@ public class CertificationController {
 		this.startReceipt = receipt;
 	}
 
+	public void setSnapshotHash(@Nullable String photoHash) {
+		if (photoHash == null || photoHash.isBlank()) return;
+		this.snapshotHash = photoHash;
+		if (consumedDraft != null && !consumedDraft.isEmpty()) {
+			DynamicSpellItem.setCardFaceHash(consumedDraft, photoHash);
+			DynamicSpellItem.setCardFaceRefreshRequired(consumedDraft, false);
+		}
+		ItemStack display = entity.displayCard().copy();
+		if (!display.isEmpty()) {
+			DynamicSpellItem.setCardFaceHash(display, photoHash);
+			entity.setDisplayCard(display);
+		}
+	}
+
+	@Nullable
+	public String snapshotHash() {
+		return snapshotHash;
+	}
+
 	/** The draft card consumed at trial start; returned on failure. */
 	public void setConsumedDraft(ItemStack draft) {
 		this.consumedDraft = draft.copy();
-		dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.setCardFaceHash(consumedDraft, definitionHash);
+		String existing = DynamicSpellItem.getCardFaceHash(consumedDraft);
+		if (existing != null && !existing.isBlank()) {
+			if (this.snapshotHash == null) this.snapshotHash = existing;
+		} else {
+			DynamicSpellItem.setCardFaceHash(consumedDraft, definitionHash);
+		}
 	}
 
 	void copyDraftArtworkTo(ItemStack stack) {
 		if (consumedDraft != null) dev.xkmc.youkaishomecoming.content.spell.art.SpellCardArt.copy(consumedDraft, stack);
+		if (snapshotHash != null && !snapshotHash.isBlank()) {
+			DynamicSpellItem.setCardFaceHash(stack, snapshotHash);
+		}
 	}
 	@Nullable private Vec3 lastPlayerPos;
 	private long lastSyncTick = -1;
@@ -90,6 +124,10 @@ public class CertificationController {
 
 	public CertificationState state() {
 		return state;
+	}
+
+	public boolean occupiesCombat() {
+		return state == CertificationState.PREPARE || state == CertificationState.ACTIVE;
 	}
 
 	public boolean isActive() {
@@ -177,6 +215,7 @@ public class CertificationController {
 	// ------------------------------------------------------------ lifecycle
 
 	public void beginPrepare() {
+		if (state != CertificationState.DEPOSIT_PAID) return;
 		state = CertificationState.PREPARE;
 		prepareTicks = YHModConfig.COMMON.certificationCountdownTicks.get();
 		countdown = prepareTicks;
@@ -185,12 +224,15 @@ public class CertificationController {
 		// the author becomes the enemy's target so spell aim (AimMode.Target) works,
 		// and enters STG combat state so the battle circle / resources display (D3/D4)
 		entity.targets.add(author);
-		dev.xkmc.youkaishomecoming.compat.stg.YHStgApi.setDanmakuCombat(author, true);
-		combatForcedByCertification = true;
+		var cap = GrazeCapability.HOLDER.get(author);
+		combatOwnedByCertification = true;
+		cap.setCertificationCombat(true);
+		cap.sync();
 		ItemStack shown = consumedDraft != null && !consumedDraft.isEmpty()
 				? consumedDraft.copy()
 				: new ItemStack(dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku.DYNAMIC_SPELL.get());
-		dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem.setCardFaceHash(shown, definitionHash);
+		String faceHash = snapshotHash != null && !snapshotHash.isBlank() ? snapshotHash : definitionHash;
+		DynamicSpellItem.setCardFaceHash(shown, faceHash);
 		entity.setDisplayCard(shown);
 		logState("begin prepare");
 		author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_PREPARE.get(countdown / 20), false);
@@ -231,9 +273,17 @@ public class CertificationController {
 			fail(e, CertificationFailReason.EXITED);
 			return;
 		}
+		if (CertificationService.inRealBattle(author)) {
+			fail(e, CertificationFailReason.OTHER_BATTLE);
+			return;
+		}
 		if (--countdown <= 0) {
+			// Clear any spell card opened during countdown while preserving allowed non-spells.
+			dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer.clearActiveSpellCards(author);
 			state = CertificationState.ACTIVE;
-			elapsedTicks = 0;
+			// aiStep runs the first spell tick immediately after this transition.
+			elapsedTicks = 1;
+			survivedLastSegment = false;
 			activeThreatTicks = 0;
 			lastPlayerPos = author.position();
 			// fresh runtime: spell loops are restarted by the controller (D6/D5)
@@ -266,26 +316,29 @@ public class CertificationController {
 			}
 		}
 		lastPlayerPos = author.position();
-		if (dev.xkmc.youkaishomecoming.content.capability.GrazeCapability.HOLDER.get(author)
-				.hasYoukaiSessionOtherThan(e.getUUID())) {
+		if (CertificationService.inRealBattle(author)) {
 			// another boss battle entered mid-certification (D15)
 			fail(e, CertificationFailReason.OTHER_BATTLE);
 			return;
 		}
+		// controller.tick() runs before SpellCertificationEntity ticks the runtime and danmaku.
+		// Checking completion before advancing elapsedTicks guarantees the final tick's runtime
+		// timeout callback and projectile contacts both settle first.
+		if (quote.durationTicks() > 0 && elapsedTicks >= quote.durationTicks()) {
+			if (!timeoutCompletes) fail(e, CertificationFailReason.TIMEOUT);
+			else if (survivedLastSegment || !requiresFinalTimeout()) success(e);
+			else fail(e, CertificationFailReason.SYSTEM_ERROR);
+			return;
+		}
 		if (e.spellRuntime == null || e.spellRuntime.isFinished()) {
 			// spell naturally ended: restart it for the remaining certification time (§5.4)
-			e.setSpellRuntime(new SpellRuntime(definition));
+			e.setSpellRuntime(new SpellRuntime(definition, healthPlan::resolve, healthPlan));
 		}
 		if (e.getDanmakuHolder() != null && e.getDanmakuHolder().activeProjectileCount() > 0) {
 			activeThreatTicks++;
 		}
 		elapsedTicks++;
-		// Operator no-hit tests complete by surviving the whole duration. Normal
-		// certification and tests with break health still require a break in time.
-		if (quote.durationTicks() > 0 && elapsedTicks >= quote.durationTicks()) {
-			if (timeoutCompletes) success(e);
-			else fail(e, CertificationFailReason.TIMEOUT);
-		} else if ((elapsedTicks & 63) == 0) {
+		if ((elapsedTicks & 63) == 0) {
 			logState("tick");
 		}
 	}
@@ -294,12 +347,12 @@ public class CertificationController {
 		// Keep the terminal state briefly before cleanup.
 		successTicks++;
 		if (successTicks >= 20) {
-			cleanup(e, true);
+			cleanup(e);
 		}
 	}
 
 	private void tickTerminal(SpellCertificationEntity e) {
-		cleanup(e, false);
+		cleanup(e);
 	}
 
 	// ------------------------------------------------------------ transitions
@@ -318,14 +371,37 @@ public class CertificationController {
 	public void onSpellBroken() {
 		if (state != CertificationState.ACTIVE) return;
 		if (timeoutCompletes) return;
-		success(entity);
+		if (atLastSegment()) success(entity);
+		else onTransitionFailed();
 	}
 
-	/** Any declared segment timeout fails certification, regardless of its boss transition target. */
+	private boolean atLastSegment() {
+		var runtime = entity.spellRuntime;
+		var chain = healthPlan.breakChain();
+		var last = chain.get(chain.size() - 1);
+		return runtime != null && last.spellId().equals(runtime.getDefinition().id)
+				&& last.phaseId().equals(runtime.getCurrentPhaseId());
+	}
+
+	private boolean requiresFinalTimeout() {
+		return definition.itemForm.cardType() == SpellCardType.TIMEOUT_SPELL;
+	}
+
+	public void onTransitionFailed() {
+		if (isActive()) fail(entity, CertificationFailReason.SYSTEM_ERROR);
+	}
+
 	public void onSpellTimeout() {
-		if (state != CertificationState.ACTIVE) return;
-		if (timeoutCompletes) success(entity);
-		else fail(entity, CertificationFailReason.TIMEOUT);
+		if (!isActive()) return;
+		if (!timeoutCompletes) {
+			fail(entity, CertificationFailReason.TIMEOUT);
+		} else if (requiresFinalTimeout()) {
+			if (atLastSegment() && entity.spellRuntime.getTotalTick() == quote.durationTicks()) {
+				survivedLastSegment = true;
+			} else {
+				onTransitionFailed();
+			}
+		}
 	}
 
 	/** Player cast a different spell card mid-trial: no-bomb/no-hit forbids it. */
@@ -341,46 +417,51 @@ public class CertificationController {
 	}
 
 	public void abort() {
-		if (state == CertificationState.SUCCESS || state == CertificationState.FAILED
-				|| state == CertificationState.ABORTED || state == CertificationState.SYSTEM_ERROR) {
-			return;
-		}
-		failReason = CertificationFailReason.ABORTED;
-		state = CertificationState.ABORTED;
-		syncState();
+		fail(entity, CertificationFailReason.ABORTED);
 	}
 
-	/** Entity removal (e.g. /kill, chunk unload, server stop) mid-flight: refund and
-	 * clean up without leaking danmaku (design doc §7 unified cleanup). */
+	public void onDisconnect() {
+		fail(entity, CertificationFailReason.DISCONNECT);
+		cleanup(entity);
+	}
+
+	/** Removal can arrive before a terminal tick, including during an event callback. */
 	public void abortIfUnfinished() {
-		if (state == CertificationState.SUCCESS || state == CertificationState.FAILED
-				|| state == CertificationState.ABORTED || state == CertificationState.SYSTEM_ERROR) {
-			return;
+		try {
+			fail(entity, CertificationFailReason.SYSTEM_ERROR);
+		} finally {
+			hideBossBar();
+			CertificationManager.INSTANCE.remove(authorId, this);
 		}
-		failReason = CertificationFailReason.SYSTEM_ERROR;
-		state = CertificationState.SYSTEM_ERROR;
-		hideBossBar();
-		// Removal can happen before the normal terminal tick. Run the same
-		// resource/entity cleanup here so /kill and unload cannot leak projectiles
-		// or the consumed draft card.
-		entity.eraseAllDanmaku(null);
-		if (entity.getDanmakuHolder() != null) entity.getDanmakuHolder().clearSentQueue();
-		entity.setDisplayCard(ItemStack.EMPTY);
-		returnDraft(entity);
-		// Must restore forced danmaku combat here too: the player would otherwise
-		// be stuck in D15 (certification start always rejected) after the enemy
-		// entity is killed or unloaded mid-trial.
-		restoreCombatState();
-		refund();
-		CertificationManager.INSTANCE.remove(authorId, this);
+	}
+
+	void onIssueFailed() {
+		fail(entity, CertificationFailReason.SYSTEM_ERROR);
 	}
 
 	private void success(SpellCertificationEntity e) {
+		if (!isActive() || issuing) return;
+		issuing = true;
+		CertifiedSpellRewardService.Issue issued = null;
+		try {
+			issued = CertifiedSpellRewardService.issue(e);
+		} catch (RuntimeException ex) {
+			YoukaisHomecoming.LOGGER.error("Failed to issue certified reward", ex);
+		} finally {
+			issuing = false;
+		}
+		if (issued == null) {
+			onIssueFailed();
+			return;
+		}
+		consumedDraft = null;
+		startReceipt = null;
 		state = CertificationState.SUCCESS;
+		CertifiedSpellRewardService.showReward(e, author, issued.id(), issued.stack());
 		e.stopFlightGoal();
 		successTicks = 0;
 		e.eraseAllDanmaku(null);
-		e.getDanmakuHolder().clearSentQueue();
+		if (e.getDanmakuHolder() != null) e.getDanmakuHolder().clearSentQueue();
 		// The trial card is replaced by the pickable reward at this same position.
 		e.setDisplayCard(ItemStack.EMPTY);
 		restoreCombatState();
@@ -388,16 +469,6 @@ public class CertificationController {
 		postCertificationEvent();
 		author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_SUCCESS.get(), false);
 		syncState();
-		try {
-			if (!CertifiedSpellRewardService.issue(e)) {
-				// Issuance fees are paid at the success boundary. If the player
-				// disconnected or cannot pay, return the consumed draft instead of
-				// creating an unbacked pending reward.
-				returnDraft(e);
-			}
-		} catch (Exception ex) {
-			dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.LOGGER.error("Failed to issue certified reward", ex);
-		}
 	}
 
 	private void postCertificationEvent() {
@@ -409,32 +480,33 @@ public class CertificationController {
 						failReason == null ? "" : failReason.id()));
 	}
 
+	private boolean isTerminal() {
+		return state == CertificationState.SUCCESS || state == CertificationState.FAILED
+				|| state == CertificationState.ABORTED || state == CertificationState.SYSTEM_ERROR;
+	}
+
 	private void fail(SpellCertificationEntity e, CertificationFailReason reason) {
-		if (state == CertificationState.SUCCESS || state == CertificationState.FAILED
-				|| state == CertificationState.ABORTED || state == CertificationState.SYSTEM_ERROR) {
-			return;
-		}
+		if (isTerminal()) return;
 		failReason = reason;
-		// A No-Hit contact is a lost battle: run the full danmaku defeat flow
-		// (resource reset, weak, beaten animation, Defeat event) instead of a
-		// quiet combat-state restore.
-		if (reason == CertificationFailReason.HIT) {
-			defeatPlayer();
-		} else {
-			restoreCombatState();
+		// Publish the terminal state before any refund, removal or script can re-enter.
+		state = switch (reason) {
+			case SYSTEM_ERROR, RUNTIME_LIMIT -> CertificationState.SYSTEM_ERROR;
+			case ABORTED -> CertificationState.ABORTED;
+			default -> CertificationState.FAILED;
+		};
+		try {
+			// Defeat resets STG resources. Credit the receipt only after that reset.
+			if (reason == CertificationFailReason.HIT) defeatPlayer();
+			else restoreCombatState();
+		} finally {
+			refund();
+			returnDraft(e);
 		}
 		logState("fail " + reason.id());
-		state = reason == CertificationFailReason.SYSTEM_ERROR
-				|| reason == CertificationFailReason.RUNTIME_LIMIT
-				? CertificationState.SYSTEM_ERROR : CertificationState.FAILED;
 		e.stopFlightGoal();
-		refund();
 		e.eraseAllDanmaku(null);
-		e.getDanmakuHolder().clearSentQueue();
-		// a failed trial returns the consumed draft card along the same path as
-		// the reward (glowing, weightless, owner-locked at the enemy spot)
+		if (e.getDanmakuHolder() != null) e.getDanmakuHolder().clearSentQueue();
 		e.setDisplayCard(ItemStack.EMPTY);
-		returnDraft(e);
 		postCertificationEvent();
 		author.displayClientMessage(dev.xkmc.youkaishomecoming.init.data.YHLangData.CERT_FAIL.get(reason.displayName()), false);
 		syncState();
@@ -442,52 +514,45 @@ public class CertificationController {
 
 	/** HIT failure: full danmaku battle defeat flow (design doc §5.6). */
 	private void defeatPlayer() {
-		combatForcedByCertification = false;
+		combatOwnedByCertification = false;
 		entity.targets.remove(author.getUUID());
 		dev.xkmc.youkaishomecoming.compat.stg.YHStgApi.defeat(author);
 	}
 
-	/**
-	 * Return the consumed draft card as a floating, glowing, owner-locked item
-	 * at the certification enemy's spot (same path as the certified reward).
-	 */
 	private void returnDraft(SpellCertificationEntity e) {
-		if (consumedDraft == null || consumedDraft.isEmpty()) {
-			return;
-		}
-		ItemStack stack = consumedDraft;
+		ItemStack draft = consumedDraft;
+		if (draft == null) return;
+		// Showing the reward can synchronously disconnect the author and re-enter cleanup.
 		consumedDraft = null;
-		if (!(e.level() instanceof net.minecraft.server.level.ServerLevel level)) {
-			return;
+		if (!CertifiedSpellRewardService.returnDraft(e, author, draftReturnId, draft)) {
+			consumedDraft = draft;
 		}
-		var item = new dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellRewardService.CertifiedRewardItem(
-				level, e.getX(), e.getY() + 0.5, e.getZ(), stack, authorId);
-		item.setNoGravity(true);
-		item.setGlowingTag(true);
-		item.setInvulnerable(true);
-		item.setDeltaMovement(0, 0, 0);
-		item.setPickUpDelay(0);
-		level.addFreshEntity(item);
 	}
 
 	private void restoreCombatState() {
-		if (combatForcedByCertification) {
-			combatForcedByCertification = false;
-			dev.xkmc.youkaishomecoming.compat.stg.YHStgApi.setDanmakuCombat(author, false);
+		if (combatOwnedByCertification) {
+			combatOwnedByCertification = false;
+			var cap = GrazeCapability.HOLDER.get(author);
+			cap.setCertificationCombat(false);
+			cap.sync();
 		}
 		entity.targets.remove(author.getUUID());
 	}
 
 	private void refund() {
 		if (startReceipt == null) return;
-		long amount = startReceipt.amount();
+		PaymentReceipt receipt = startReceipt;
+		startReceipt = null;
+		long amount = receipt.amount();
 		if (!failReason.fullRefund()) {
 			double ratio = YHModConfig.COMMON.certificationRefundOnFailure.get();
-			amount = (long) (amount * ratio);
+			// Truncate in provider units only after applying the configured decimal percentage.
+			amount = BigDecimal.valueOf(amount).multiply(BigDecimal.valueOf(ratio)).longValue();
 		}
 		if (amount > 0) {
-			SpellPaymentRouter.refund(author, new PaymentReceipt(startReceipt.provider(),
-					SpellCostContext.CERTIFICATION_START, amount));
+			// Keep the provider's original transaction identity even for a partial refund.
+			SpellPaymentRouter.refund(author, amount == receipt.amount() ? receipt
+					: new PaymentReceipt(receipt.receiptId(), receipt.provider(), receipt.context(), amount, receipt.payload()));
 		}
 	}
 
@@ -499,15 +564,13 @@ public class CertificationController {
 		return author.level() == entity.level();
 	}
 
-	private void cleanup(SpellCertificationEntity e, boolean success) {
+	private void cleanup(SpellCertificationEntity e) {
 		if (e.isRemoved()) return;
 		hideBossBar();
 		restoreCombatState();
 		logState("cleanup");
-		if (!success && startReceipt != null && failReason != null && failReason.fullRefund()) {
-			// refund already handled in fail(); guard against double refund
-			startReceipt = null;
-		}
+		returnDraft(e);
+		if (consumedDraft != null) return;
 		e.eraseAllDanmaku(null);
 		if (e.getDanmakuHolder() != null) e.getDanmakuHolder().clearSentQueue();
 		CertificationManager.INSTANCE.remove(authorId, this);

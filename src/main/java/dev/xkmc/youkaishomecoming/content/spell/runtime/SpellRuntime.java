@@ -6,6 +6,9 @@ import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapabilityPolicies;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapabilityPolicy;
+import dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProviders;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
@@ -104,6 +107,14 @@ public class SpellRuntime {
 	private static final int MAX_CHILD_RUNTIME_DEPTH = 8;
 	private static final ThreadLocal<Integer> CHILD_RUNTIME_DEPTH = ThreadLocal.withInitial(() -> 0);
 
+	/** Only unissued cards may infer a missing health plan from live registry data. */
+	public static SpellRuntime forPlayerCast(SpellDefinition definition, @Nullable SpellHealthPlan plan, boolean certified) {
+		if (plan != null) return new SpellRuntime(definition, plan::resolve, plan);
+		if (!certified) return new SpellRuntime(definition);
+		// v0 stored only the root. Never add a later registry entry to its completion targets.
+		return new SpellRuntime(definition, id -> definition.id.equals(id) ? definition : null, null);
+	}
+
 	public SpellRuntime(SpellDefinition definition) {
 		this(definition, SpellRegistry::get, inferHealthPlan(definition));
 	}
@@ -131,7 +142,9 @@ public class SpellRuntime {
 			next.totalTick = totalTick;
 			next.frozenOnTickTicks = frozenOnTickTicks;
 			next.hitCount = hitCount;
-			next.spellHealthCompleted = Math.min(next.getSpellHealthTotal(), spellHealthCompleted);
+			int completed = spellMaxHealth > 0 && spellHealthSegmentIndex >= 0
+					? sumSegments(spellHealthSegments, spellHealthSegmentIndex + 1) : spellHealthCompleted;
+			next.spellHealthCompleted = Math.min(next.getSpellHealthTotal(), completed);
 		}
 		return next;
 	}
@@ -459,6 +472,10 @@ public class SpellRuntime {
 		return (int) Math.min(Integer.MAX_VALUE, (long) Math.max(0, a) + Math.max(0, b));
 	}
 
+	public boolean hasSpellBreakTarget() {
+		return spellBreakAction != null;
+	}
+
 	public boolean triggerSpellHealthBreak(CardHolder holder) {
 		return triggerSpellHealthBreak(holder, null);
 	}
@@ -467,12 +484,12 @@ public class SpellRuntime {
 		if (spellMaxHealth <= 0) return false;
 		if (spellBreakAction == null) {
 			postSpellHealthEvent(holder,
-					dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome.BROKEN, source);
+					SpellCardEvent.Outcome.BROKEN, source);
 			clearSpellHealth();
 			return false;
 		}
 		return executeSpellHealthTarget(holder, spellBreakAction,
-				dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome.BROKEN, source);
+				SpellCardEvent.Outcome.BROKEN, source);
 	}
 
 	private boolean triggerSpellHealthTimeout(CardHolder holder) {
@@ -480,55 +497,86 @@ public class SpellRuntime {
 		if (getCurrentSpellElapsedTicks() < spellDurationTicks) return false;
 		if (holder instanceof SpellRuntimeHost host && host.spellHealthTimeoutEndsFight()) {
 			postSpellHealthEvent(holder,
-					dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome.TIMEOUT, null);
+					SpellCardEvent.Outcome.TIMEOUT, null);
 			clearSpellHealth();
 			host.settleSpellHealthTimeout();
 			return false;
 		}
 		if (spellTimeoutAction == null) {
 			postSpellHealthEvent(holder,
-					dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome.TIMEOUT, null);
+					SpellCardEvent.Outcome.TIMEOUT, null);
 			clearSpellHealth();
 			if (holder instanceof SpellRuntimeHost host) host.settleSpellHealthTimeout();
 			return false;
 		}
 		boolean transitioned = executeSpellHealthTarget(holder, spellTimeoutAction,
-				dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome.TIMEOUT, null);
-		if (!transitioned && holder instanceof SpellRuntimeHost host) host.settleSpellHealthTimeout();
+				SpellCardEvent.Outcome.TIMEOUT, null);
+		if (!transitioned && holder instanceof SpellRuntimeHost host) host.spellHealthTransitionFailed();
 		return transitioned;
 	}
 
 	private boolean executeSpellHealthTarget(CardHolder holder, SpellAction target,
-			dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome outcome,
+			SpellCardEvent.Outcome outcome,
 			@Nullable DamageSource source) {
-		if (target instanceof SpellActions.ForcePhase phase
-				&& definition.getPhase(phase.phaseId()) == null) {
-			postSpellHealthEvent(holder, outcome, source);
-			clearSpellHealth();
-			return false;
-		}
-		if (target instanceof SpellActions.ForceSpell spell
-				&& resolveDefinition(spell.spellId()) == null) {
-			postSpellHealthEvent(holder, outcome, source);
-			clearSpellHealth();
-			return false;
-		}
-		postSpellHealthEvent(holder, outcome, source);
 		float healthRatio = holder.self().getHealth() / holder.self().getMaxHealth();
 		SpellContext ctx = new SpellContext(holder, definition, this, definition.difficulty.resolve(healthRatio));
-		if (target instanceof SpellActions.ForcePhase || target instanceof SpellActions.ForceSpell) {
-			completeCurrentSpellHealth();
-		} else {
-			clearSpellHealth();
+		if (ctx.host() != null && ctx.host().getSpellRuntime() != this) return false;
+		boolean planned = matchesCompletion(target, outcome);
+		if (hasPlayerPermissions()) {
+			int level = ctx.permissionLevel();
+			SpellCapability capability = target instanceof SpellActions.ForcePhase
+					? SpellCapability.FORCE_PHASE : SpellCapability.FORCE_SPELL;
+			if (level <= 0 || SpellCapabilityPolicies.currentPolicy(capability) == SpellCapabilityPolicy.DENY
+					|| !planned && !SpellCapabilityPolicies.allowsAction(target, level)) return false;
 		}
-		ctx.executeList(java.util.List.of(target));
-		return true;
+		if (target instanceof SpellActions.ForcePhase phase) {
+			if (definition.getPhase(phase.phaseId()) == null) return false;
+			boolean preview = holder instanceof dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder;
+			if (!preview && isPhaseLocked(phase.phaseId())) return false;
+			int revision = phaseRevision;
+			postSpellHealthEvent(holder, outcome, source);
+			if (phaseRevision != revision || ctx.host() != null && ctx.host().getSpellRuntime() != this) return false;
+			phase.execute(ctx);
+			if (phaseRevision == revision || !phase.phaseId().equals(currentPhaseId)) return false;
+			if (planned && spellMaxHealth <= 0) return false;
+			var enteredPhase = definition.getPhase(currentPhaseId);
+			if (!planned && (enteredPhase == null || findStaticHealthAction(enteredPhase.onEnter) == null)) {
+				completeCurrentSpellHealth();
+			}
+			return true;
+		}
+		if (target instanceof SpellActions.ForceSpell spell) {
+			SpellDefinition next = planned ? declaredHealthPlan.resolve(spell.spellId()) : resolveDefinition(spell.spellId());
+			if (next == null || !next.id.equals(spell.spellId()) || next.getPhase(next.entryPhase) == null) return false;
+			postSpellHealthEvent(holder, outcome, source);
+			if (ctx.host() != null && ctx.host().getSpellRuntime() != this) return false;
+			if (!ctx.switchSpell(next, spell.clearScreen())) return false;
+			if (ctx.host() == null) return true;
+			SpellRuntime actual = ctx.host().getSpellRuntime();
+			return actual != null && actual.definition == next && next.entryPhase.equals(actual.currentPhaseId)
+					&& (!planned || actual.spellMaxHealth > 0);
+		}
+		return false;
+	}
+
+	/** Only the exact edge of this frozen health declaration can run below the free-switch permission. */
+	private boolean matchesCompletion(SpellAction target, SpellCardEvent.Outcome outcome) {
+		if (declaredHealthPlan == null || spellHealthSegmentIndex < 0
+				|| spellHealthSegmentIndex >= declaredHealthPlan.breakChain().size()) return false;
+		var segment = declaredHealthPlan.breakChain().get(spellHealthSegmentIndex);
+		if (!segment.spellId().equals(definition.id) || !segment.phaseId().equals(currentPhaseId)
+				|| segment.health() != spellMaxHealth || segment.durationTicks() != spellDurationTicks) return false;
+		var frozen = declaredHealthPlan.resolve(definition.id);
+		var phase = frozen == null ? null : frozen.getPhase(currentPhaseId);
+		var health = phase == null ? null : findStaticHealthAction(phase.onEnter);
+		if (health == null) return false;
+		return target.equals((outcome == SpellCardEvent.Outcome.BROKEN ? health.onBreak() : health.onTimeout()).orElse(null));
 	}
 
 	private void postSpellHealthEvent(CardHolder holder,
-			dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.Outcome outcome,
+			SpellCardEvent.Outcome outcome,
 			@Nullable DamageSource source) {
-		dev.xkmc.youkaishomecoming.compat.stg.event.SpellCardEvent.post(holder, this, outcome, source);
+		SpellCardEvent.post(holder, this, outcome, source);
 	}
 
 	@Nullable

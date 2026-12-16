@@ -56,17 +56,18 @@ public record SetSpellHealthAction(Mode mode, NumberProvider health,
 
 	@Override
 	public void execute(SpellContext ctx) {
-		if (ctx.host() == null) {
+		if (ctx.host() == null && !(ctx.holder() instanceof dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder)) {
 			return;
 		}
 		if (mode == Mode.CLEAR) {
 			ctx.runtime().clearSpellHealth();
-			ctx.host().syncSpellState();
+			if (ctx.host() != null) ctx.host().syncSpellState();
 			return;
 		}
 		int maxHealth = clamp(health.get(ctx), 1, 1_000_000);
 		int durationTicks = clamp(duration.get(ctx), 0, 1_000_000);
 		ctx.runtime().setSpellHealth(maxHealth, durationTicks, onTimeout.orElse(null), onBreak.orElse(null));
+		if (ctx.host() == null) return;
 		if (ctx.self() instanceof YoukaiEntity youkai && youkai.combatProgress != null) {
 			youkai.combatProgress.maxProgress = maxHealth;
 			youkai.setCombatProgress(maxHealth);

@@ -62,6 +62,14 @@ public class SpellContainer extends ConditionalToken {
 		DanmakuManager.flushErases();
 	}
 
+	/** Revoke active spell cards while preserving allowed non-spell attacks (e.g. certification start). */
+	public static void clearActiveSpellCards(ServerPlayer sp) {
+		var data = get(sp);
+		if (data.spells.isEmpty() && data.proxies.stream().noneMatch(SpellContainer::isActiveSpellCardProxy)) return;
+		data.clearActiveSpellCardState(sp, DanmakuProxyEntity.EndReason.EXTERNAL_ABORT);
+		DanmakuManager.flushErases();
+	}
+
 	/** Clear spell output and item projectiles fired during the current STG combat only. */
 	public static void clearCombat(ServerPlayer sp) {
 		var data = get(sp);
@@ -260,7 +268,7 @@ public class SpellContainer extends ConditionalToken {
 	 * Complete spell cards keep a server-side break HP value from their declared
 	 * health plan. The precise value stays server-side and is projected onto the
 	 * player's spell circle; incoming danmaku damage shrinks it, and reaching zero
-	 * breaks the spell and costs one LIFE.
+	 * breaks the spell and applies its card-specific combat penalty.
 	 */
 	public static void startSpellBar(ServerPlayer sp, int maxHp, @Nullable String cardKey, Component spellName) {
 		var data = get(sp);
@@ -334,8 +342,14 @@ public class SpellContainer extends ConditionalToken {
 		}
 		if (type == SpellCardType.TIMEOUT_SPELL && proxy.isCertifiedCard()
 				&& (reason == DanmakuProxyEntity.EndReason.TIMEOUT
-				|| reason == DanmakuProxyEntity.EndReason.PLAYER_CANCEL)) {
-			GrazeCapability.HOLDER.get(sp).breakSpellCardForCombat(proxy.cardKey(), null);
+				|| reason == DanmakuProxyEntity.EndReason.PLAYER_CANCEL
+				|| reason == DanmakuProxyEntity.EndReason.SPELL_BREAK)) {
+			var capability = GrazeCapability.HOLDER.get(sp);
+			String cardKey = proxy.cardKey();
+			if (cardKey == null || cardKey.isBlank() || capability.isSpellCardUnavailable(cardKey)) return;
+			// Lock first: resource-change listeners may re-enter settlement.
+			capability.disableSpellCardForCombat(cardKey);
+			if (capability.getBomb() > 0) dev.xkmc.youkaishomecoming.compat.stg.YHStgApi.addBomb(sp, -1);
 		}
 	}
 
@@ -381,15 +395,18 @@ public class SpellContainer extends ConditionalToken {
 			appliedDamage = Math.min(appliedDamage, segmentHealth);
 		}
 		data.spellBarValue = Math.max(0, data.spellBarValue - appliedDamage);
+		boolean survival = proxy != null && proxy.isCertifiedCard() && proxy.cardType() == SpellCardType.TIMEOUT_SPELL;
 		if (before.active() && segmentHealth > 0 && appliedDamage >= segmentHealth && proxy != null
 				&& proxy.getSpellRuntime() != null) {
-			proxy.getSpellRuntime().triggerSpellHealthBreak(proxy);
+			// A failed transition cannot leave the unused HP of later segments protecting the player.
+			if (survival || !proxy.getSpellRuntime().triggerSpellHealthBreak(proxy)) data.spellBarValue = 0;
 		}
 		if (data.spellBarValue <= 0) {
 			String cardKey = data.spellBarCardKey;
 			data.endSpellBar(sp);
 			SpellCardType type = proxy == null ? SpellCardType.NORMAL : proxy.cardType();
 			breakActiveSpell(sp);
+			if (survival) return GrazeCapability.HitType.BOMB;
 			if (type == SpellCardType.LAST_SPELL) {
 				GrazeCapability.HOLDER.get(sp).defeat(source);
 				return GrazeCapability.HitType.LAST;

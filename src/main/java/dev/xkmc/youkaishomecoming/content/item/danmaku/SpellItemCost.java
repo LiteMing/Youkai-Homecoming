@@ -35,17 +35,32 @@ public final class SpellItemCost {
 	}
 
 	public static boolean tryPay(ServerPlayer sp, int durationTicks, SpellCardType type) {
-		SpellCostContext context = YHStgApi.isInDanmakuSession(sp)
-				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
+		return pay(sp, durationTicks, type).success();
+	}
+
+	public static PaymentResult pay(ServerPlayer sp, int durationTicks, SpellCardType type) {
+		return pay(sp, durationTicks, type, YHStgApi.isInDanmakuSession(sp)
+				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG);
+	}
+
+	public static PaymentResult pay(ServerPlayer sp, int durationTicks, SpellCardType type, SpellCostContext context) {
 		long costUnits = scaleTypeCost(unitsForDuration(durationTicks, context), type, context);
-		return tryPayUnits(sp, costUnits);
+		return payUnits(sp, costUnits, context);
 	}
 
 	/** Certificate costs are stored in the XP scale; convert only when paid as Bomb. */
 	public static boolean tryPayCertifiedUnits(ServerPlayer sp, long certificateUnits, SpellCardType type) {
-		SpellCostContext context = YHStgApi.isInDanmakuSession(sp)
-				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
-		return tryPayUnits(sp, certifiedUnitsForContext(certificateUnits, type, context));
+		return payCertifiedUnits(sp, certificateUnits, type).success();
+	}
+
+	public static PaymentResult payCertifiedUnits(ServerPlayer sp, long certificateUnits, SpellCardType type) {
+		return payCertifiedUnits(sp, certificateUnits, type, YHStgApi.isInDanmakuSession(sp)
+				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG);
+	}
+
+	public static PaymentResult payCertifiedUnits(ServerPlayer sp, long certificateUnits, SpellCardType type,
+			SpellCostContext context) {
+		return payUnits(sp, certifiedUnitsForContext(certificateUnits, type, context), context);
 	}
 
 	/** Shared by payment and the server's certification cost display. */
@@ -113,10 +128,8 @@ public final class SpellItemCost {
 		long units = getStackCostUnits(stack, inCombat);
 		SpellCostContext context = inCombat
 				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
-		if (CertifiedSpellValidator.isCertified(stack) && type == SpellCardType.TIMEOUT_SPELL && inCombat) {
-			double xp = YHModConfig.COMMON.timeoutSpellXpCostMultiplier.get();
-			return scaleWithMinimum(units,
-					YHModConfig.COMMON.timeoutSpellBombCostMultiplier.get() / xp, 100);
+		if (CertifiedSpellValidator.isCertified(stack)) {
+			return certifiedUnitsForContext(units, type, context);
 		}
 		return scaleTypeCost(units, type, context);
 	}
@@ -166,11 +179,19 @@ public final class SpellItemCost {
 
 	/** Pays a pre-validated certificate cost without recomputing it from mutable NBT. */
 	public static boolean tryPayUnits(ServerPlayer sp, long costUnits) {
-		SpellCostContext context = YHStgApi.isInDanmakuSession(sp)
-				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
+		return payUnits(sp, costUnits).success();
+	}
+
+	/** Pays a pre-validated cost and returns the receipt so callers can refund on spawn failure. */
+	public static PaymentResult payUnits(ServerPlayer sp, long costUnits) {
+		return payUnits(sp, costUnits, YHStgApi.isInDanmakuSession(sp)
+				? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG);
+	}
+
+	private static PaymentResult payUnits(ServerPlayer sp, long costUnits, SpellCostContext context) {
 		PaymentResult result = SpellPaymentRouter.pay(sp, costUnits, context);
 		if (result.success()) {
-			return true;
+			return result;
 		}
 		if (context == SpellCostContext.SPELL_CAST_STG) {
 			sp.displayClientMessage(YHLangData.SPELL_COST_NO_BOMB.get(
@@ -180,7 +201,7 @@ public final class SpellItemCost {
 			sp.displayClientMessage(YHLangData.SPELL_COST_NO_XP.get(
 					Math.max(1, (costUnits + 19) / 20), sp.experienceLevel), false);
 		}
-		return false;
+		return result;
 	}
 
 	/** Legacy fixed config cost (used by cards without a declared duration). */

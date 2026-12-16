@@ -5,8 +5,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Points provider — usable as certification start fee or discount
- * (design doc §14; certification wiring lands in Phase 2).
+ * One payment point is one unit of graze progress. The public display API
+ * expresses this balance as a fraction of the next 100-point cycle.
  */
 public class PointsPaymentProvider implements SpellPaymentProvider {
 
@@ -23,27 +23,30 @@ public class PointsPaymentProvider implements SpellPaymentProvider {
 
 	@Override
 	public PaymentQuote quote(ServerPlayer player, long costUnits, SpellCostContext context) {
-		// abstract units -> points: 10 units = 1 point (Phase 7 rate)
-		long points = Math.max(1, (long) Math.ceil(costUnits / 10.0));
+		long points = costUnits <= 0 ? 0 : 1 + (costUnits - 1) / 10;
 		return new PaymentQuote(this, context, costUnits, points, "points");
 	}
 
 	@Override
 	public boolean canAfford(ServerPlayer player, PaymentQuote quote) {
-		return YHStgApi.getPoints(player) >= quote.amount();
+		return quote.amount() <= 0 || YHStgApi.getPointsRaw(player) >= quote.amount();
 	}
 
 	@Override
 	public PaymentResult tryPay(ServerPlayer player, PaymentQuote quote) {
+		if (quote.amount() <= 0) {
+			return PaymentResult.success(new PaymentReceipt(this, quote.context(), 0));
+		}
 		if (!canAfford(player, quote)) {
 			return PaymentResult.failure("not enough points");
 		}
-		YHStgApi.addPoints(player, -quote.amount());
+		YHStgApi.addPointsRaw(player, -Math.toIntExact(quote.amount()));
 		return PaymentResult.success(new PaymentReceipt(this, quote.context(), quote.amount()));
 	}
 
 	@Override
 	public void refund(ServerPlayer player, PaymentReceipt receipt) {
-		YHStgApi.addPoints(player, receipt.amount());
+		if (receipt.amount() <= 0) return;
+		YHStgApi.addPointsRaw(player, Math.toIntExact(receipt.amount()));
 	}
 }

@@ -52,6 +52,11 @@ public class YHAttackListener implements AttackListener {
 			event.setCanceled(true);
 			return;
 		}
+		if (source.is(YHDamageTypes.DANMAKU_TYPE)
+				&& CertificationContactGateway.blocksContact(source.getEntity(), cache.getAttackTarget())) {
+			event.setCanceled(true);
+			return;
+		}
 		// Certification legacy/fallback path (D8): any danmaku damage event still
 		// surfacing from the certification enemy against the creator is a No-Hit
 		// contact and must fail the trial before any Graze handling.

@@ -36,12 +36,8 @@ import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellSelfTestFlags;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManager;
 
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationService;
-import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellRewardService;
-import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellStorage;
-import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.certification.PendingRewardStorage;
 import dev.xkmc.youkaishomecoming.content.spell.certification.SpellColorExtractor;
-import dev.xkmc.youkaishomecoming.content.spell.certification.SpellCertificate;
 
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
@@ -123,18 +119,19 @@ public class YHCommands {
 	@SubscribeEvent
 	public static void onPlayerLoggedIn(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
 		if (!(event.getEntity() instanceof ServerPlayer player)) return;
-		String hash = PendingRewardStorage.peek(player.server, player.getUUID());
-		if (hash == null) return;
-		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash);
-		SpellDefinition definition = CertifiedSpellStorage.loadDefinition(player.server, hash);
-		if (certificate == null || definition == null) return;
-		ItemStack stack = DynamicSpellItem.createStack(YHDanmaku.DYNAMIC_SPELL.get(), definition.id, true);
-		CertifiedSpellValidator.tagCertified(stack, certificate);
-		if (player.getInventory().add(stack)) {
-			PendingRewardStorage.claim(player.server, player.getUUID(), hash);
-			player.displayClientMessage(Component.literal("[YH] Pending certified spell delivered: " + definition.display.name()), false);
-		} else {
-			player.displayClientMessage(Component.literal("[YH] Certified reward waiting (inventory full): " + definition.display.name()), false);
+		int delivered = 0;
+		PendingRewardStorage.Result last;
+		do {
+			last = PendingRewardStorage.claimNext(player, delivered == 0);
+			if (last == PendingRewardStorage.Result.DELIVERED) delivered++;
+		} while (last == PendingRewardStorage.Result.DELIVERED);
+		if (delivered > 0) {
+			player.displayClientMessage(Component.literal(delivered == 1
+					? "[YH] Pending certified spell delivered"
+					: "[YH] Pending certified spells delivered: " + delivered), false);
+		}
+		if (last == PendingRewardStorage.Result.FULL) {
+			player.displayClientMessage(Component.literal("[YH] Certified reward waiting (inventory full)"), false);
 		}
 	}
 
@@ -817,25 +814,14 @@ public class YHCommands {
 
 	private static int claimCertifiedRewards(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
 		var player = EntityArgument.getPlayer(ctx, "targets");
-		String hash = PendingRewardStorage.peek(player.server, player.getUUID());
-		if (hash == null) {
-			ctx.getSource().sendSystemMessage(Component.literal("[YH] no pending certified rewards"));
-			return 0;
-		}
-		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash);
-		SpellDefinition definition = CertifiedSpellStorage.loadDefinition(player.server, hash);
-		if (certificate == null || definition == null) {
-			ctx.getSource().sendSystemMessage(Component.literal("[YH] pending reward data missing"));
-			return 0;
-		}
-		ItemStack stack = CertifiedSpellRewardService.buildCertifiedStack(player.server, certificate, definition);
-		if (player.getInventory().add(stack)) {
-			PendingRewardStorage.claim(player.server, player.getUUID(), hash);
-			ctx.getSource().sendSystemMessage(Component.literal("[YH] claimed: " + definition.display.name()));
-			return 1;
-		}
-		ctx.getSource().sendSystemMessage(Component.literal("[YH] inventory full"));
-		return 0;
+		PendingRewardStorage.Result result = PendingRewardStorage.claimNext(player, true);
+		ctx.getSource().sendSystemMessage(Component.literal(switch (result) {
+			case DELIVERED -> "[YH] claimed";
+			case FULL -> "[YH] inventory full";
+			case MISSING -> "[YH] no pending certified rewards";
+			case ERROR -> "[YH] pending reward data missing";
+		}));
+		return result == PendingRewardStorage.Result.DELIVERED ? 1 : 0;
 	}
 
 	private static int abortCertification(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {

@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.exposure;
 
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
@@ -39,7 +40,8 @@ public class EraseResult {
 
 	public void record(String typeName, String colorName, @Nullable ResourceLocation source,
 			@Nullable LivingEntity trackingHost, @Nullable SimplifiedProjectile projectile) {
-		if (projectile != null && seen.put(projectile, Boolean.TRUE) != null) return;
+		if (projectile != null && (CertificationContactGateway.blocksCapture(projectile.getOwner())
+				|| seen.put(projectile, Boolean.TRUE) != null)) return;
 		totalErased++;
 		typeCount.merge(typeName, 1, Integer::sum);
 		if (colorName != null && !colorName.isEmpty()) {
@@ -107,7 +109,9 @@ public class EraseResult {
 		try {
 			for (Candidate candidate : candidates) {
 				SimplifiedProjectile projectile = candidate.projectile();
-				if (projectile.isRemoved() || !projectile.isValid()) continue;
+				if (projectile.isRemoved() || !projectile.isValid()
+						|| CertificationContactGateway.blocksCapture(candidate.trackingHost())
+						|| CertificationContactGateway.blocksCapture(projectile.getOwner())) continue;
 				DanmakuManager.setTrackingOverride(candidate.trackingHost());
 				projectile.erase(player);
 				if (!projectile.isRemoved() && projectile.isValid()) continue;

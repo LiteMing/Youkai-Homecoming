@@ -2,6 +2,7 @@ package dev.xkmc.fastprojectileapi.collision;
 
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHostProxy;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -14,6 +15,8 @@ public enum HitTestType {
 			if (target instanceof DanmakuHostProxy || !target.canBeHitByProjectile() || owner == target) {
 				return false;
 			}
+			// Filter on the game thread before the collision snapshot selects a hit or a graze.
+			if (CertificationContactGateway.blocksContact(owner, target)) return false;
 			if (owner.isPassenger() || target.isPassenger()) {
 				if (owner.isPassengerOfSameVehicle(target)) {
 					boolean hostile = false;

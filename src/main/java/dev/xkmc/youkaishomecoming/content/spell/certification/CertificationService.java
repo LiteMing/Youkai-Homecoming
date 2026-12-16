@@ -71,9 +71,7 @@ public final class CertificationService {
 			throw new SpellAnalysisException("Non-spells do not enter certification");
 		}
 		CertificationActionPlacement.validate(definition);
-		// Health and timeout are declaration data. The break chain is the only
-		// successful certification path; timeout targets remain legal boss behavior
-		// but any timeout fails the trial.
+		// The plan selects the same success path the trial will play.
 		SpellHealthPlan healthPlan = SpellHealthPlan.analyze(definition, spellId -> {
 			SpellDefinition dependency =
 					dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry.get(spellId);
@@ -198,9 +196,9 @@ public final class CertificationService {
 	}
 
 	/** A real opponent battle (Youkai session or PvP duel); forced combat alone is fine. */
-	private static boolean inRealBattle(ServerPlayer player) {
+	static boolean inRealBattle(ServerPlayer player) {
 		var cap = dev.xkmc.youkaishomecoming.content.capability.GrazeCapability.HOLDER.get(player);
-		return cap.isInSession() || !cap.snapshotOpponents().ids().isEmpty();
+		return cap.hasActiveOpponentSession();
 	}
 
 	/** OP test path: starts without paying the start fee. */
@@ -220,73 +218,67 @@ public final class CertificationService {
 	private static boolean spawnTrial(ServerPlayer player, CertificationQuote quote,
 									  @Nullable PaymentReceipt startReceipt, int breakHealth,
 									  boolean timeoutCompletes, boolean requireDraft) {
-		SpellDefinition definition = CertificationManager.INSTANCE.getQuoteDefinition(quote.quoteId());
-		if (definition == null) {
-			if (startReceipt != null) {
-				SpellPaymentRouter.refund(player, startReceipt);
+		SpellCertificationEntity entity = null;
+		CertificationController registered = null;
+		ItemStack consumed = null;
+		boolean prepared = false;
+		try {
+			SpellDefinition definition = CertificationManager.INSTANCE.getQuoteDefinition(quote.quoteId());
+			if (definition == null) return false;
+			// Revalidate after payment callbacks before taking a draft.
+			if (inRealBattle(player) || !quote.definitionHash().equals(SpellHash.canonicalBundleHash(quote.healthPlan().definitions()))
+					|| quote.durationTicks() != clampDuration(quote.durationTicks())
+					|| quote.arenaHalfSize() != YHModConfig.COMMON.certificationFixedArenaHalfSize.get()
+					|| !quoteStillValid(player, quote, requireDraft)) return false;
+			if (requireDraft) {
+				consumed = consumeDraft(player, definition.id, quote.draftBudget());
+				if (consumed == null) return false;
 			}
-			return false;
-		}
-		// Re-check the cached definition and current bounds at the payment boundary;
-		// registry reloads or config changes must invalidate an old quote.
-		if (!quote.definitionHash().equals(SpellHash.canonicalBundleHash(quote.healthPlan().definitions()))
-				|| quote.durationTicks() != clampDuration(quote.durationTicks())
-				|| quote.arenaHalfSize() != YHModConfig.COMMON.certificationFixedArenaHalfSize.get()
-				|| !quoteStillValid(player, quote, requireDraft)) {
-			if (startReceipt != null) {
-				SpellPaymentRouter.refund(player, startReceipt);
+			String definitionHash = quote.definitionHash();
+			long movementSeed = player.level().random.nextLong();
+			entity = new SpellCertificationEntity(
+					YHEntities.SPELL_CERTIFICATION.get(), player.level());
+			// plain spell HP: the enemy's max health comes from the spell definition
+			var maxHealth = entity.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
+			if (maxHealth != null) {
+				maxHealth.setBaseValue(Math.max(1, breakHealth));
 			}
+			entity.setHealth(entity.getMaxHealth());
+			// the certification enemy glows so the player can always find their target
+			entity.setGlowingTag(true);
+			entity.setPos(player.position());
+			entity.initCertification(player, definition, definitionHash, quote, movementSeed, timeoutCompletes);
+			var controller = entity.controller();
+			if (consumed != null) controller.setConsumedDraft(consumed);
+			if (startReceipt != null) controller.setStartReceipt(startReceipt);
+			if (!CertificationManager.INSTANCE.register(player, controller)) return false;
+			// From here even synchronous removal during join settles through this controller.
+			registered = controller;
+			if (!player.level().addFreshEntity(entity) || inRealBattle(player) || entity.isRemoved()
+					|| controller.state() != CertificationState.DEPOSIT_PAID) return false;
+			dev.xkmc.youkaishomecoming.content.capability.PvpDuelService.clear(player);
+			dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer.clear(player);
+			controller.beginPrepare();
+			prepared = !entity.isRemoved() && controller.state() == CertificationState.PREPARE;
+			return prepared;
+		} catch (RuntimeException ex) {
+			LOGGER.error("Cannot prepare certification trial", ex);
 			return false;
-		}
-		ItemStack consumed = requireDraft ? consumeDraft(player, definition.id, quote.draftBudget()) : null;
-		if (requireDraft && consumed == null) {
-			if (startReceipt != null) {
-				SpellPaymentRouter.refund(player, startReceipt);
+		} finally {
+			if (registered == null) {
+				try {
+					if (startReceipt != null) SpellPaymentRouter.refund(player, startReceipt);
+				} finally {
+					returnConsumedDraft(player, consumed);
+				}
+			} else if (!prepared) {
+				try {
+					registered.abortIfUnfinished();
+				} finally {
+					entity.discard();
+				}
 			}
-			return false;
 		}
-		// entering the certification ends and clears any spell card the player
-		// is currently releasing (their danmaku would pollute the trial)
-		dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer.clear(player);
-		String definitionHash = quote.definitionHash();
-		long movementSeed = player.level().random.nextLong();
-		SpellCertificationEntity entity = new SpellCertificationEntity(
-				YHEntities.SPELL_CERTIFICATION.get(), player.level());
-		// plain spell HP: the enemy's max health comes from the spell definition
-		var maxHealth = entity.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
-		if (maxHealth != null) {
-			maxHealth.setBaseValue(Math.max(1, breakHealth));
-		}
-		entity.setHealth(entity.getMaxHealth());
-		// the certification enemy glows so the player can always find their target
-		entity.setGlowingTag(true);
-		entity.setPos(player.position());
-		entity.initCertification(player, definition, definitionHash, quote, movementSeed, timeoutCompletes);
-		CertificationController controller = entity.controller();
-		if (!CertificationManager.INSTANCE.register(player, controller)) {
-			if (startReceipt != null) {
-				SpellPaymentRouter.refund(player, startReceipt);
-			}
-			returnConsumedDraft(player, consumed);
-			return false;
-		}
-		if (!player.level().addFreshEntity(entity)) {
-			CertificationManager.INSTANCE.remove(player.getUUID());
-			if (startReceipt != null) SpellPaymentRouter.refund(player, startReceipt);
-			returnConsumedDraft(player, consumed);
-			entity.discard();
-			return false;
-		}
-		if (startReceipt != null) {
-			controller.setStartReceipt(startReceipt);
-		}
-		// Starting a survival certification consumes the player's draft card; a
-		// failed trial returns it along the same path as the reward.
-		if (consumed != null) {
-			controller.setConsumedDraft(consumed);
-		}
-		controller.beginPrepare();
-		return true;
 	}
 
 	private static boolean quoteCostsMatchCurrentConfig(CertificationQuote quote) {
@@ -349,7 +341,7 @@ public final class CertificationService {
 
 	private static void returnConsumedDraft(ServerPlayer player, @Nullable ItemStack stack) {
 		if (stack != null && !stack.isEmpty()) {
-			player.getInventory().placeItemBackInInventory(stack);
+			PendingRewardStorage.returnToPlayer(player, UUID.randomUUID(), stack);
 		}
 	}
 
@@ -368,7 +360,7 @@ public final class CertificationService {
 			java.util.Set<dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability> extraAllowed) {
 		SpellAnalysisLimits configured = SpellAnalysisLimits.certification();
 		// A health-plan quote is a finite trial. Project recurring work over the
-		// break-chain duration, while keeping the configured window for explicit
+		// successful path duration, while keeping the configured window for explicit
 		// no-timeout plans and legacy definitions without a health declaration.
 		long projectionWindow = plan.totalDurationTicks() > 0
 				? Math.min(configured.certificationWindowTicks(), plan.totalDurationTicks())

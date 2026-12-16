@@ -142,7 +142,8 @@ public interface IYHDanmaku extends GrazingEntity {
 		if (e instanceof Player player && !GrazeHelper.canReceiveDanmaku(player)) return;
 		// Certification No-Hit contact must precede hurt-time invul checks, auto-bomb
 		// and damage events (design doc §8, D8): a hit is a hit even under i-frames.
-		if (e instanceof ServerPlayer sp && self().getOwner() instanceof SpellCertificationEntity cert) {
+		if (CertificationContactGateway.blocksContact(self().getOwner(), e)) return;
+		if (e instanceof ServerPlayer sp && CertificationContactGateway.caster(self().getOwner()) instanceof SpellCertificationEntity cert) {
 			CertificationContactGateway.onCertificationContact(cert, sp);
 			return;
 		}

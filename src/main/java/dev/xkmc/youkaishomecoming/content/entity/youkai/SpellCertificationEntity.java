@@ -162,13 +162,21 @@ public class SpellCertificationEntity extends YoukaiEntity {
 		return target instanceof ServerPlayer p && p.getUUID().equals(authorId);
 	}
 
+	private boolean isOwnedByAuthor(DamageSource source) {
+		var direct = source.getDirectEntity();
+		var owner = direct instanceof net.minecraft.world.entity.projectile.Projectile projectile
+				? projectile.getOwner() : null;
+		return controller != null && CertificationContactGateway.caster(owner != null ? owner : source.getEntity())
+				== controller.author();
+	}
+
 	@Override
 	protected void actuallyHurt(DamageSource source, float amount) {
 		// The certification enemy cannot be killed, but it CAN be damaged: only
-		// danmaku damage counts (the player breaks the spell with their own
-		// danmaku — melee/other damage sources are ignored). Plain health: the
-		// spell is broken when it reaches zero.
-		if (level().isClientSide || controller == null || !controller.canBeBroken() || !isDanmakuDamage(source)) {
+		// the author's own danmaku damage counts (melee/other damage sources and
+		// third-party attacks are ignored). Plain health: the spell is broken when it reaches zero.
+		if (level().isClientSide || controller == null || !controller.canBeBroken()
+				|| !isDanmakuDamage(source) || !isOwnedByAuthor(source)) {
 			return;
 		}
 		if (controller.state() != dev.xkmc.youkaishomecoming.content.spell.certification.CertificationState.ACTIVE) {
@@ -182,11 +190,20 @@ public class SpellCertificationEntity extends YoukaiEntity {
 			this.setHealth(remaining);
 			return;
 		}
-		this.setHealth(0);
-		if (spellRuntime != null && spellRuntime.triggerSpellHealthBreak(this, source)) {
-			return;
+		if (spellRuntime != null) {
+			boolean next = spellRuntime.hasSpellBreakTarget();
+			if (spellRuntime.triggerSpellHealthBreak(this, source)) return;
+			if (next) {
+				controller.onTransitionFailed();
+				return;
+			}
 		}
 		controller.onSpellBroken();
+	}
+
+	@Override
+	public void spellHealthTransitionFailed() {
+		if (controller != null) controller.onTransitionFailed();
 	}
 
 	@Override

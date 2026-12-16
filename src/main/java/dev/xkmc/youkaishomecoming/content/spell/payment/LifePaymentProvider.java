@@ -26,17 +26,20 @@ public class LifePaymentProvider implements SpellPaymentProvider {
 	@Override
 	public PaymentQuote quote(ServerPlayer player, long costUnits, SpellCostContext context) {
 		// abstract units -> life display units: 1000 units = 1 life (Phase 7 rate)
-		long life = Math.max(1, (long) Math.ceil(costUnits / 1000.0));
+		long life = costUnits <= 0 ? 0 : Math.max(1, (long) Math.ceil(costUnits / 1000.0));
 		return new PaymentQuote(this, context, costUnits, life, "life");
 	}
 
 	@Override
 	public boolean canAfford(ServerPlayer player, PaymentQuote quote) {
-		return YHStgApi.getLife(player) > quote.amount();
+		return quote.amount() <= 0 || YHStgApi.getLife(player) > quote.amount();
 	}
 
 	@Override
 	public PaymentResult tryPay(ServerPlayer player, PaymentQuote quote) {
+		if (quote.amount() <= 0) {
+			return PaymentResult.success(new PaymentReceipt(this, quote.context(), 0));
+		}
 		if (!canAfford(player, quote)) {
 			return PaymentResult.failure("not enough life");
 		}
@@ -46,6 +49,7 @@ public class LifePaymentProvider implements SpellPaymentProvider {
 
 	@Override
 	public void refund(ServerPlayer player, PaymentReceipt receipt) {
+		if (receipt.amount() <= 0) return;
 		YHStgApi.addLife(player, receipt.amount());
 	}
 }

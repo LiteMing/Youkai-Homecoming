@@ -234,7 +234,7 @@ public class SpellContext {
 		return runtime != null && runtime.hasPlayerPermissions();
 	}
 
-	private int permissionLevel() {
+	int permissionLevel() {
 		// Callbacks and child runtimes must observe grants/revocations made after casting.
 		if (hasPlayerPermissions()) {
 			CardHolder current = holder;
@@ -349,9 +349,10 @@ public class SpellContext {
 
 	public boolean switchSpell(ResourceLocation spellId, boolean clearScreen) {
 		var def = runtime.resolveDefinition(spellId);
-		if (def == null) {
-			return false;
-		}
+		return def != null && switchSpell(def, clearScreen);
+	}
+
+	boolean switchSpell(SpellDefinition def, boolean clearScreen) {
 		if (holder instanceof dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder preview) {
 			return preview.switchSpell(def, clearScreen);
 		}
@@ -362,8 +363,9 @@ public class SpellContext {
 		if (host != null) {
 			SpellRuntime next = runtime.continueWith(def);
 			host.switchSpellRuntime(next, clearScreen);
+			if (host.getSpellRuntime() != next) return false;
 			next.enterCurrentPhase(host);
-			return true;
+			return host.getSpellRuntime() == next;
 		}
 		return false;
 	}

@@ -20,6 +20,7 @@ import dev.xkmc.youkaishomecoming.events.DanmakuLastHitEvent;
 import dev.xkmc.youkaishomecoming.events.EffectEventHandlers;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
+import dev.xkmc.youkaishomecoming.content.spell.payment.SpellPaymentProviders;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import dev.xkmc.youkaishomecoming.init.registrate.YHEffects;
 import dev.xkmc.youkaishomecoming.init.registrate.YHSounds;
@@ -81,6 +82,8 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	private Set<String> brokenSpellCards = new LinkedHashSet<>();
 	@SerialClass.SerialField
 	private boolean forcedDanmakuCombat = false;
+	/** Transient server-owned combat occupancy during certification; never implies PvP consent. */
+	private boolean certificationCombat = false;
 	/** Debug/admin forced combat may ignore the spell-card inventory requirement. */
 	@SerialClass.SerialField
 	private boolean combatAdminBypass = false;
@@ -172,6 +175,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			playerSpellCompletedHealth = 0;
 			playerSpellHealthSegments = new int[0];
 			forcedDanmakuCombat = false;
+			certificationCombat = false;
 			combatAdminBypass = false;
 			statusInitialized = false;
 			playerOpponents.clear();
@@ -250,7 +254,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			}
 		}
 		if (player.level() instanceof ServerLevel && GrazeHelper.isManualCombatMode()
-				&& forcedDanmakuCombat && !combatAdminBypass
+				&& forcedDanmakuCombat && !combatAdminBypass && !isCertificationOccupied()
 				&& sessions.isEmpty() && playerOpponents.isEmpty()
 				&& !SpellContainer.hasActiveSpellCard(player) && !GrazeHelper.hasCombatCard(player)) {
 			// Do not strand a manual-mode player after their last card ends. Active
@@ -360,21 +364,29 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	}
 
 	private void completePointCycle() {
-		step++;
 		int max = GrazeHelper.getMaxResource(player) * SHARD;
-		if (step == CYCLE) {
+		if (step < 0 || step >= CYCLE) step = Math.floorMod(step, CYCLE);
+		step++;
+		if (step >= CYCLE) {
 			if (life < max) {
 				life++;
 				step = 0;
 			} else if (bomb < max) {
 				bomb++;
-				step--;
+				step = CYCLE - 1;
 			} else {
-				step--;
+				step = CYCLE - 1;
 			}
-		} else {
-			if (bomb < max) bomb++;
-			else if (life < max) step++;
+			return;
+		}
+		if (bomb < max) {
+			bomb++;
+		} else if (life < max) {
+			step++;
+			if (step >= CYCLE) {
+				life++;
+				step = 0;
+			}
 		}
 	}
 
@@ -389,6 +401,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	public HitType performDanmakuHit(@Nullable LivingEntity source, float damage,
 			boolean playerSpellProjectile) {
+		if (player instanceof ServerPlayer sp && source instanceof SpellCertificationEntity trial) {
+			dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway.onCertificationContact(trial, sp);
+			return HitType.INVUL;
+		}
 		if (!hasInitializedCombatContext(source)) return HitType.NONE;
 		// Timed miss/bomb i-frames still suppress repeated contacts. Spell-cast
 		// protection, however, must not hide a spellcard_init bar: that bar is
@@ -397,27 +413,13 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			return HitType.INVUL;
 		}
 		int erased = eraseActiveDanmakuForHit(source);
-		// An active player spell bar absorbs misses until it reaches zero. The breaking
-		// hit interrupts the card and costs one LIFE, without normal POWER loss.
+		// A breaking hit settles the card by type. A certified survival card spends BOMB only.
 		if (player instanceof ServerPlayer sp) {
 			HitType spellHit = SpellContainer.consumeSpellBarHit(sp, source, damage, playerSpellProjectile);
 			if (spellHit != null) {
 				invul = YHModConfig.COMMON.spellHealthInvulTime.get();
 				dirty = true;
 				return spellHit;
-			}
-		}
-		// Auto-bomb is still a bomb use for certification purposes. Fail the
-		// trial, but leave resources untouched and absorb this contact so the
-		// player is not double-punished by a normal miss in the same tick.
-		if (player instanceof ServerPlayer sp) {
-			var trial = dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManager.INSTANCE
-					.getActiveTrial(sp);
-			if (trial != null && trial.isActive()) {
-				trial.onPlayerBomb();
-				invul = YHModConfig.COMMON.missInvulTime.get();
-				dirty = true;
-				return HitType.INVUL;
 			}
 		}
 		if (getStgCombatMode().autoBombOnHit(source instanceof Player) && player instanceof ServerPlayer sp
@@ -516,7 +518,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 				20, 20
 		);
 		if (sessions.isEmpty()) {
-			if (forcedDanmakuCombat || !playerOpponents.isEmpty()) {
+			if (forcedDanmakuCombat || certificationCombat || !playerOpponents.isEmpty()) {
 				return fullInfo(icon);
 			}
 			boolean holding = YHStgApi.shouldShowPower(player);
@@ -556,7 +558,29 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	public boolean isInDanmakuCombat() {
 		if (player != null && player.level().isClientSide) return trackedDanmakuCombat;
-		return forcedDanmakuCombat || !sessions.isEmpty() || !playerOpponents.isEmpty();
+		return forcedDanmakuCombat || certificationCombat || !sessions.isEmpty() || !playerOpponents.isEmpty();
+	}
+
+	public boolean isCertificationCombat() {
+		return certificationCombat;
+	}
+
+	/** Server-authoritative trial occupancy: enables combat HUD/resources without implying PvP consent. */
+	public void setCertificationCombat(boolean enabled) {
+		if (enabled) {
+			if (!GrazeHelper.canReceiveDanmaku(player)) return;
+			if (!isInDanmakuCombat()) {
+				if (player instanceof ServerPlayer sp) {
+					SpellContainer.clearOutsideCombat(sp);
+				}
+				initStatus();
+			}
+			certificationCombat = true;
+		} else if (certificationCombat) {
+			certificationCombat = false;
+			settleCombatIfIdle();
+		}
+		dirty = true;
 	}
 
 	/**
@@ -585,15 +609,20 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		}
 		// Keep life/bomb/power across sessions so above-default gains persist
 		// and depleted values are not free-refilled on the next initStatus().
-		if (hidden != 0) {
-			hidden = 0;
-			changed = true;
-		}
+		if (clearTransientPoints()) changed = true;
 		if (step != 0) {
 			step = 0;
 			changed = true;
 		}
 		if (changed) dirty = true;
+	}
+
+	/** A server billing in points must let the player bring graze progress into certification. */
+	private boolean clearTransientPoints() {
+		if (hidden == 0 || SpellPaymentProviders.POINTS.toString().equals(
+				YHModConfig.COMMON.certificationStartPaymentProvider.get())) return false;
+		hidden = 0;
+		return true;
 	}
 
 	public boolean hasPlayerOpponent(UUID id) {
@@ -680,7 +709,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	void initSession(YoukaiEntity youkai, StgCombatEvent.StartCause cause) {
 		if (!GrazeHelper.canReceiveDanmaku(player) || !GrazeHelper.canReceiveDanmaku(youkai)) return;
-		if (youkai instanceof SpellCertificationEntity) return;
+		if (youkai instanceof SpellCertificationEntity || isCertificationOccupied()) return;
 		if (sessions.containsKey(youkai.getUUID())) return;
 		// Creative/invulnerable players can deal damage without becoming AI targets.
 		// Reject their session before resetting HP, or every hit refills the enemy.
@@ -740,10 +769,19 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		dirty = true;
 	}
 
+	private boolean isCertificationOccupied() {
+		return certificationCombat
+				|| dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManager.INSTANCE
+						.isOccupyingCombat(player);
+	}
+
 	public boolean shouldHurt(LivingEntity le) {
 		if (!GrazeHelper.canReceiveDanmaku(le)) return false;
+		if (isCertificationOccupied() && !(le instanceof SpellCertificationEntity)) return false;
 		if (le instanceof YoukaiEntity youkai) {
-			if (youkai instanceof SpellCertificationEntity) return true;
+			if (youkai instanceof SpellCertificationEntity cert) {
+				return player != null && player.getUUID().equals(cert.authorId());
+			}
 			if (weak > 0) return false;
 			if (sessions.containsKey(youkai.getUUID())) return true;
 			if (GrazeHelper.isManualCombatMode()) {
@@ -787,6 +825,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 
 	public boolean shouldAbsorbDanmakuFrom(@Nullable LivingEntity source) {
 		if (!isInDanmakuCombat()) return false;
+		if (isCertificationOccupied()) {
+			return source instanceof SpellCertificationEntity cert
+					&& player != null && player.getUUID().equals(cert.authorId());
+		}
 		if (source instanceof Player attacker) return PvpDuelService.canFight(player, attacker);
 		if (forcedDanmakuCombat) return true;
 		if (source instanceof YoukaiEntity youkai) {
@@ -806,6 +848,14 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 	 */
 	public boolean prepareDanmakuHitContext(@Nullable LivingEntity source) {
 		if (!GrazeHelper.canReceiveDanmaku(player)) return false;
+		if (isCertificationOccupied()) {
+			if (!(source instanceof SpellCertificationEntity cert)
+					|| player == null || !player.getUUID().equals(cert.authorId())) {
+				return false;
+			}
+			if (!statusInitialized) initStatus();
+			return true;
+		}
 		if (source instanceof Player attacker) {
 			if (!PvpDuelService.canFight(player, attacker)) return false;
 			GrazeHelper.enterPvpSpellDuel(attacker, player);
@@ -1296,6 +1346,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		sessions.clear();
 		clearPlayerOpponents();
 		forcedDanmakuCombat = false;
+		certificationCombat = false;
 		combatAdminBypass = false;
 		statusInitialized = false;
 		brokenSpellCards.clear();
@@ -1427,7 +1478,7 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 		activeSpellCardKey = "";
 		lastSpellUsedThisCombat = false;
 		spellInvulnerable = false;
-		hidden = 0;
+		clearTransientPoints();
 		step = 0;
 		dirty = true;
 		if (player instanceof ServerPlayer sp) {

@@ -80,9 +80,10 @@ public final class CertifiedSpellValidator {
 	public static SpellHealthPlan resolveCertifiedPlan(ServerPlayer player, ItemStack stack) {
 		String hash = getCertifiedHash(stack);
 		if (hash == null || hash.isEmpty()) return null;
-		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash);
+		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash, getCertificateId(stack));
 		if (certificate == null) return null;
-		if (certificate.healthPlanVersion() < SpellCertificate.CURRENT_HEALTH_PLAN_VERSION) return null;
+		if (certificate.healthPlanVersion() < SpellCertificate.BUNDLE_VERSION
+				|| certificate.healthPlanVersion() > SpellCertificate.CURRENT_HEALTH_PLAN_VERSION) return null;
 		if (certificate.certificateId() == null
 				|| !hash.equals(certificate.definitionHash())
 				|| certificate.certifiedDuration() < 0
@@ -93,18 +94,11 @@ public final class CertifiedSpellValidator {
 				|| certificate.costUnits() < 0) {
 			return null;
 		}
-		SpellHealthPlan plan = certificate.healthPlanVersion() >= SpellCertificate.CURRENT_HEALTH_PLAN_VERSION
-				? CertifiedSpellStorage.loadHealthPlan(player.server, hash) : null;
-		if (plan == null) return null;
-		SpellDefinition def = plan == null ? CertifiedSpellStorage.loadDefinition(player.server, hash) : plan.rootDefinition();
-		if (def == null) return null;
-		String actual = plan == null ? SpellHash.canonicalHash(def)
-				: SpellHash.canonicalBundleHash(plan.definitions());
-		if (!actual.equals(hash)) return null;
-		if (plan != null && (plan.totalDurationTicks() != certificate.certifiedDuration()
-				|| plan.totalHealth() <= 0)) return null;
+		SpellHealthPlan plan = CertifiedSpellStorage.loadHealthPlan(player.server, certificate);
+		if (plan == null || plan.totalDurationTicks() != certificate.certifiedDuration()
+				|| plan.totalHealth() <= 0 || !hash.equals(SpellHash.canonicalBundleHash(plan.definitions()))) return null;
 		SpellAnalysisLimits configuredLimits = SpellAnalysisLimits.certification();
-		SpellAnalysisLimits projectionLimits = plan != null && plan.totalDurationTicks() > 0
+		SpellAnalysisLimits projectionLimits = plan.totalDurationTicks() > 0
 				? configuredLimits.withCertificationWindow(Math.min(configuredLimits.certificationWindowTicks(),
 						plan.totalDurationTicks()))
 				: configuredLimits;
@@ -114,7 +108,7 @@ public final class CertifiedSpellValidator {
 				// Derive required capabilities from the immutable definition rather than
 				// trusting certificate metadata. Possession never grants OP permission.
 				var capabilities = java.util.EnumSet.noneOf(dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability.class);
-				for (SpellDefinition candidate : plan == null ? java.util.List.of(def) : plan.definitions().values()) {
+				for (SpellDefinition candidate : plan.definitions().values()) {
 					capabilities.addAll(SpellAnalyzer.analyzeOperatorTest(candidate,
 							projectionLimits).requiredCapabilities());
 				}
@@ -126,14 +120,14 @@ public final class CertifiedSpellValidator {
 			} else {
 				if (certificate.certificationRulesVersion() >= SpellCertificate.CURRENT_RULES_VERSION) return null;
 				try {
-					for (SpellDefinition candidate : plan == null ? java.util.List.of(def) : plan.definitions().values()) {
+					for (SpellDefinition candidate : plan.definitions().values()) {
 						SpellAnalyzer.analyze(candidate, SpellAnalysisProfile.CERTIFICATION, projectionLimits);
 					}
 				} catch (IllegalArgumentException e) {
-					int count = (plan == null ? java.util.List.of(def) : plan.definitions().values()).stream()
+					int count = (plan.definitions().values()).stream()
 							.mapToInt(SpecialNodeCounter::count).sum();
 					if (count <= 0 || count > certificate.specialNodeQuota()) return null;
-					for (SpellDefinition candidate : plan == null ? java.util.List.of(def) : plan.definitions().values()) {
+					for (SpellDefinition candidate : plan.definitions().values()) {
 						SpellAnalyzer.analyze(candidate, SpellAnalysisProfile.CERTIFICATION,
 								projectionLimits, SpellCapabilityPolicies.experimentalCapabilities());
 					}
@@ -150,8 +144,8 @@ public final class CertifiedSpellValidator {
 	private static SpellDefinition resolveLegacyDefinition(ServerPlayer player, ItemStack stack) {
 		String hash = getCertifiedHash(stack);
 		if (hash == null || hash.isEmpty()) return null;
-		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash);
-		if (certificate == null || certificate.healthPlanVersion() >= SpellCertificate.CURRENT_HEALTH_PLAN_VERSION) {
+		SpellCertificate certificate = CertifiedSpellStorage.loadCertificate(player.server, hash, getCertificateId(stack));
+		if (certificate == null || certificate.healthPlanVersion() != 0) {
 			return null;
 		}
 		if (certificate.certificateId() == null
@@ -173,7 +167,7 @@ public final class CertifiedSpellValidator {
 						.anyMatch(cap -> SpellCapabilityPolicies.currentPolicy(cap) == SpellCapabilityPolicy.OP_ONLY);
 				if (requiresOperator && !player.hasPermissions(2)) return null;
 			} else if (certificate.draftBudget() != null) {
-				SpellHealthPlan synthetic = SpellHealthPlan.analyze(definition, id -> null);
+				SpellHealthPlan synthetic = SpellHealthPlan.analyzeLegacyBundle(definition, id -> null);
 				CertificationService.validateCertifiedPlan(synthetic, certificate.draftBudget());
 			} else {
 				if (certificate.certificationRulesVersion() >= SpellCertificate.CURRENT_RULES_VERSION) return null;

@@ -1,5 +1,6 @@
 package dev.xkmc.youkaishomecoming.client.screen;
 
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellStorage;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationClientHandler;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteToClient;
 import dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteErrorToClient;
@@ -103,7 +104,7 @@ public class CertificationScreen extends Screen {
 			try {
 				byte[] snap = java.nio.file.Files.readAllBytes(file);
 				dev.xkmc.youkaishomecoming.client.render.SpellCardTextureCache.saveLocalSnapshot(
-						quote.definitionHash, snap);
+						CertifiedSpellStorage.snapshotHash(snap), snap);
 				YoukaisHomecoming.HANDLER.toServer(new CertificationStartRequestToServer(quote.quoteId, snap));
 				CertificationClientHandler.clearPendingQuote();
 				onClose();
@@ -121,7 +122,7 @@ public class CertificationScreen extends Screen {
 				Minecraft.getInstance().setScreen(
 						new SpellCardSnapshotConfirmScreen(previewScreen, snap, () -> {
 							previewScreen.getViewport().setCardFrameGuideActive(false);
-							saveConfirmedSnapshot(snap, quote.definitionHash);
+							saveConfirmedSnapshot(snap);
 							YoukaisHomecoming.HANDLER.toServer(new CertificationStartRequestToServer(
 									quote.quoteId, snap, freshSnapshotRequired));
 							CertificationClientHandler.clearPendingQuote();
@@ -143,12 +144,12 @@ public class CertificationScreen extends Screen {
 		return !stack.isEmpty() && DynamicSpellItem.requiresCardFaceRefresh(stack);
 	}
 
-	private void saveConfirmedSnapshot(byte[] snapBytes, String definitionHash) {
+	private void saveConfirmedSnapshot(byte[] snapBytes) {
 		if (snapBytes == null || snapBytes.length == 0 || definition == null) return;
 		dev.xkmc.youkaishomecoming.client.render.SpellCardTextureCache.saveLocalSnapshot(
 				definition.id.toString(), snapBytes);
 		dev.xkmc.youkaishomecoming.client.render.SpellCardTextureCache.saveLocalSnapshot(
-				definitionHash, snapBytes);
+				CertifiedSpellStorage.snapshotHash(snapBytes), snapBytes);
 	}
 
 	@Override

@@ -14,6 +14,10 @@ import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.NonSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisException;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHealthPlan;
+import dev.xkmc.youkaishomecoming.content.spell.payment.PaymentReceipt;
+import dev.xkmc.youkaishomecoming.content.spell.payment.PaymentResult;
+import dev.xkmc.youkaishomecoming.content.spell.payment.SpellPaymentRouter;
+
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellDraftBudget;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
@@ -148,6 +152,8 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 	}
 
 	public static boolean isSingleUse(ItemStack stack) {
+		// Historical login rewards accidentally carried single_use. Casting still validates the certificate.
+		if (CertifiedSpellValidator.isCertified(stack)) return false;
 		return stack.hasTag() && stack.getTag().getBoolean(TAG_SINGLE_USE);
 	}
 
@@ -196,6 +202,13 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 		}
 	}
 
+	/** Explicitly records card type and EX flag on certified outputs so live draft edits cannot drift them. */
+	public static void freezeCertifiedTraits(ItemStack stack, @Nullable SpellCardType type, boolean ex) {
+		var tag = stack.getOrCreateTag();
+		tag.putString(TAG_CARD_TYPE, (type == null ? SpellCardType.NORMAL : type).getSerializedName());
+		tag.putBoolean(TAG_EX_SPELL, ex);
+	}
+
 	/** Applies one-use aura traits from an unfinished card to its authoritative definition. */
 	public static SpellDefinition applyDraftTraits(ItemStack stack, SpellDefinition definition) {
 		if (stack == null || definition == null || CertifiedSpellValidator.isCertified(stack)) return definition;
@@ -227,9 +240,10 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 	}
 
 	public static String getCardFaceHash(ItemStack stack) {
+		String explicit = stack.hasTag() ? stack.getTag().getString(TAG_CARD_FACE_HASH) : "";
+		if (!explicit.isBlank()) return explicit;
 		String certified = CertifiedSpellValidator.getCertifiedHash(stack);
-		if (certified != null && !certified.isBlank()) return certified;
-		return stack.hasTag() ? stack.getTag().getString(TAG_CARD_FACE_HASH) : "";
+		return certified != null ? certified : "";
 	}
 
 	public static void setCardFaceRefreshRequired(ItemStack stack, boolean required) {
@@ -417,8 +431,7 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 		if (player.isShiftKeyDown() && editableDraft && !level.isClientSide()
 				&& player instanceof ServerPlayer sp
 				&& GrazeCapability.HOLDER.get(sp).isInDanmakuCombat()
-				&& (CertificationManager.INSTANCE.getActiveTrial(sp) == null
-				|| !CertificationManager.INSTANCE.getActiveTrial(sp).isActive())) {
+				&& !CertificationManager.INSTANCE.isOccupyingCombat(sp)) {
 			GrazeCapability.HOLDER.get(sp).clearCombatState(true);
 			sp.displayClientMessage(YHLangData.STG_EXIT.get(), true);
 			return InteractionResultHolder.sidedSuccess(stack, false);
@@ -540,16 +553,12 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 			}
 			var cap = GrazeCapability.HOLDER.get(sp0);
 			String key = GrazeHelper.spellCardKey(stack);
-			// A non-spell is a toggle. Releasing another non-spell first keeps the
+			// A non-spell is a toggle. Replacing it only after successful spawn keeps the
 			// single-active-runtime invariant without marking either card broken.
 			if (cap.isNonSpellActive(key)) {
 				SpellContainer.clearActiveNonSpell(sp0);
 				cap.clearActiveNonSpellCard();
 				return true;
-			}
-			if (cap.getActiveNonSpellCardKey() != null) {
-				SpellContainer.clearActiveNonSpell(sp0);
-				cap.clearActiveNonSpellCard();
 			}
 		} else if (GrazeHelper.forbidSpellCardWithMessage(player)) {
 			return false;
@@ -593,7 +602,8 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 			}
 		}
 
-		LivingEntity target = GrazeHelper.resolveSpellTarget(player, nonSpell);
+		var aim = GrazeHelper.selectSpellTarget(player);
+		LivingEntity target = aim.target();
 
 		if (player instanceof ServerPlayer sp) {
 			boolean hasDurationOverride = stack.hasTag() && stack.getTag().contains(TAG_DURATION);
@@ -601,7 +611,9 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 			boolean hasHealthDeclaration = SpellHealthPlan.hasHealthDeclaration(def);
 			if (playerHealthPlan == null) {
 				try {
-					playerHealthPlan = SpellHealthPlan.analyzeIfPresent(def, SpellRegistry::get).orElse(null);
+					// A v0 certificate covered only the root, without registry dependencies.
+					playerHealthPlan = certifiedStack ? SpellHealthPlan.analyzeLegacyBundle(def, id -> null)
+							: SpellHealthPlan.analyzeIfPresent(def, SpellRegistry::get).orElse(null);
 				} catch (IllegalArgumentException ignored) {
 					// Invalid plans are rejected at certification/export boundaries; a
 					// legacy OP card may still cast without a player spell bar.
@@ -620,13 +632,6 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 				// Certified cards always use the immutable reward duration.
 				duration = CertifiedSpellValidator.getCertifiedCastDuration(stack);
 			}
-			if (consume && !nonSpell && !lastSpell) {
-				boolean paid = CertifiedSpellValidator.isCertified(stack)
-						? SpellItemCost.tryPayCertifiedUnits(sp,
-								CertifiedSpellValidator.getCertifiedCost(stack), cardType)
-						: SpellItemCost.tryPay(sp, duration, cardType);
-				if (!paid) return false;
-			}
 			// A zero-tick health plan is the explicit no-timeout variant, not an
 			// immediately expiring proxy.
 			if (duration == 0 && hasHealthDeclaration) duration = DURATION_NATURAL;
@@ -634,10 +639,21 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 					YHEntities.DANMAKU_PROXY.get(), sp.serverLevel());
 			Integer durationOverride = !certifiedStack && hasDurationOverride && duration >= 0
 					? duration : null;
-			proxy.init(sp, def, duration, target, certifiedPlan, durationOverride, certifiedStack,
+			proxy.init(sp, def, duration, target, certifiedStack ? playerHealthPlan : null, durationOverride, certifiedStack,
 					SpellPermissionService.effectiveLevel(sp));
 			if (nonSpell) proxy.bindNonSpellBudget(getRank(stack));
-			boolean spawned = sp.serverLevel().addFreshEntity(proxy);
+			int castDuration = duration;
+			if (!tryStartProxy(() -> sp.serverLevel().addFreshEntity(proxy), proxy::isRemoved, () -> {
+				if (!consume || nonSpell || lastSpell) return PaymentResult.takenOver();
+				var paymentContext = aim.paymentContext(sp);
+				return certifiedStack
+						? SpellItemCost.payCertifiedUnits(sp, CertifiedSpellValidator.getCertifiedCost(stack), cardType, paymentContext)
+						: SpellItemCost.pay(sp, castDuration, cardType, paymentContext);
+			}, proxy::discard, receipt -> SpellPaymentRouter.refund(sp, receipt),
+					() -> aim.beginSession(sp, nonSpell))) return false;
+			if (nonSpell && GrazeCapability.HOLDER.get(sp).getActiveNonSpellCardKey() != null) {
+				SpellContainer.clearActiveNonSpell(sp);
+			}
 			SpellContainer.trackProxy(sp, proxy, cardKey);
 			SpellContainer.bindSourceCard(sp, stack, singleUse);
 			if (lastSpell) {
@@ -647,7 +663,7 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 				GrazeCapability.HOLDER.get(sp).setActiveNonSpellCard(cardKey);
 			} else {
 				GrazeHelper.onPlayerSpellCast(sp);
-				if (spawned) GrazeHelper.notifySpellDeclared(sp, target, stack);
+				GrazeHelper.notifySpellDeclared(sp, target, stack);
 			}
 			// certified cards show the player-use spell bar: a fraction of the
 			// certification HP (boss bar); misses shrink it instead of costing life
@@ -793,6 +809,36 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 		// which intentionally cast without certification, to acquire a target.
 		if (user instanceof ServerPlayer player && sel && isCastReady(stack)) {
 			ClassicControlService.updateHeldCardAim(player);
+		}
+	}
+
+	/** Untracked proxies cannot affect the active spell bar or consume an item on failure. */
+	static boolean tryStartProxy(java.util.function.BooleanSupplier spawn, java.util.function.BooleanSupplier removed,
+			java.util.function.Supplier<PaymentResult> pay, Runnable discard,
+			java.util.function.Consumer<PaymentReceipt> refund, Runnable beginSession) {
+		boolean ready = false;
+		PaymentReceipt receipt = null;
+		try {
+			if (!spawn.getAsBoolean() || removed.getAsBoolean()) return false;
+			var payment = pay.get();
+			if (!payment.success()) return false;
+			receipt = payment.receipt();
+			if (removed.getAsBoolean()) return false;
+			beginSession.run();
+			if (removed.getAsBoolean()) return false;
+			ready = true;
+			return true;
+		} catch (RuntimeException ex) {
+			YoukaisHomecoming.LOGGER.error("Failed to start player danmaku proxy", ex);
+			return false;
+		} finally {
+			if (!ready) {
+				try {
+					if (!removed.getAsBoolean()) discard.run();
+				} finally {
+					if (receipt != null) refund.accept(receipt);
+				}
+			}
 		}
 	}
 

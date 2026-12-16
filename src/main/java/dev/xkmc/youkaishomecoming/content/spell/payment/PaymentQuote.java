@@ -4,8 +4,8 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Firm payment quote issued by a provider for a given cost (design doc §14).
- * {@code amount} is expressed in the provider's own unit (bomb display units,
- * XP levels, points, life display units, external mana, ...).
+ * {@code amount} is expressed in the provider's own unit (fifths of a bomb,
+ * XP levels, raw graze progress, life display units, external mana, ...).
  */
 public record PaymentQuote(SpellPaymentProvider provider, SpellCostContext context,
 						   long costUnits, long amount, String description) {

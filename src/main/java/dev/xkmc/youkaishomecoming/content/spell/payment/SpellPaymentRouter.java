@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.content.spell.payment;
 
 import dev.xkmc.youkaishomecoming.compat.kubejs.spell.SpellPaymentEventJS;
 import dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents;
+import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -76,8 +77,13 @@ public final class SpellPaymentRouter {
 		return defaultProvider(context).id();
 	}
 
-	/** Refund through the provider named on the receipt. */
+	/** A provider may throw after crediting the player. Finish cleanup without retrying the transfer. */
 	public static void refund(ServerPlayer player, PaymentReceipt receipt) {
-		receipt.provider().refund(player, receipt);
+		try {
+			receipt.provider().refund(player, receipt);
+		} catch (RuntimeException ex) {
+			YoukaisHomecoming.LOGGER.error("Unconfirmed refund for player {} receipt {} context {} amount {}. Check provider records before retrying.",
+					player.getUUID(), receipt.receiptId(), receipt.context(), receipt.amount(), ex);
+		}
 	}
 }

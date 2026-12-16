@@ -22,17 +22,20 @@ public class ExperiencePaymentProvider implements SpellPaymentProvider {
 	@Override
 	public PaymentQuote quote(ServerPlayer player, long costUnits, SpellCostContext context) {
 		// 20 abstract units = one XP level (100 units = 5 levels baseline).
-		long levels = Math.max(1, (long) Math.ceil(costUnits / 20.0));
+		long levels = costUnits <= 0 ? 0 : Math.max(1, (long) Math.ceil(costUnits / 20.0));
 		return new PaymentQuote(this, context, costUnits, levels, "experience");
 	}
 
 	@Override
 	public boolean canAfford(ServerPlayer player, PaymentQuote quote) {
-		return player.experienceLevel >= quote.amount();
+		return quote.amount() <= 0 || player.experienceLevel >= quote.amount();
 	}
 
 	@Override
 	public PaymentResult tryPay(ServerPlayer player, PaymentQuote quote) {
+		if (quote.amount() <= 0) {
+			return PaymentResult.success(new PaymentReceipt(this, quote.context(), 0));
+		}
 		if (!canAfford(player, quote)) {
 			return PaymentResult.failure("not enough experience levels");
 		}
@@ -42,6 +45,7 @@ public class ExperiencePaymentProvider implements SpellPaymentProvider {
 
 	@Override
 	public void refund(ServerPlayer player, PaymentReceipt receipt) {
+		if (receipt.amount() <= 0) return;
 		player.giveExperienceLevels((int) receipt.amount());
 	}
 }

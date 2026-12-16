@@ -48,8 +48,11 @@ public final class PvpDuelService {
 	/** An existing mutual duel or two explicit combat toggles authorize fast PvP. */
 	public static boolean canFight(Player a, Player b) {
 		if (!validPair(a, b)) return false;
+		if (CertificationManager.INSTANCE.isOccupyingCombat(a)
+				|| CertificationManager.INSTANCE.isOccupyingCombat(b)) return false;
 		var ac = GrazeCapability.HOLDER.get(a);
 		var bc = GrazeCapability.HOLDER.get(b);
+		if (ac.isCertificationCombat() || bc.isCertificationCombat()) return false;
 		return ac.hasPlayerOpponent(b.getUUID()) && bc.hasPlayerOpponent(a.getUUID())
 				|| ac.isForcedDanmakuCombat() && bc.isForcedDanmakuCombat();
 	}
@@ -59,7 +62,7 @@ public final class PvpDuelService {
 		return player.isAlive() && !player.isSpectator() && GrazeHelper.canReceiveDanmaku(player)
 				&& SpellPermissionService.canCast(player)
 				&& GrazeHelper.hasCombatCard(player)
-				&& !GrazeHelper.forbidDanmaku(player) && (trial == null || !trial.isActive());
+				&& !GrazeHelper.forbidDanmaku(player) && (trial == null || !trial.occupiesCombat());
 	}
 
 	/** Consumes the use when confirmation is needed, without casting, payment or cooldown. */

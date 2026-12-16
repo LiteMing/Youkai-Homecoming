@@ -52,18 +52,22 @@ public final class CertificationManager {
 		return getActiveTrial(player) != null;
 	}
 
+	/** True while a player is preparing or actively running a certification trial. */
+	public boolean isOccupyingCombat(@org.jetbrains.annotations.Nullable net.minecraft.world.entity.player.Player player) {
+		if (!(player instanceof ServerPlayer sp)) return false;
+		CertificationController trial = getActiveTrial(sp);
+		return trial != null && trial.occupiesCombat();
+	}
+
 	public CertificationController getActiveTrial(ServerPlayer player) {
 		CertificationController controller = activeTrials.get(player.getUUID());
-		if (controller != null && controller.author() != player) {
-			activeTrials.remove(player.getUUID(), controller);
-			return null;
-		}
-		return controller;
+		// Old projectiles may still reference a previous player instance after a reconnect.
+		return controller != null && controller.author() == player ? controller : null;
 	}
 
 	/** Registers the trial; returns false when the player or server cap is reached. */
 	public boolean register(ServerPlayer player, CertificationController controller) {
-		if (hasActiveTrial(player)) return false;
+		if (activeTrials.containsKey(player.getUUID())) return false;
 		if (activeTrials.size() >= YHModConfig.COMMON.certificationMaxConcurrentTrials.get()) return false;
 		activeTrials.put(player.getUUID(), controller);
 		return true;

@@ -34,7 +34,11 @@ public interface SpellRuntimeHost extends LivingCardHolder {
 	default void settleSpellHealthTimeout() {
 	}
 
-	/** Certification trials fail on the first segment timeout, even when a boss timeout target exists. */
+	/** A rejected edge must not be mistaken for the last segment. */
+	default void spellHealthTransitionFailed() {
+	}
+
+	/** Break trials fail on the first timeout, even when a boss timeout target exists. */
 	default boolean spellHealthTimeoutEndsFight() {
 		return false;
 	}

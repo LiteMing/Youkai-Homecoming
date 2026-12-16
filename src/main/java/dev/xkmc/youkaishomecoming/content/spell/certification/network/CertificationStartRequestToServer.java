@@ -6,7 +6,6 @@ import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManag
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationQuote;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationService;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellStorage;
-import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.init.data.YHLangData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
@@ -57,20 +56,13 @@ public class CertificationStartRequestToServer extends SerialPacketBase {
 						YHLangData.CERT_START_QUOTE_EXPIRED.get()), false);
 				return;
 			}
-			if (freshSnapshot && snapshotPng != null && snapshotPng.length > 0) {
-				DynamicSpellItem.setCardFaceRefreshRequired(CertificationService.findUnfinishedDraft(
-						player, quote.healthPlan().rootDefinition().id), false);
-			}
 			if (!CertificationService.start(player, quote)) {
 				player.displayClientMessage(YHLangData.CERT_START_FAIL.get(
 						YHLangData.CERT_START_REJECTED.get()), false);
 			} else if (snapshotPng != null && snapshotPng.length > 0) {
-				CertifiedSpellStorage.saveSnapshot(player.server, quote.definitionHash(), snapshotPng);
-				// Refresh existing viewers too, including a previously cached face of this definition.
-				for (ServerPlayer viewer : player.server.getPlayerList().getPlayers()) {
-					dev.xkmc.youkaishomecoming.init.YoukaisHomecoming.HANDLER.toClientPlayer(
-							new CertifiedSpellSnapshotToClient(quote.definitionHash(), snapshotPng), viewer);
-				}
+				String photoHash = CertifiedSpellStorage.saveSnapshotBytes(player.server, snapshotPng);
+				var trial = CertificationManager.INSTANCE.getActiveTrial(player);
+				if (photoHash != null && trial != null) trial.setSnapshotHash(photoHash);
 			}
 		});
 		context.setPacketHandled(true);

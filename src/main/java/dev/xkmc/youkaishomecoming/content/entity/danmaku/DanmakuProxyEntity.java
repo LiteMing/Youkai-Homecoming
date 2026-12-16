@@ -169,8 +169,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 		this.entityData.set(OWNER_PLAYER, Optional.of(player.getUUID()));
 		this.ownerPlayer = player;
 		this.maxDuration = duration;
-		this.runtime = healthPlan == null ? new SpellRuntime(definition)
-				: new SpellRuntime(definition, healthPlan::resolve, healthPlan);
+		this.runtime = SpellRuntime.forPlayerCast(definition, healthPlan, certifiedCard);
 		this.runtime.setPermissionLevel(permissionLevel);
 		this.runtime.reset();
 		this.runtime.setDurationOverride(durationOverride);
@@ -240,6 +239,7 @@ public class DanmakuProxyEntity extends PathfinderMob
 			// proxy alive and advance only that callback queue until it drains.
 			if (SpellProxyLifecycle.castLoopActive(maxDuration, spellTickCount, runtime.isFinished())) {
 				runtime.tick(this);
+				if (isRemoved()) return;
 			} else {
 				runtime.tickDelayed(this);
 			}
@@ -566,6 +566,12 @@ public class DanmakuProxyEntity extends PathfinderMob
 	 */
 	public void cleanup() {
 		cleanup(EndReason.EXTERNAL_ABORT);
+	}
+
+	@Override
+	public void spellHealthTransitionFailed() {
+		// A rejected certified edge must not leave the previous phase casting indefinitely.
+		if (isCertifiedCard()) cleanup(EndReason.EXTERNAL_ABORT);
 	}
 
 	public void cleanup(EndReason reason) {

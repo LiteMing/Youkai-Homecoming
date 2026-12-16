@@ -14,6 +14,7 @@ import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.ISpellItem;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellItemCost;
+import dev.xkmc.youkaishomecoming.content.spell.payment.SpellCostContext;
 import dev.xkmc.youkaishomecoming.content.spell.certification.CertifiedSpellValidator;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
@@ -92,24 +93,46 @@ public class GrazeHelper {
 
 	@Nullable
 	public static LivingEntity resolveSpellTarget(Player player, boolean nonSpell) {
-		var cause = nonSpell ? StgCombatEvent.StartCause.NON_SPELL_TARGET : StgCombatEvent.StartCause.SPELL_TARGET;
+		var aim = selectSpellTarget(player);
+		aim.beginSession(player, nonSpell);
+		return aim.target();
+	}
+
+	/** Selecting a target must not start combat until the proxy actually joins the world. */
+	public record SpellAim(@Nullable LivingEntity target, boolean startSession) {
+		/** Quote the first targeted cast without publishing a session before payment. */
+		public SpellCostContext paymentContext(ServerPlayer player) {
+			if (GrazeCapability.HOLDER.get(player).isInDanmakuCombat()) return SpellCostContext.SPELL_CAST_STG;
+			if (!startSession || target == null || !canReceiveDanmaku(player)) return SpellCostContext.SPELL_CAST_NON_STG;
+			boolean entering = target instanceof Player opponent
+					? PvpDuelService.canFight(player, opponent)
+					: target instanceof YoukaiEntity && canReceiveDanmaku(target) && !isManualCombatMode();
+			return entering ? SpellCostContext.SPELL_CAST_STG : SpellCostContext.SPELL_CAST_NON_STG;
+		}
+
+		public void beginSession(Player player, boolean nonSpell) {
+			if (startSession && target != null) addSession(player, target, nonSpell
+					? StgCombatEvent.StartCause.NON_SPELL_TARGET : StgCombatEvent.StartCause.SPELL_TARGET);
+		}
+	}
+
+	public static SpellAim selectSpellTarget(Player player) {
 		LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
-		if (locked != null) {
-			addSession(player, locked, cause);
-			return locked;
+		if (locked != null && isValidPlayerSpellTarget(player, locked)) {
+			return new SpellAim(locked, true);
 		}
 		LivingEntity target = getAimedSpellTarget(player);
 		if (isValidPlayerSpellTarget(player, target)) {
-			if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return null;
-			addSession(player, target, cause);
-			return target;
+			if (target instanceof Player opponent && !PvpDuelService.canFight(player, opponent)) return new SpellAim(null, false);
+			return new SpellAim(target, true);
 		}
 		target = getTarget(player);
-		if (!isValidPlayerSpellTarget(player, target)) return null;
-		return target instanceof Player opponent && !PvpDuelService.canFight(player, opponent) ? null : target;
+		if (!isValidPlayerSpellTarget(player, target)) return new SpellAim(null, false);
+		return new SpellAim(target instanceof Player opponent && !PvpDuelService.canFight(player, opponent) ? null : target, false);
 	}
 
 	public static boolean isValidPlayerSpellTarget(Player player, @Nullable LivingEntity target) {
+		if (dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway.blocksContact(player, target)) return false;
 		if (target == null || target == player || !target.isAlive() || target.level() != player.level()
 				|| player.isAlliedTo(target) || !canAimSpellAt(player, target)) {
 			return false;
@@ -229,7 +252,7 @@ public class GrazeHelper {
 		}
 		var trial = dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManager.INSTANCE
 				.getActiveTrial(sp);
-		if (trial != null && trial.isActive()) {
+		if (trial != null && trial.occupiesCombat()) {
 			return false;
 		}
 		var cap = GrazeCapability.HOLDER.get(sp);
@@ -342,10 +365,10 @@ public class GrazeHelper {
 	 * remain. The order is otherwise identical to {@link #findSpellCard(Player)}.
 	 */
 	public static ItemStack findSpellCardForAutoBomb(Player player) {
-		ItemStack ordinary = findSpellCard(player, true, false);
+		ItemStack ordinary = findSpellCard(player, true, false, true);
 		if (!ordinary.isEmpty()) return ordinary;
 		if (GrazeCapability.HOLDER.get(player).getBomb() > 0) return ItemStack.EMPTY;
-		return findSpellCard(player, false, true);
+		return findSpellCard(player, false, true, true);
 	}
 
 	/** Selects the first usable non-spell in the same hand/inventory/Curios order as spell cards. */
@@ -358,11 +381,13 @@ public class GrazeHelper {
 				&& DynamicSpellItem.isNonSpell(stack);
 	}
 
-	private static ItemStack findSpellCard(Player player, boolean excludeLast, boolean onlyLast) {
+	private static ItemStack findSpellCard(Player player, boolean excludeLast, boolean onlyLast, boolean skipCooldown) {
 		return findSpellItem(player, stack -> {
 			boolean last = stack.getItem() instanceof DynamicSpellItem
 					&& DynamicSpellItem.getCardType(stack) == dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType.LAST_SPELL;
-			return !(excludeLast && last || onlyLast && !last) && isAvailableSpellStack(player, stack, false);
+			if (excludeLast && last || onlyLast && !last) return false;
+			if (skipCooldown && player.getCooldowns().isOnCooldown(stack.getItem())) return false;
+			return isAvailableSpellStack(player, stack, false);
 		});
 	}
 
@@ -483,8 +508,8 @@ public class GrazeHelper {
 		if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
 			var trial = dev.xkmc.youkaishomecoming.content.spell.certification.CertificationManager.INSTANCE
 					.getActiveTrial(sp);
-			if (trial != null && trial.isActive()) {
-				trial.onPlayerCastsOtherSpell();
+			if (trial != null && trial.occupiesCombat()) {
+				if (trial.isActive()) trial.onPlayerCastsOtherSpell();
 				return true;
 			}
 		}

@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.exposure;
 
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgApi;
+import dev.xkmc.youkaishomecoming.content.spell.certification.CertificationContactGateway;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.EntitySpellProxyEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
@@ -34,30 +35,31 @@ public final class DanmakuCaptureService {
 
 	public static EraseResult collect(ServerPlayer player, float fovDegrees) {
 		EraseResult result = new EraseResult();
-		if (!(player.level() instanceof ServerLevel level) || YHStgApi.getBomb(player) < 1.0) return result;
+		if (!(player.level() instanceof ServerLevel level) || CertificationContactGateway.blocksCapture(player)
+				|| YHStgApi.getBomb(player) < 1.0) return result;
 		Vec3 eyePos = player.getEyePosition();
 		DanmakuFrustum frustum = new DanmakuFrustum(eyePos, player.getLookAngle(), fovDegrees);
 		AABB searchBox = AABB.ofSize(eyePos, DEFAULT_RANGE * 2, DEFAULT_RANGE * 2, DEFAULT_RANGE * 2);
 
 		for (YoukaiEntity youkai : level.getEntitiesOfClass(YoukaiEntity.class, searchBox)) {
-			if (youkai.isOwnedBy(player)) continue;
+			if (youkai.isOwnedBy(player) || CertificationContactGateway.blocksCapture(youkai)) continue;
 			youkai.countDanmakuInFrustum(frustum, result.remaining(DEFAULT_LIMIT), result);
 			if (result.getTotal() >= DEFAULT_LIMIT) return result;
 		}
 		for (DanmakuProxyEntity proxy : level.getEntitiesOfClass(DanmakuProxyEntity.class, searchBox)) {
-			if (proxy.isOwnedBy(player)) continue;
+			if (proxy.isOwnedBy(player) || CertificationContactGateway.blocksCapture(proxy)) continue;
 			proxy.countDanmakuInFrustum(frustum, result.remaining(DEFAULT_LIMIT), result);
 			if (result.getTotal() >= DEFAULT_LIMIT) return result;
 		}
 		for (EntitySpellProxyEntity proxy : level.getEntitiesOfClass(EntitySpellProxyEntity.class, searchBox)) {
-			if (proxy.isOwnedBy(player)) continue;
+			if (proxy.isOwnedBy(player) || CertificationContactGateway.blocksCapture(proxy)) continue;
 			proxy.countDanmakuInFrustum(frustum, result.remaining(DEFAULT_LIMIT), result);
 			if (result.getTotal() >= DEFAULT_LIMIT) return result;
 		}
 		for (Entity entity : level.getEntities(player, searchBox, e -> e instanceof IYHDanmaku)) {
 			if (result.getTotal() >= DEFAULT_LIMIT) break;
 			if (entity instanceof SimplifiedProjectile projectile && projectile.getOwner() != player
-					&& frustum.contains(entity.position())) {
+					&& !CertificationContactGateway.blocksCapture(projectile.getOwner()) && frustum.contains(entity.position())) {
 				String[] typeAndColor = getDanmakuTypeAndColor(entity);
 				result.record(typeAndColor[0], typeAndColor[1], null, null, projectile);
 			}
@@ -76,7 +78,7 @@ public final class DanmakuCaptureService {
 
 	/** Checks one displayed Bomb, erases this exact batch, then charges only a successful capture. */
 	public static CaptureOutcome commit(ServerPlayer player, EraseResult result) {
-		if (result == null || result.isEmpty() || !result.hasLiveCandidates()
+		if (result == null || result.isEmpty() || !result.hasLiveCandidates() || CertificationContactGateway.blocksCapture(player)
 				|| YHStgApi.getBomb(player) < 1.0) return CaptureOutcome.EMPTY;
 		int erased = result.eraseCandidates(player);
 		if (erased <= 0) return CaptureOutcome.EMPTY;

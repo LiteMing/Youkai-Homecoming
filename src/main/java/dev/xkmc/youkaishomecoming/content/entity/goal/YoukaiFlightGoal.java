@@ -184,7 +184,8 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 	public boolean ownsMovement() { return running && ready() && (request == null || routeLevel == youkai.level()); }
 
 	protected boolean ready() {
-		return !youkai.level().isClientSide() && youkai.isAlive() && !youkai.isRemoved() && !youkai.isNoAi() && !youkai.isBeaten();
+		return !youkai.level().isClientSide() && youkai.isAlive() && !youkai.isRemoved() && !youkai.isNoAi()
+				&& !youkai.isBeaten() && !youkai.isSleeping();
 	}
 
 	@Override

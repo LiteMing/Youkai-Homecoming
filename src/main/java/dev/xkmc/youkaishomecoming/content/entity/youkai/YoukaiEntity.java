@@ -102,6 +102,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	private YoukaiSleepGoal sleepGoal;
 	@Nullable private YoukaiSleepGoal.BedAssignment assignedBed;
 	@Nullable private Vec3 furnitureSleepExit;
+	private float scriptedSleepYaw = Float.NaN;
 
 	private static <T> EntityDataAccessor<T> defineId(EntityDataSerializer<T> ser) {
 		return SynchedEntityData.defineId(YoukaiEntity.class, ser);
@@ -529,6 +530,45 @@ public abstract class YoukaiEntity extends PathfinderMob
 		assignedBed = assignment;
 	}
 
+	public boolean isScriptedSleeping() {
+		return isSleeping() && Float.isFinite(scriptedSleepYaw);
+	}
+
+	public float scriptedSleepYaw() {
+		return isScriptedSleeping() ? scriptedSleepYaw : Float.NaN;
+	}
+
+	public boolean startScriptedSleep() {
+		if (!canStartScriptedSleep()) return false;
+		stopFlightGoal();
+		stopCompanionFlightGoal();
+		return sleepGoal != null && sleepGoal.startScriptedSleep();
+	}
+
+	public boolean canStartScriptedSleep() {
+		return isAlive() && !isNoAi() && !isBeaten() && !isPassenger() && !isVehicle()
+				&& !isInWaterOrBubble() && !isInLava() && !isOnFire() && !isSpellMovementControlled()
+				&& super.getTarget() == null && getTarget() == null;
+	}
+
+	public boolean startScriptedSleepAt(Vec3 feet, float yaw) {
+		if (level().isClientSide() || !canStartScriptedSleep() || isSleeping() || !Float.isFinite(yaw)) return false;
+		if (!level().noCollision(this, sleepingBounds(feet, yaw))) return false;
+		getNavigation().stop();
+		setWalking();
+		setDeltaMovement(Vec3.ZERO);
+		setSprinting(false);
+		setJumping(false);
+		resetFlightDodge();
+		setPos(feet.x, feet.y, feet.z);
+		scriptedSleepYaw = yaw;
+		startSleeping(BlockPos.containing(feet));
+		setYRot(yaw);
+		setYHeadRot(yaw);
+		setYBodyRot(yaw);
+		return true;
+	}
+
 	public boolean canRest() {
 		return isAlive() && !isNoAi() && !isBeaten() && !isPassenger() && !isVehicle()
 				&& !isInWaterOrBubble() && !isInLava() && !isOnFire() && !isSpellMovementControlled()
@@ -539,6 +579,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	public void stopSleeping() {
 		boolean sleeping = isSleeping();
+		scriptedSleepYaw = Float.NaN;
 		Vec3 exit = furnitureSleepExit;
 		furnitureSleepExit = null;
 		if (exit != null && !level().isClientSide() && getSleepingPos()
@@ -581,6 +622,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 	@Override
 	protected AABB makeBoundingBox() {
 		if (getPose() == Pose.SLEEPING && isSleeping()) {
+			float scriptedYaw = scriptedSleepYaw();
+			if (Float.isFinite(scriptedYaw)) return sleepingBounds(position(), scriptedYaw);
 			float yaw = FurnitureSleepCompat.sleepingYaw(this);
 			if (Float.isFinite(yaw)) return sleepingBounds(position(), yaw);
 			Direction bedDirection = getBedOrientation();

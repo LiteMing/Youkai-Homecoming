@@ -1,5 +1,7 @@
 package dev.xkmc.youkaishomecoming.compat.furniture;
 
+import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
+import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiSleepGoal;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -102,6 +104,13 @@ public final class FurnitureSleepCompat {
 	}
 
 	public static float sleepingYaw(LivingEntity entity) {
+		if (entity instanceof YoukaiEntity youkai && youkai.isSleeping()) {
+			float scriptedYaw = youkai.scriptedSleepYaw();
+			if (Float.isFinite(scriptedYaw)) return scriptedYaw;
+			var sleepingPos = youkai.getSleepingPos();
+			if (sleepingPos.isPresent() && YoukaiSleepGoal.findBedHead(entity.level(), sleepingPos.get()) == null
+					&& !isFurniture(entity.level(), sleepingPos.get())) return entity.getYRot();
+		}
 		return entity.getSleepingPos().filter(pos -> isFurniture(entity.level(), pos)).isPresent()
 				? entity.getYRot() : Float.NaN;
 	}

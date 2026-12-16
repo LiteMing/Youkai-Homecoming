@@ -24,6 +24,7 @@ import java.util.Set;
 
 public final class YoukaiSleepGoal extends Goal {
 	private static final int RETRY_TICKS = 40;
+	private static final int SCRIPTED_GROUND_SEARCH_RADIUS = 8;
 	private final YoukaiEntity youkai;
 	@Nullable private BedAssignment activeBed;
 	private long nextAttempt;
@@ -36,9 +37,9 @@ public final class YoukaiSleepGoal extends Goal {
 
 	@Override
 	public boolean canUse() {
+		if (youkai.isSleeping()) return canStayAsleep();
 		var assignment = youkai.getAssignedBed();
 		if (!canRest(assignment)) return false;
-		if (youkai.isSleeping()) return true;
 		Level level = youkai.level();
 		if (level.getGameTime() < nextAttempt) return false;
 		nextAttempt = level.getGameTime() + RETRY_TICKS;
@@ -90,6 +91,9 @@ public final class YoukaiSleepGoal extends Goal {
 	}
 
 	public boolean canStayAsleep() {
+		if (youkai.isScriptedSleeping())
+			return youkai.canStartScriptedSleep() && youkai.level().noCollision(youkai,
+					youkai.sleepingBounds(youkai.position(), youkai.scriptedSleepYaw()));
 		var assignment = youkai.getAssignedBed();
 		if (!canRest(assignment)) return false;
 		if (youkai.getSleepingPos().filter(assignment.bed().pos()::equals).isEmpty()) return false;
@@ -100,6 +104,43 @@ public final class YoukaiSleepGoal extends Goal {
 				|| FurnitureSleepCompat.playerOccupies((ServerLevel) youkai.level(), site.furniture, site.slotNumber)) return false;
 		furnitureYaw = site.slot().yaw();
 		return true;
+	}
+
+	/** Enter temporary sleep without a bed. Prefer the nearest safe floor and fall back to the current air position. */
+	public boolean startScriptedSleep() {
+		if (youkai.isScriptedSleeping()) return true;
+		if (youkai.isSleeping() || !youkai.canStartScriptedSleep()) return false;
+		float yaw = youkai.getYRot();
+		Vec3 feet = nearestGroundPosition(yaw);
+		activeBed = null;
+		furnitureYaw = Float.NaN;
+		youkai.getNavigation().stop();
+		nextAttempt = youkai.level().getGameTime() + RETRY_TICKS;
+		return youkai.startScriptedSleepAt(feet, yaw);
+	}
+
+	private Vec3 nearestGroundPosition(float yaw) {
+		Level level = youkai.level();
+		BlockPos origin = youkai.blockPosition();
+		Vec3 nearest = null;
+		double nearestDistance = Double.POSITIVE_INFINITY;
+		for (int dx = -SCRIPTED_GROUND_SEARCH_RADIUS; dx <= SCRIPTED_GROUND_SEARCH_RADIUS; dx++) {
+			for (int dz = -SCRIPTED_GROUND_SEARCH_RADIUS; dz <= SCRIPTED_GROUND_SEARCH_RADIUS; dz++) {
+				for (int dy = -SCRIPTED_GROUND_SEARCH_RADIUS; dy <= SCRIPTED_GROUND_SEARCH_RADIUS; dy++) {
+					BlockPos cell = origin.offset(dx, dy, dz);
+					if (!isStandable(level, cell)) continue;
+					Vec3 candidate = Vec3.atBottomCenterOf(cell);
+					double distance = candidate.distanceToSqr(youkai.position());
+					if (distance > SCRIPTED_GROUND_SEARCH_RADIUS * SCRIPTED_GROUND_SEARCH_RADIUS) continue;
+					if (!level.noCollision(youkai, youkai.sleepingBounds(candidate, yaw))) continue;
+					if (distance < nearestDistance) {
+						nearestDistance = distance;
+						nearest = candidate;
+					}
+				}
+			}
+		}
+		return nearest == null ? youkai.position() : nearest;
 	}
 
 	/** Apply the sleep slot after vanilla AI and body rotation have ticked. */

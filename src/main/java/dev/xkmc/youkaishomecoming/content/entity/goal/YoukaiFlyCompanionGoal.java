@@ -44,7 +44,7 @@ public class YoukaiFlyCompanionGoal<T extends YoukaiEntity> extends YoukaiAttack
 
     private boolean ready() {
         return !youkai.level().isClientSide() && youkai.isAlive() && !youkai.isRemoved()
-                && !youkai.isNoAi() && !youkai.isBeaten();
+                && !youkai.isNoAi() && !youkai.isBeaten() && !youkai.isSleeping();
     }
 
     /** A binding, rather than target availability, selects companion movement. */

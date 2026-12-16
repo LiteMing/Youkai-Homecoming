@@ -8,10 +8,40 @@ import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /** Persistent bed assignments for server-side scripts and Java integrations. */
 public final class YHSleepApi {
 	private YHSleepApi() {}
+
+	/** True for a loaded Youkai whose sleep API may be called from the server thread. */
+	public static boolean isYoukai(Entity entity) {
+		return serverYoukai(entity) != null;
+	}
+
+	/** Start temporary unassigned sleep at the nearest safe ground position, or in place if airborne. */
+	public static boolean sleepNow(Entity entity) {
+		var youkai = serverYoukai(entity);
+		return youkai != null && youkai.startScriptedSleep();
+	}
+
+	/** Wake only a sleep started through {@link #sleepNow(Entity)}. */
+	public static boolean wakeNow(Entity entity) {
+		var youkai = serverYoukai(entity);
+		if (youkai == null || !youkai.isScriptedSleeping()) return false;
+		youkai.stopSleeping();
+		return true;
+	}
+
+	public static boolean isScriptSleeping(Entity entity) {
+		var youkai = serverYoukai(entity);
+		return youkai != null && youkai.isScriptedSleeping();
+	}
+
+	public static boolean isSleeping(Entity entity) {
+		var youkai = serverYoukai(entity);
+		return youkai != null && youkai.isSleeping();
+	}
 
 	/** Accepts either half of a loaded vanilla bed or the nearest sleep slot of supported furniture. */
 	public static boolean bindBed(Entity entity, int x, int y, int z, boolean daytime) {
@@ -61,15 +91,16 @@ public final class YHSleepApi {
 		return result;
 	}
 
-	public static boolean isSleeping(Entity entity) {
-		return requireServerYoukai(entity).isSleeping();
+	@Nullable
+	private static YoukaiEntity serverYoukai(Entity entity) {
+		if (!(entity instanceof YoukaiEntity youkai) || youkai.isRemoved() || youkai.level().isClientSide()
+				|| youkai.getServer() == null || !youkai.getServer().isSameThread()) return null;
+		return youkai;
 	}
 
 	private static YoukaiEntity requireServerYoukai(Entity entity) {
-		if (!(entity instanceof YoukaiEntity youkai) || youkai.isRemoved() || youkai.level().isClientSide()
-				|| youkai.getServer() == null || !youkai.getServer().isSameThread()) {
-			throw new IllegalArgumentException("Bed assignments require a loaded Youkai on the server thread");
-		}
+		var youkai = serverYoukai(entity);
+		if (youkai == null) throw new IllegalArgumentException("Bed assignments require a loaded Youkai on the server thread");
 		return youkai;
 	}
 }

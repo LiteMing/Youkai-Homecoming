@@ -103,6 +103,10 @@ for configuration, lifecycle, supported fields and validation boundaries.
 ## Spell casting (0.22.0)
 
 - `YHStg.getBomb(player)` returns the current display-unit Bomb resource.
+- `YHStg.getPointsRaw(player)` returns progress within the current 100-point
+  graze cycle. The built-in `youkaishomecoming:points` provider charges and
+  refunds these units. A 10-point payment reduces `YHStg.getPoints(player)`
+  by 0.10. The public display scale and saved balance are unchanged.
 - `YHStg.castSpell(player)` casts the first available spell card in this order:
   offhand, main hand, normal inventory, then Curios slots.
 - `YHStg.castSpell(player, stack)` casts a specific `ItemStack`, including a
@@ -223,14 +227,19 @@ using this event to infer client rendering state.
 
 | Method | Result |
 |---|---|
+| `isYoukai(entity)` | True when the entity is a loaded Youkai and the call is on the server thread. |
+| `sleepNow(entity)` | Starts temporary script-controlled sleep without a bed. It chooses the nearest collision-free standable position within 8 blocks, or sleeps at the current position if no nearby floor is available and the sleeping bounds are clear. |
+| `wakeNow(entity)` | Wakes only a sleep started by `sleepNow`. Returns false for natural bed/furniture sleep. |
+| `isScriptSleeping(entity)` | True while temporary API-controlled sleep is active. |
+| `isSleeping(entity)` | Returns the character's current vanilla sleeping state. |
 | `bindBed(entity, x, y, z, daytime)` | Assigns either half of a loaded vanilla bed or the nearest sleep slot on supported furniture in the character's dimension. Returns false for an invalid bed. |
 | `bindBed(entity, x, y, z, daytime, slot)` | Selects a 1-based furniture sleep slot in the order its sleep markers are defined. Use `0` for automatic selection. |
 | `clearBed(entity)` | Removes the assignment and wakes the character. Returns false if there was no assignment. |
 | `getBed(entity)` | NBT snapshot with `dimension`, `x`, `y`, `z`, and `daytime`, plus `slot` for furniture, or an empty tag. Furniture coordinates identify the base block. |
-| `isSleeping(entity)` | Returns the character's current vanilla sleeping state. |
 
 ```js
 YHSleep.bindBed(remilia, 14, 64, 20, true)
+YHSleep.sleepNow(remilia)
 ```
 
 Operators can also use `/yhdev sleep set <target> <x> <y> <z> [day|night] [slot <number>]`,
@@ -495,3 +504,11 @@ ordinary phase transitions keep them. Old projectile callbacks may continue
 their ordinary behavior, but cannot re-grant expired cast protection.
 
 See [implementation and validation](danmaku-protection-and-floating-0.38.0.md).
+
+### Protected graze
+
+`DanmakuProtectedGrazeEvent` reports a projectile or beam that crosses a protected player's ordinary graze range while missing the damage hitbox. It fires after collision on the server thread and exposes `getEntity()` and `getDanmaku()`. Graze rewards continue to use `DanmakuGrazeEvent`. Scripts choose when to grant and clear their on-demand protection with `YHStg.grantDanmakuProtection` and `YHStg.clearDanmakuProtection`.
+
+### TimeClock 4.8 compatibility
+
+The virtual projectile tick schedulers use the optional TimeClock clock and pause policy. The client uses the same tick interval for billboard, YSM, regular model, and collision box visuals. Render interpolation ends at the next simulation tick, including when a fractional virtual tick rate crosses a boundary between game ticks. Exempt virtual projectiles use the raw client frame, and global slowdown interpolation stays monotonic within each movement segment while the rate changes. World-tracked projectiles stay on the ordinary entity path.

@@ -1,0 +1,22 @@
+// Opt-in only. The old and new Exposure APIs use different events, packets and renderers.
+def original = file(project.property('exposure19Jar'))
+def mapper = file('tools/exposure_userdev.py')
+def mapping = layout.buildDirectory.file('createSrgToMcp/output.srg')
+def mapped = layout.buildDirectory.file('exposure-userdev/exposure-forge-1.20.1-1.9.24-userdev.jar')
+def prepareExposure = tasks.register('prepareExposure19', Exec) {
+    group = 'forgegradle runs'
+    description = 'Create a local official-name Exposure jar, including Mixin selectors.'
+    dependsOn 'createSrgToMcp'
+    inputs.files(original, mapper, mapping)
+    outputs.file(mapped)
+    commandLine project.findProperty('pythonExecutable') ?: 'python', '-B', mapper, original,
+            mapping.get().asFile, mapped.get().asFile
+}
+dependencies.add('implementation', files(mapped).builtBy(prepareExposure))
+
+def legacy = file('src/main/java/dev/xkmc/youkaishomecoming/compat/exposure')
+sourceSets.main.java {
+    srcDir 'src/exposure19/java'
+    exclude { entry -> entry.file.parentFile == legacy && entry.name in [
+            'ExposureCompat.java', 'ExposureThumbnail.java', 'DanmakuPhotoToClient.java'] }
+}

@@ -27,6 +27,7 @@ public class DanmakuPhotoToClient extends SerialPacketBase {
 
 	@Override
 	public void handle(NetworkEvent.Context context) {
-		DanmakuPhotoOverlay.trigger(totalErased, score);
+		context.enqueueWork(() -> DanmakuPhotoOverlay.trigger(totalErased, score));
+		context.setPacketHandled(true);
 	}
 }

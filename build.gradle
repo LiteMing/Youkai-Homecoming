@@ -31,6 +31,10 @@ jarJar.enable()
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
+// Exposure 1.9 changed both its API and world format. Keep the 1.7 worlds separate.
+def exposure19Jar = findProperty('exposure19Jar')
+if (exposure19Jar) apply from: 'gradle/exposure-userdev.gradle'
+
 println('Java: ' + System.getProperty('java.version') + ' JVM: ' + System.getProperty('java.vm.version') + '(' + System.getProperty('java.vendor') + ') Arch: ' + System.getProperty('os.arch'))
 minecraft {
     mappings channel: 'official', version: "${minecraft_version}"
@@ -38,7 +42,7 @@ minecraft {
     accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
     runs {
         client {
-            workingDirectory project.file(findProperty('ysm_smoke_client_dir') ?: 'run')
+            workingDirectory project.file(exposure19Jar ? 'run/exposure19-client' : (findProperty('ysm_smoke_client_dir') ?: 'run'))
             if (findProperty('ysm_smoke_client_dir')) {
                 args '--quickPlaySingleplayer', 'ysm-editor-smoke-world', '--username', 'YsmEditorSmoke', '--width', '1280', '--height', '720'
                 jvmArgs '-Xms256m', '-Xmx2048m'
@@ -57,7 +61,7 @@ minecraft {
 
         server {
             // Optional isolated compatibility smoke run; default development directory is unchanged.
-            workingDirectory project.file(findProperty('ysm_smoke_run_dir') ?: 'run')
+            workingDirectory project.file(exposure19Jar ? 'run/exposure19-server' : (findProperty('ysm_smoke_run_dir') ?: 'run'))
             if (findProperty('ysm_smoke_run_dir')) {
                 args 'nogui'
                 jvmArgs '-Xms256m', '-Xmx1536m'
@@ -557,7 +561,7 @@ dependencies {
     compileOnly fg.deobf("curse.maven:thirst-was-taken-679270:5568703")
 
     // Exposure mod - optional compat for danmaku photography
-    implementation fg.deobf("curse.maven:exposure-871755:5545255")
+    if (!exposure19Jar) implementation fg.deobf("curse.maven:exposure-871755:5545255")
 
     //implementation fg.deobf("curse.maven:better-advancements-272515:6010300")
 

@@ -1,16 +1,6 @@
 package dev.xkmc.youkaishomecoming.compat.exposure;
 
-import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
-import dev.xkmc.fastprojectileapi.render.virtual.DanmakuManager;
-import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuProxyEntity;
-import dev.xkmc.youkaishomecoming.content.entity.danmaku.EntitySpellProxyEntity;
-import dev.xkmc.youkaishomecoming.content.entity.danmaku.IYHDanmaku;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity;
-import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
-import dev.xkmc.youkaishomecoming.content.item.danmaku.SpellReplicaFilmItem;
-import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHash;
-import dev.xkmc.youkaishomecoming.content.spell.definition.SpellCardType;
-import dev.xkmc.youkaishomecoming.content.spell.replica.SpellReplicaService;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.compat.stg.YHStgApi;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
@@ -22,22 +12,15 @@ import io.github.mortuusars.exposure.util.Fov;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 /**
  * Exposure mod compatibility: erase danmaku within the camera's field of view when a photo is taken.
@@ -57,7 +40,7 @@ public class ExposureCompat {
 	 * Cached erase result from ModifyFrameDataEvent, consumed by FrameAddedEvent.
 	 * Safe because both events fire on the same server thread in sequence.
 	 */
-	private static final Map<UUID, EraseResult> PENDING_RESULTS = new HashMap<>();
+	private static final PendingPhotoCaptures PENDING_RESULTS = new PendingPhotoCaptures();
 
 	/**
 	 * Phase 1: Compute what danmaku are in the frustum and write stats to frame NBT.
@@ -66,11 +49,11 @@ public class ExposureCompat {
 	@SubscribeEvent
 	public static void onModifyFrameData(ModifyFrameDataEvent event) {
 		ServerPlayer player = event.player;
-		if (!(player.level() instanceof ServerLevel level)) return;
+		if (!(player.level() instanceof ServerLevel)) return;
 
 		// Enrich youkai entities in frame with model ID
 		enrichYoukaiEntities(event.frame, event.entitiesInFrame);
-		PENDING_RESULTS.remove(player.getUUID());
+		PENDING_RESULTS.clear(player.getUUID());
 		if (YHStgApi.getBomb(player) < 1.0) {
 			new EraseResult().writeToFrame(event.frame);
 			return;
@@ -83,7 +66,7 @@ public class ExposureCompat {
 		result.writeToFrame(event.frame);
 
 		// Cache result for the FrameAddedEvent to actually erase
-		if (!result.isEmpty()) PENDING_RESULTS.put(player.getUUID(), result);
+		PENDING_RESULTS.remember(player.getUUID(), event.frame.getString("Id"), result);
 	}
 
 	/**
@@ -93,9 +76,9 @@ public class ExposureCompat {
 	@SubscribeEvent(priority = EventPriority.LOW)
 	public static void onFrameAdded(FrameAddedEvent event) {
 		ServerPlayer player = event.player;
-		if (!(player.level() instanceof ServerLevel level)) return;
+		if (!(player.level() instanceof ServerLevel)) return;
 
-		EraseResult result = PENDING_RESULTS.remove(player.getUUID());
+		EraseResult result = PENDING_RESULTS.take(player.getUUID(), event.frame.getString("Id"));
 
 		DanmakuCaptureService.CaptureOutcome outcome = DanmakuCaptureService.commit(player, result);
 		if (!outcome.success()) return;
@@ -110,7 +93,7 @@ public class ExposureCompat {
 
 	@SubscribeEvent
 	public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-		PENDING_RESULTS.remove(event.getEntity().getUUID());
+		PENDING_RESULTS.clear(event.getEntity().getUUID());
 	}
 
 	/**

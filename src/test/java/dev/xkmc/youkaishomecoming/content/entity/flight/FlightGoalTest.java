@@ -1987,6 +1987,7 @@ public final class FlightGoalTest {
 			} catch (Exception error) { throw new RuntimeException(error); }
 		}
 		@Override public boolean isBeaten() { return beaten; }
+		@Override public boolean isSleeping() { return false; }
 		@Override public boolean isNoAi() { return noAi; }
 		@Override public boolean isNoGravity() { return noGravity; }
 		@Override public void setNoGravity(boolean value) { noGravity = value; }
@@ -2105,6 +2106,7 @@ public final class FlightGoalTest {
 		@Override public Level level() { return body.testLevel; }
 		@Override public boolean isAlive() { return true; }
 		@Override public boolean isBeaten() { return false; }
+		@Override public boolean isSleeping() { return false; }
 		@Override public boolean isNoAi() { return noAi; }
 		@Override public boolean isNoGravity() { return body.noGravity; }
 		@Override public void setNoGravity(boolean value) { body.noGravity = value; }

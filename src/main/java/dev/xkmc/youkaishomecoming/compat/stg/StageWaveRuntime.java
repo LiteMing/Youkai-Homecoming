@@ -82,6 +82,32 @@ public final class StageWaveRuntime {
 			float hitboxHeight,
 			ShooterFacing.Mode facingMode,
 			@Nullable LivingEntity target) {
+		return spawnShooterSpell(level, position, yaw, pitch, spellId, health, damage, lifetimeTicks, circle,
+				ysmModel, ysmTexture, ysmClip, displayName, bossBar, false, hitboxWidth, hitboxHeight, facingMode, target);
+	}
+
+	/** Opt in to Boss damage defenses independently of the visual health bar. */
+	@Nullable
+	public static ShooterEntity spawnShooterSpell(
+			ServerLevel level,
+			Vec3 position,
+			float yaw,
+			float pitch,
+			ResourceLocation spellId,
+			int health,
+			float damage,
+			int lifetimeTicks,
+			@Nullable ResourceLocation circle,
+			@Nullable String ysmModel,
+			@Nullable String ysmTexture,
+			@Nullable String ysmClip,
+			@Nullable String displayName,
+			boolean bossBar,
+			boolean bossDefense,
+			float hitboxWidth,
+			float hitboxHeight,
+			ShooterFacing.Mode facingMode,
+			@Nullable LivingEntity target) {
 		if (level == null || position == null || spellId == null) {
 			return null;
 		}
@@ -97,6 +123,7 @@ public final class StageWaveRuntime {
 
 		ShooterEntity shooter = new ShooterEntity(YHEntities.SHOOTER.get(), level);
 		shooter.setup(null, target, data, spell);
+		shooter.setBossDefense(bossDefense);
 		shooter.setDanmakuDeathMode(DanmakuDeathMode.CLEAR);
 		shooter.moveTo(position.x, position.y, position.z, yaw, pitch);
 		shooter.setYHeadRot(yaw);

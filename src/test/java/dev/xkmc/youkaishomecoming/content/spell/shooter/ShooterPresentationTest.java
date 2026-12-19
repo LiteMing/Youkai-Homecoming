@@ -55,6 +55,17 @@ public final class ShooterPresentationTest {
             } finally { buffer.release(); }
         }
         var basic = action("");
+        var defense = allocate(ShooterEntity.class);
+        var save = new net.minecraft.nbt.CompoundTag();
+        save.putBoolean("BossDefense", true);
+        defense.readAdditionalSaveData(save);
+        check("explicit Boss defense is restored", defense.hasBossDefense());
+        defense.readAdditionalSaveData(new net.minecraft.nbt.CompoundTag());
+        check("old saves retain ordinary shooter damage rules", !defense.hasBossDefense());
+        check("the old stage spawn signature is still callable",
+                dev.xkmc.youkaishomecoming.compat.stg.StageWaveRuntime.spawnShooterSpell(
+                        null, null, 0, 0, null, 40, 4, 100, null, null, null, null,
+                        null, true, 0, 0, null, null) == null);
 		var animated = action(",\"ysm_projectile\":{\"model\":\"test/main\",\"clip\":\"animation.fire\",\"preset\":\"editor:test\",\"max_instances\":0}");
 		var animationJson = SpawnShooterAction.CODEC.encodeStart(JsonOps.INSTANCE, animated).getOrThrow(false, message -> {});
 		var animationRoundTrip = SpawnShooterAction.CODEC.parse(JsonOps.INSTANCE, animationJson).getOrThrow(false, message -> {});

@@ -172,7 +172,8 @@ public interface IYHDanmaku extends GrazingEntity {
 				return;
 			}
 		}
-		if (e instanceof LivingEntity le) {
+		if (e instanceof LivingEntity le
+				&& !dev.xkmc.youkaishomecoming.content.entity.boss.BossDanmakuBucket.usesSoftDecayBucket(le, source)) {
 			if (le.hurtTime > 0 && (YHModConfig.COMMON.invulFrameForDanmaku.get() || e instanceof Player || e instanceof YoukaiEntity)) {
 				DamageSource last = le.getLastDamageSource();
 				if (last != null && last.getDirectEntity() instanceof IYHDanmaku) {

@@ -139,6 +139,7 @@ public final class DynamicStageCompat {
 				String ysmClip = payload.has("ysm_clip") ? payload.get("ysm_clip").getAsString() : "";
 				String displayName = payload.has("name") ? payload.get("name").getAsString() : "";
 				boolean bossBar = payload.has("boss_bar") && payload.get("boss_bar").getAsBoolean();
+				boolean bossDefense = payload.has("boss_defense") && payload.get("boss_defense").getAsBoolean();
 				float boxW = payload.has("hitbox_width") ? payload.get("hitbox_width").getAsFloat() : 0f;
 				float boxH = payload.has("hitbox_height") ? payload.get("hitbox_height").getAsFloat() : 0f;
 				ShooterFacing.Mode facingMode = parseFacingMode(
@@ -147,7 +148,7 @@ public final class DynamicStageCompat {
 						level, worldPos, yaw, pitch, spellId,
 						health, damage, lifetime, circle,
 						ysmModel, ysmTexture, ysmClip,
-						displayName, bossBar, boxW, boxH, facingMode, target);
+						displayName, bossBar, bossDefense, boxW, boxH, facingMode, target);
 				if (shooter != null) {
 					registerTracked(server, instanceId, shooter.getUUID(), eventId, role);
 				}

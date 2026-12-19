@@ -379,6 +379,7 @@ tasks.register('runSpellPermissionHostTest', JavaExec) {
 
 def compileShooterChunkSafetyTest = tasks.register('compileShooterChunkSafetyTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/shooter/ShooterChunkSafetyTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/entity/boss/BossDanmakuBucketTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/shooter/ShooterPresentationTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
     classpath = sourceSets.main.output + configurations.testCompileClasspath
@@ -393,6 +394,15 @@ tasks.register('runShooterChunkSafetyTest', JavaExec) {
     classpath = files(compileShooterChunkSafetyTest.flatMap { it.destinationDirectory }) +
             sourceSets.main.output + configurations.testRuntimeClasspath
     mainClass = 'dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterChunkSafetyTest'
+}
+
+tasks.register('runBossDanmakuBucketTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify opt-in settlement and shared Boss damage budget.'
+    dependsOn compileShooterChunkSafetyTest
+    classpath = files(compileShooterChunkSafetyTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.entity.boss.BossDanmakuBucketTest'
 }
 
 tasks.register('runShooterPresentationTest', JavaExec) {

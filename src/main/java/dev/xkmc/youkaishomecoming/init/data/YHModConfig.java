@@ -504,6 +504,11 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue spellXpCost;
 		public final ForgeConfigSpec.BooleanValue lifePaymentEnabled;
 		public final ForgeConfigSpec.BooleanValue invulFrameForDanmaku;
+		public final ForgeConfigSpec.EnumValue<dev.xkmc.youkaishomecoming.content.entity.boss.BossDanmakuBucket.Mode> bossDanmakuSettlementMode;
+		public final ForgeConfigSpec.IntValue bossDanmakuBucketMinIntervalTicks;
+		public final ForgeConfigSpec.DoubleValue bossDanmakuBucketBurstSeconds;
+		public final ForgeConfigSpec.DoubleValue bossDanmakuBucketOverflowRatio;
+		public final ForgeConfigSpec.DoubleValue bossDanmakuBucketPowerScale;
 		public final ForgeConfigSpec.IntValue danmakuBuffCostTicks;
 
 		public final ForgeConfigSpec.BooleanValue rumiaNaturalSpawn;
@@ -939,6 +944,22 @@ public class YHModConfig {
 					.comment("It's always enabled against player and youkais")
 					.translation("config.youkaishomecoming.common.danmaku_battle.invulFrameForDanmaku")
 					.define("invulFrameForDanmaku", true);
+			bossDanmakuSettlementMode = builder.comment("Boss danmaku settlement: SOFT_DECAY_BUCKET (Power-scaled hits with soft overflow decay) or LEGACY_COOLDOWN (existing cooldowns and single-hit cap).")
+					.translation("config.youkaishomecoming.common.danmaku_battle.bossDanmakuSettlementMode")
+					.defineEnum("bossDanmakuSettlementMode",
+							dev.xkmc.youkaishomecoming.content.entity.boss.BossDanmakuBucket.Mode.LEGACY_COOLDOWN);
+			bossDanmakuBucketMinIntervalTicks = builder.comment("Minimum tick interval between danmaku hits on a Boss in SOFT_DECAY_BUCKET mode (0 = no additional interval).")
+					.translation("config.youkaishomecoming.common.danmaku_battle.bossDanmakuBucketMinIntervalTicks")
+					.defineInRange("bossDanmakuBucketMinIntervalTicks", 2, 0, 20);
+			bossDanmakuBucketBurstSeconds = builder.comment("Burst capacity of the Boss danmaku DPS token bucket, measured in seconds of steady-state DPS.")
+					.translation("config.youkaishomecoming.common.danmaku_battle.bossDanmakuBucketBurstSeconds")
+					.defineInRange("bossDanmakuBucketBurstSeconds", 1.5, 0.25, 10.0);
+			bossDanmakuBucketOverflowRatio = builder.comment("Soft-decay damage ratio applied to incoming Boss danmaku damage exceeding currently available bucket tokens (0.0 = strict hard cap, 0.20 = 20% soft decay).")
+					.translation("config.youkaishomecoming.common.danmaku_battle.bossDanmakuBucketOverflowRatio")
+					.defineInRange("bossDanmakuBucketOverflowRatio", 0.20, 0.0, 1.0);
+			bossDanmakuBucketPowerScale = builder.comment("Additional Boss danmaku DPS budget multiplier per 1.0 player Power (0.25 = 1.0x at 0P, 2.0x at 4P).")
+					.translation("config.youkaishomecoming.common.danmaku_battle.bossDanmakuBucketPowerScale")
+					.defineInRange("bossDanmakuBucketPowerScale", 0.25, 0.0, 2.0);
 				danmakuBuffCostTicks = builder.comment("Buff duration (ticks) consumed per danmaku/laser shot when player has youkaified/fairy effect.")
 					.comment("Set to 0 to disable buff consumption. Hat bonus bypasses this cost.")
 					.translation("config.youkaishomecoming.common.danmaku_battle.danmakuBuffCostTicks")

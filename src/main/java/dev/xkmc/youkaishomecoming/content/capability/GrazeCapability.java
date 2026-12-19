@@ -797,6 +797,10 @@ public class GrazeCapability extends PlayerCapabilityTemplate<GrazeCapability> {
 			if (!EffectEventHandlers.canDanmakuCombat(player)) return true;
 			return false;
 		}
+		if (le instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter
+				&& shooter.hasBossDefense() && weak > 0) {
+			return false;
+		}
 		if (le instanceof Player target) {
 			return PvpDuelService.canFight(player, target);
 		}

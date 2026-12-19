@@ -29,6 +29,9 @@ import dev.xkmc.youkaishomecoming.content.spell.spellcard.LivingCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
+import dev.xkmc.youkaishomecoming.init.data.YHDamageTypes;
+import dev.xkmc.youkaishomecoming.content.entity.boss.BossDanmakuBucket;
+import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
@@ -45,6 +48,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -114,6 +118,9 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 
 	private int spellPhaseMaxHealth;
 	private float spellPhaseHealth;
+	private boolean bossDefense;
+	private int bossHurtCd = 1000;
+	private final BossDanmakuBucket danmakuBucket = new BossDanmakuBucket();
 	@Nullable
 	private ServerBossEvent bossEvent;
 	@Nullable
@@ -121,6 +128,47 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 
 	public ShooterEntity(EntityType<? extends LivingEntity> type, Level level) {
 		super(type, level);
+	}
+
+	public void setBossDefense(boolean value) {
+		this.bossDefense = value;
+	}
+
+	public boolean hasBossDefense() {
+		return this.bossDefense;
+	}
+
+	private int bossDamageCooldown(DamageSource source) {
+		if (BossDanmakuBucket.appliesTo(source)) {
+			return BossDanmakuBucket.minIntervalTicks();
+		}
+		if (!YHModConfig.COMMON.reimuExtraDamageCoolDown.get())
+			return 10;
+		if (source.getEntity() instanceof Player pl && pl.getAbilities().instabuild)
+			return 10;
+		if (source.is(YHDamageTypes.DANMAKU))
+			return 20;
+		if (source.is(DamageTypeTags.BYPASSES_COOLDOWN))
+			return 30;
+		return 50;
+	}
+
+	private static boolean bypassesBossDefense(DamageSource source) {
+		return source.is(DamageTypes.GENERIC_KILL) || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY);
+	}
+
+	private float clampBossDamage(DamageSource source, float amount) {
+		if (!bossDefense || bypassesBossDefense(source)) return amount;
+		if (BossDanmakuBucket.appliesTo(source)) {
+			float maximum = spellPhaseMaxHealth > 0 ? spellPhaseMaxHealth : getMaxHealth();
+			return danmakuBucket.settle(level().getGameTime(), maximum, 20, source, amount);
+		}
+		float maximum = spellPhaseMaxHealth > 0 ? spellPhaseMaxHealth : getMaxHealth();
+		float capped = Math.min(maximum / 20f, amount);
+		if (YHModConfig.COMMON.reimuDamageReduction.get() && !source.is(YHDamageTypes.DANMAKU_TYPE)) {
+			capped /= 5f;
+		}
+		return capped;
 	}
 
 	public void configureHitbox(float width, float height) {
@@ -263,19 +311,41 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 	}
 
 	@Override
+	public boolean isInvulnerableTo(DamageSource source) {
+		return hasCasterProtection(source) || super.isInvulnerableTo(source);
+	}
+
+	private boolean hasCasterProtection(DamageSource source) {
+		SpellRuntime runtime = getSpellRuntime();
+		return runtime != null && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+				&& runtime.isCasterInvulnerable(level().getGameTime());
+	}
+
+	@Override
 	public boolean hurt(DamageSource source, float amount) {
+		boolean checkBossCd = false;
 		if (!level().isClientSide()) {
 			Entity attacker = source.getEntity();
 			if (attacker == this || (attacker != null && attacker == getOwner())) {
 				return false;
 			}
-			SpellRuntime runtime = getSpellRuntime();
-			if (runtime != null && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
-					&& runtime.isCasterInvulnerable(level().getGameTime())) {
-				return false;
+			if (hasCasterProtection(source)) return false;
+			if (bossDefense && !bypassesBossDefense(source)) {
+				if (!(attacker instanceof LivingEntity)) return false;
+				if (bossHurtCd < bossDamageCooldown(source)) {
+					return false;
+				}
+				checkBossCd = true;
 			}
 		}
-		return super.hurt(source, amount);
+		boolean accepted = super.hurt(source, amount);
+		if (accepted && checkBossCd) {
+			bossHurtCd = 0;
+			if (BossDanmakuBucket.appliesTo(source) && hurtTime > 4) {
+				hurtTime = 4;
+			}
+		}
+		return accepted;
 	}
 
 	@Override
@@ -293,6 +363,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 				amount = getDamageAfterArmorAbsorb(source, amount);
 				amount = getDamageAfterMagicAbsorb(source, amount);
 				amount = ForgeHooks.onLivingDamage(this, source, amount);
+				amount = clampBossDamage(source, amount);
 				if (!Float.isFinite(amount) || amount <= 0) return;
 				getCombatTracker().recordDamage(source, amount);
 				gameEvent(GameEvent.ENTITY_DAMAGE);
@@ -316,6 +387,10 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 				hideBossBar();
 			}
 			return;
+		}
+		if (bossDefense) {
+			amount = clampBossDamage(source, amount);
+			if (!Float.isFinite(amount) || amount <= 0) return;
 		}
 		super.actuallyHurt(source, amount);
 		updateBossBar();
@@ -389,6 +464,14 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 	@Override
 	public int lifetime() {
 		return data.life();
+	}
+
+	@Override
+	public void aiStep() {
+		if (!level().isClientSide() && bossDefense && bossHurtCd < 1000) {
+			bossHurtCd++;
+		}
+		super.aiStep();
 	}
 
 	@Override
@@ -964,11 +1047,13 @@ public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntim
 	public void addAdditionalSaveData(CompoundTag nbt) {
 		super.addAdditionalSaveData(nbt);
 		ShooterFacing.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, facing).result().ifPresent(value -> nbt.put("Facing", value));
+		if (bossDefense) nbt.putBoolean("BossDefense", true);
 		nbt.put("auto-serial", Objects.requireNonNull(TagCodec.toTag(new CompoundTag(), this)));
 	}
 
 	public void readAdditionalSaveData(CompoundTag nbt) {
 		super.readAdditionalSaveData(nbt);
+		bossDefense = nbt.getBoolean("BossDefense");
 		if (nbt.contains("Facing")) {
 			ShooterFacing.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, nbt.get("Facing")).result().ifPresent(value -> {
 				facing = value;

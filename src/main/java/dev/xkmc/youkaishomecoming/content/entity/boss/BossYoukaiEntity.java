@@ -110,8 +110,12 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity {
 	private int hurtCD = 0;
 	private boolean hurtCall = false;
 	private boolean chaotic = false;
+	private final BossDanmakuBucket danmakuBucket = new BossDanmakuBucket();
 
 	protected int getCD(DamageSource source) {
+		if (BossDanmakuBucket.appliesTo(source)) {
+			return BossDanmakuBucket.minIntervalTicks();
+		}
 		if (!YHModConfig.COMMON.reimuExtraDamageCoolDown.get())
 			return 10;
 		if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY))
@@ -157,11 +161,20 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity {
 				return false;
 			}
 		}
-		hurtCD = 0;
+		boolean softDecay = BossDanmakuBucket.appliesTo(source);
+		if (!softDecay) hurtCD = 0;
+		boolean previousHurtCall = hurtCall;
 		hurtCall = true;
-		boolean ans = super.hurt(source, amount);
-		hurtCall = false;
-		return ans;
+		try {
+			boolean accepted = super.hurt(source, amount);
+			if (accepted && softDecay) {
+				hurtCD = 0;
+				hurtTime = Math.min(hurtTime, 4);
+			}
+			return accepted;
+		} finally {
+			hurtCall = previousHurtCall;
+		}
 	}
 
 	@Override
@@ -208,6 +221,9 @@ public class BossYoukaiEntity extends GeneralYoukaiEntity {
 			}
 		}
 		int reduction = damageLimit();
+		if (BossDanmakuBucket.appliesTo(source)) {
+			return danmakuBucket.settle(level().getGameTime(), getMaxHealth(), reduction, source, amount);
+		}
 		float ans = Math.min(getMaxHealth() / reduction, amount);
 		if (YHModConfig.COMMON.reimuDamageReduction.get() && !source.is(YHDamageTypes.DANMAKU_TYPE))
 			ans /= nonDanmakuReduction();

@@ -5,6 +5,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
+import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 
 /** Timed boss protection for declarations; never grants invulnerability to a player or a proxy owner. */
 public record SetInvulnerableAction(NumberProvider duration) implements SpellAction {
@@ -19,12 +21,16 @@ public record SetInvulnerableAction(NumberProvider duration) implements SpellAct
 			ctx.runtime().setCasterInvulnerability(preview.getYsmPresentationTime(), durationTicks(ctx));
 			return;
 		}
-		if (!(ctx.self() instanceof YoukaiEntity youkai) || youkai.level().isClientSide()) return;
-		var runtime = youkai.getSpellRuntime();
+		if (ctx.self().level().isClientSide()) return;
+		if (!(ctx.self() instanceof YoukaiEntity)
+				&& !(ctx.self() instanceof ShooterEntity shooter && shooter.hasBossDefense() && shooter.isBossHost())) {
+			return;
+		}
+		var runtime = ((SpellRuntimeHost) ctx.self()).getSpellRuntime();
 		if (runtime == null) return;
 		// A child pattern also protects the same boss, with lifetime owned by its
 		// main spell. Replacing or resetting that spell drops the protection.
-		runtime.setCasterInvulnerability(youkai.level().getGameTime(), durationTicks(ctx));
+		runtime.setCasterInvulnerability(ctx.self().level().getGameTime(), durationTicks(ctx));
 	}
 
 	private int durationTicks(SpellContext ctx) {

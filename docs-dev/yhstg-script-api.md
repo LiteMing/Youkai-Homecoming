@@ -512,3 +512,17 @@ See [implementation and validation](danmaku-protection-and-floating-0.38.0.md).
 ### TimeClock 4.8 compatibility
 
 The virtual projectile tick schedulers use the optional TimeClock clock and pause policy. The client uses the same tick interval for billboard, YSM, regular model, and collision box visuals. Render interpolation ends at the next simulation tick, including when a fractional virtual tick rate crosses a boundary between game ticks. Exempt virtual projectiles use the raw client frame, and global slowdown interpolation stays monotonic within each movement segment while the rate changes. World-tracked projectiles stay on the ordinary entity path.
+
+## 静止战斗 AI 与独立 Boss 发射器
+
+- `/yhflight ai <targets> static` 和 `YHFlight.setCombatAiMode(entity, "static")`
+  禁用妖怪自身的战斗追击、近战和躲弹移动。它继续使用现有选敌及符卡。显式飞行航线、同伴飞行、
+  符卡控制的位移、重力和战败坠落均保留。空中待机由场景作者显式设置重力。
+- `StageWaveRuntime.spawnShooterSpell` 原签名仍可用。新增重载可在 `bossBar` 后传入
+  `bossDefense`。DynamicStage 的等价字段为 `boss_defense`，默认 `false`。仅显示
+  `boss_bar` 不会启用防御，旧脚本和旧发射器存档的防御规则保持原样。
+- `bossDanmakuSettlementMode` 默认为 `LEGACY_COOLDOWN`。选择
+  `SOFT_DECAY_BUCKET` 后，原生 Boss 和主动开启 Boss 防御的 Shooter 使用共享预算。
+  只有同时位于 YH 弹幕标签和原版 `bypasses_cooldown` 标签里的伤害使用此路径。
+  火力影响单次命中的预算换算，预算在同一个 Boss 上共享。溢出仍按配置比例结算。
+  最小间隔设为零时允许同一游戏刻多次结算。符卡无敌和原有弹幕保护继续生效。

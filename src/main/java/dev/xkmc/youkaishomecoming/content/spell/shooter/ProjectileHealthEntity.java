@@ -51,6 +51,15 @@ public abstract class ProjectileHealthEntity extends BaseHealthEntity {
 	}
 
 	protected void projectileMove() {
+		if (level().isClientSide() && lerpSteps > 0) {
+			// Move toward the latest server position once. Predict only on ticks
+			// without a correction so velocity is not added to a corrected step.
+			double weight = 1.0 / lerpSteps--;
+			setPos(Mth.lerp(weight, getX(), lerpX), Mth.lerp(weight, getY(), lerpY), Mth.lerp(weight, getZ(), lerpZ));
+			setYRot(getYRot() + (float) (Mth.wrapDegrees(lerpYRot - getYRot()) * weight));
+			setXRot((float) Mth.lerp(weight, getXRot(), lerpXRot));
+			return;
+		}
 		ProjectileMovement movement = updateVelocity(getDeltaMovement(), position());
 		Vec3 destination = position().add(movement.vec());
 		// Forge setPos synchronously loads the destination chunk for world entities.

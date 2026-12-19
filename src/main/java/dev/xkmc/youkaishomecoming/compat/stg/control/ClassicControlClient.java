@@ -216,11 +216,13 @@ public final class ClassicControlClient {
 	public static boolean shouldRenderFocusHitbox() {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null || minecraft.screen != null || minecraft.options.hideGui) return false;
+		// Camera mods can detach the actual view while leaving CameraType at first person.
+		var camera = minecraft.gameRenderer.getMainCamera();
+		if (!camera.isDetached() && camera.getEntity() == minecraft.player) return false;
 		if (CombatFlightClient.usesManualFlight(minecraft.player)) {
 			return CombatFlightClient.isLowSpeed(minecraft, minecraft.player);
 		}
-		// Camera mods can detach the actual view while leaving CameraType at first person.
-		return minecraft.gameRenderer.getMainCamera().isDetached() && isFocusHeld();
+		return isFocusHeld();
 	}
 
 	public static boolean isEnabled() {

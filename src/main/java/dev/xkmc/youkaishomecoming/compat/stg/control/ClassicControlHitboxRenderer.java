@@ -25,12 +25,14 @@ public final class ClassicControlHitboxRenderer {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null) return;
 		var player = minecraft.player;
-		Vec3 camera = event.getCamera().getPosition();
+		var camera = event.getCamera();
+		if (!camera.isDetached() && camera.getEntity() == player) return;
+		Vec3 cameraPos = camera.getPosition();
 		float partialTick = event.getPartialTick();
 		SpellCircleOverlay.deferOverlay(player, event.getPoseStack(), (pose, buffers) -> {
 			var hitboxType = ClientDanmakuCache.danmakuHitboxRenderType();
 			ClientDanmakuCache.renderPlayerDanmakuHitbox(pose, buffers.getBuffer(hitboxType),
-					player, camera.x, camera.y, camera.z, partialTick);
+					player, cameraPos.x, cameraPos.y, cameraPos.z, partialTick);
 			ClientDanmakuCache.endHitboxBatch(buffers);
 		});
 	}

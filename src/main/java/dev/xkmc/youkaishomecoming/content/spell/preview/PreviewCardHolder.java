@@ -108,6 +108,12 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	private Vec3 targetBoxSize = PreviewTarget.getRememberedBoxSize();
 	/** Real target velocity for aim-lead spells (updated by setTargetPos diff or pilot). */
 	private Vec3 targetVelocity = Vec3.ZERO;
+	/** When false, skip preview target/block hit probing (used by external in-world stage previews). */
+	private boolean targetCollisionsEnabled = true;
+
+	public void setTargetCollisionsEnabled(boolean enabled) {
+		this.targetCollisionsEnabled = enabled;
+	}
 
 	/** Current action index being executed — set by SpellRuntime during tick, used to tag spawned danmaku. */
 	private int currentSpawningActionIndex = -1;
@@ -386,7 +392,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 			pendingEntities.clear();
 		}
 		ticking = false;
-		detectTargetHits();
+		if (targetCollisionsEnabled) {
+			detectTargetHits();
+		}
 	}
 
 	private void detectTargetHits() {

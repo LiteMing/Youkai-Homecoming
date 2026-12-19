@@ -797,7 +797,10 @@ public class OrthographicViewport {
 		ProjectileRenderHelper.flushPreviewQueue(buffer);
 		buffer.endBatch();
 
-		// 10.5. Render highlight overlay for selected action's danmaku (axis cross at centroid)
+		// 10.5. Render Shooter trajectory preview & highlight overlay
+		if (scene.isShowShooterTrails()) {
+			renderShooterTrails(poseStack, scene);
+		}
 		if (highlightedActionIndex >= 0) {
 			renderHighlightOverlay(poseStack, scene, highlightedActionIndex, partialTick);
 		}
@@ -936,6 +939,10 @@ public class OrthographicViewport {
 		// 14. Flush
 		ProjectileRenderHelper.flushPreviewQueue(buffer);
 		buffer.endBatch();
+
+		if (scene.isShowShooterTrails()) {
+			renderShooterTrails(poseStack, scene);
+		}
 
 		// 15. Cleanup
 		dispatcher.setRenderShadow(true);
@@ -1372,6 +1379,54 @@ public class OrthographicViewport {
 	 * Render highlight indicators for danmaku belonging to the selected action.
 	 * Draws an axis cross at the centroid of highlighted entities.
 	 */
+	private void renderShooterTrails(PoseStack poseStack, VirtualSpellScene scene) {
+		var trails = scene.getShooterTrailsForRender();
+		if (trails.isEmpty()) return;
+		var tesselator = Tesselator.getInstance();
+		var builder = tesselator.getBuilder();
+		Matrix4f mat = poseStack.last().pose();
+
+		RenderSystem.setShader(GameRenderer::getPositionColorShader);
+		RenderSystem.lineWidth(2.0f);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+
+		builder.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+		boolean any = false;
+		for (var path : trails) {
+			int n = path.size();
+			if (n < 2) continue;
+			for (int i = 0; i < n - 1; i++) {
+				Vec3 a = path.get(i);
+				Vec3 b = path.get(i + 1);
+				float t = i / (float) (n - 1);
+				// Bright cyan at spawn -> vivid sky/gold tint toward end so direction is obvious
+				float r = 0.20f + 0.65f * t;
+				float g = 0.95f - 0.15f * t;
+				float bl = 1.0f - 0.40f * t;
+				builder.vertex(mat, (float) a.x, (float) a.y, (float) a.z).color(r, g, bl, 0.92f).endVertex();
+				builder.vertex(mat, (float) b.x, (float) b.y, (float) b.z).color(r, g, bl, 0.92f).endVertex();
+				any = true;
+			}
+			// Small cross marker at Shooter spawn origin
+			Vec3 s = path.get(0);
+			float d = 0.22f;
+			builder.vertex(mat, (float) s.x - d, (float) s.y, (float) s.z).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+			builder.vertex(mat, (float) s.x + d, (float) s.y, (float) s.z).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+			builder.vertex(mat, (float) s.x, (float) s.y - d, (float) s.z).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+			builder.vertex(mat, (float) s.x, (float) s.y + d, (float) s.z).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+			builder.vertex(mat, (float) s.x, (float) s.y, (float) s.z - d).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+			builder.vertex(mat, (float) s.x, (float) s.y, (float) s.z + d).color(0.3f, 1.0f, 1.0f, 0.95f).endVertex();
+		}
+		if (any) {
+			tesselator.end();
+		} else {
+			builder.end().release();
+		}
+		RenderSystem.lineWidth(1.0f);
+		RenderSystem.disableBlend();
+	}
+
 	private void renderHighlightOverlay(PoseStack poseStack, VirtualSpellScene scene, int actionIndex, float partialTick) {
 		var tesselator = Tesselator.getInstance();
 		var builder = tesselator.getBuilder();

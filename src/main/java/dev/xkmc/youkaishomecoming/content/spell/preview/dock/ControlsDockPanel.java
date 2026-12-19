@@ -165,6 +165,12 @@ public class ControlsDockPanel implements DockPanel {
 			scene.togglePilotDebugOverlay();
 			rebuildCallback.run();
 		});
+		if (scene.hasShooterAction()) {
+			bx = addButton(bx, row1Y, 44, scene.isShowShooterTrails() ? "Trails:ON" : "Trails", btn -> {
+				scene.toggleShooterTrails();
+				rebuildCallback.run();
+			});
+		}
 		bx += 8;
 		addSpellControls(bx, row1Y, false);
 
@@ -349,6 +355,10 @@ public class ControlsDockPanel implements DockPanel {
 		}, true));
 		entries.add(new MenuEntry(viewport.isShowTargetMarker() ? "Target Marker: ON" : "Target Marker: OFF", () -> {
 			viewport.setShowTargetMarker(!viewport.isShowTargetMarker());
+			rebuildCallback.run();
+		}, true));
+		entries.add(new MenuEntry(scene.isShowShooterTrails() ? "Shooter Trails: ON" : "Shooter Trails: OFF", () -> {
+			scene.toggleShooterTrails();
 			rebuildCallback.run();
 		}, true));
 		openActionMenu(anchor, entries);

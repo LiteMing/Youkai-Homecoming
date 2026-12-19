@@ -67,6 +67,17 @@ public class VirtualSpellScene {
 	private long lastPilotNanos = 0;
 	private boolean pilotDebugOverlay = true;
 
+	// --- Shooter trajectory preview (defaults ON whenever the spell contains SpawnShooterAction) ---
+	private static final int MAX_SHOOTER_TRAILS = 64;
+	private static final int MAX_TRAIL_POINTS = 320;
+	private static final int STATIC_PREVIEW_BAKE_TICKS = 120;
+	@org.jetbrains.annotations.Nullable
+	private Boolean shooterTrailsOverride = null;
+	private final java.util.IdentityHashMap<dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity, java.util.List<Vec3>> liveShooterTrails = new java.util.IdentityHashMap<>();
+	private java.util.List<java.util.List<Vec3>> bakedStaticTrails = java.util.List.of();
+	private int bakedStaticHash = 0;
+	private boolean bakedStaticReady = false;
+
 	public static final float[] SPEED_OPTIONS = {0.25f, 0.5f, 1.0f, 2.0f, 4.0f};
 	public static final float[] DISTANCE_OPTIONS = {8f, 16f, 32f, 64f};
 	public static final float[] HP_OPTIONS = {1.0f, 0.75f, 0.5f, 0.25f};
@@ -136,6 +147,7 @@ public class VirtualSpellScene {
 		}
 		runtime.tick(holder);
 		holder.tick();
+		recordLiveShooterTrails();
 		triggerPreviewDamageIfDue();
 		// Safety: auto-pause if entity count exceeds limit
 		if (holder.isSafetyTripped()) {
@@ -372,6 +384,7 @@ public class VirtualSpellScene {
 		observedProvider.clear();
 		lastPilotNanos = 0;
 		damageIntervalTicks = 0;
+		clearShooterTrails();
 		notifyStateChanged();
 	}
 
@@ -390,6 +403,7 @@ public class VirtualSpellScene {
 		pilot.reset();
 		pilotAnchor = holder.getTargetFeetPos();
 		damageIntervalTicks = 0;
+		clearShooterTrails();
 	}
 
 	public boolean isPlaying() {
@@ -571,7 +585,150 @@ public class VirtualSpellScene {
 		bindRuntime(this.runtime);
 		this.runtime.setPhasePreviewLock(definition.entryPhase);
 		damageIntervalTicks = 0;
+		shooterTrailsOverride = null;
+		clearShooterTrails();
 		notifyStateChanged();
+	}
+
+	// --- Shooter trajectory preview helpers ---
+
+	public boolean hasShooterAction() {
+		if (definition == null || definition.phases == null) return false;
+		for (var phase : definition.phases.values()) {
+			if (containsShooter(phase.onEnter) || containsShooter(phase.onTick)
+					|| containsShooter(phase.onExit) || containsShooter(phase.onDamage)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean containsShooter(java.util.List<dev.xkmc.youkaishomecoming.content.spell.action.SpellAction> actions) {
+		if (actions == null) return false;
+		for (var action : actions) {
+			if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpawnShooterAction) {
+				return true;
+			}
+			if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpellActions.ConditionalAction cond) {
+				if (containsShooter(cond.ifTrue()) || containsShooter(cond.ifFalse())) return true;
+			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpellActions.SequenceAction seq) {
+				if (containsShooter(seq.actions())) return true;
+			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.BurstAction burst) {
+				if (containsShooter(burst.body())) return true;
+			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.DelayAction delay) {
+				if (containsShooter(delay.body())) return true;
+			}
+		}
+		return false;
+	}
+
+	public boolean isShowShooterTrails() {
+		return shooterTrailsOverride != null ? shooterTrailsOverride : hasShooterAction();
+	}
+
+	public void setShowShooterTrails(boolean show) {
+		shooterTrailsOverride = show;
+		if (!show) {
+			liveShooterTrails.clear();
+		}
+	}
+
+	public void toggleShooterTrails() {
+		setShowShooterTrails(!isShowShooterTrails());
+	}
+
+	private void clearShooterTrails() {
+		liveShooterTrails.clear();
+		bakedStaticTrails = java.util.List.of();
+		bakedStaticReady = false;
+	}
+
+	private void recordLiveShooterTrails() {
+		if (!isShowShooterTrails()) return;
+		var entities = holder.getLocalEntities();
+		for (int i = 0, size = entities.size(); i < size; i++) {
+			if (entities.get(i) instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter) {
+				var trail = liveShooterTrails.get(shooter);
+				if (trail == null) {
+					if (liveShooterTrails.size() >= MAX_SHOOTER_TRAILS) continue;
+					trail = new java.util.ArrayList<>(64);
+					liveShooterTrails.put(shooter, trail);
+				}
+				if (trail.size() >= MAX_TRAIL_POINTS) continue;
+				Vec3 pos = shooter.position().add(0, shooter.getBbHeight() * 0.5, 0);
+				if (trail.isEmpty() || trail.get(trail.size() - 1).distanceToSqr(pos) > 0.04) {
+					trail.add(pos);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Returns Shooter trajectory polylines for viewport rendering: live recorded trails once
+	 * playback begins, or a lightweight pre-baked lookahead at tick 0 so authors immediately
+	 * see Shooter paths upon opening a Shooter spell.
+	 */
+	public java.util.Collection<java.util.List<Vec3>> getShooterTrailsForRender() {
+		if (!isShowShooterTrails()) return java.util.List.of();
+		if (!liveShooterTrails.isEmpty() || runtime.getTotalTick() > 0) {
+			return liveShooterTrails.values();
+		}
+		if (!hasShooterAction()) return java.util.List.of();
+		int sig = System.identityHashCode(definition)
+				^ java.util.Objects.hash(holder.getCasterCenter(), holder.getTargetCenter(), runtime.getCurrentPhaseId());
+		if (!bakedStaticReady || bakedStaticHash != sig) {
+			bakedStaticTrails = bakeStaticShooterTrails();
+			bakedStaticHash = sig;
+			bakedStaticReady = true;
+		}
+		return bakedStaticTrails;
+	}
+
+	private java.util.List<java.util.List<Vec3>> bakeStaticShooterTrails() {
+		Level level = Minecraft.getInstance().level;
+		if (level == null) return java.util.List.of();
+		PreviewCardHolder simHolder = new PreviewCardHolder(level);
+		simHolder.setTargetCollisionsEnabled(false);
+		simHolder.random().setSeed(definition.id.hashCode() * 31L + 17L);
+		simHolder.setCasterCenter(holder.getCasterCenter());
+		simHolder.setTargetCenter(holder.getTargetCenter());
+		simHolder.setTargetVelocity(Vec3.ZERO);
+		SpellRuntime simRuntime = new SpellRuntime(definition);
+		simHolder.setRuntimeSupplier(() -> simRuntime);
+		var phaseLock = runtime.getCurrentPhaseId();
+		if (phaseLock != null) {
+			simRuntime.setPhasePreviewLock(phaseLock);
+		}
+		var tracks = new java.util.IdentityHashMap<dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity, java.util.List<Vec3>>();
+		try {
+			for (int t = 0; t < STATIC_PREVIEW_BAKE_TICKS; t++) {
+				simRuntime.tick(simHolder);
+				simHolder.tick();
+				var entities = simHolder.getLocalEntities();
+				for (int i = 0, size = entities.size(); i < size; i++) {
+					if (entities.get(i) instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter) {
+						var pts = tracks.get(shooter);
+						if (pts == null) {
+							if (tracks.size() >= MAX_SHOOTER_TRAILS) continue;
+							pts = new java.util.ArrayList<>(64);
+							tracks.put(shooter, pts);
+						}
+						Vec3 p = shooter.position().add(0, shooter.getBbHeight() * 0.5, 0);
+						if (pts.isEmpty() || pts.get(pts.size() - 1).distanceToSqr(p) > 0.04) {
+							pts.add(p);
+						}
+					}
+				}
+				if (simHolder.getEntityCount() > 2500) break;
+			}
+		} catch (RuntimeException ignored) {
+		} finally {
+			simHolder.releaseYsmPreviews();
+			dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentationBridge.forgetPreview(simHolder.getFakeCaster());
+			dev.xkmc.youkaishomecoming.compat.ysm.YsmClientPresentation.forgetPreview(simHolder.getFakeCaster());
+			simHolder.clear();
+		}
+		return new java.util.ArrayList<>(tracks.values());
 	}
 
 	// Accessors

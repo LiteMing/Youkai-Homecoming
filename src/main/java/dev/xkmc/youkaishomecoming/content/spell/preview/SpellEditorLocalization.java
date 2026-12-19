@@ -178,6 +178,9 @@ public final class SpellEditorLocalization {
 		if (text.startsWith("Target Marker: ")) {
 			return italic + prefix + "目标标记: " + t(text.substring("Target Marker: ".length()));
 		}
+		if (text.startsWith("Shooter Trails: ")) {
+			return italic + prefix + "发射器轨迹: " + t(text.substring("Shooter Trails: ".length()));
+		}
 		if (text.startsWith("Ground: ")) {
 			return italic + prefix + "在地面: " + t(text.substring("Ground: ".length()));
 		}
@@ -785,6 +788,8 @@ public final class SpellEditorLocalization {
 			Map.entry("Caster HP", "施法者 HP"),
 			Map.entry("Viewport Range", "视口范围"),
 			Map.entry("Markers", "标记"),
+			Map.entry("Trails:ON", "轨迹:开"),
+			Map.entry("Trails", "轨迹"),
 			Map.entry("Target State", "目标状态"),
 			Map.entry("Target HP", "目标 HP"),
 			Map.entry("Target Height", "目标高度"),

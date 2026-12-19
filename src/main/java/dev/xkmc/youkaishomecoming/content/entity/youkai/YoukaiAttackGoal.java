@@ -6,19 +6,28 @@ import net.minecraft.world.entity.ai.goal.Goal;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 public class YoukaiAttackGoal<T extends YoukaiEntity> extends Goal {
 
 	protected final T youkai;
 	private int meleeTime;
 	private int shootTime;
+	private final BooleanSupplier stationary;
+	private boolean priorNoGravity;
 
 	public YoukaiAttackGoal(T youkai) {
+		this(youkai, () -> false);
+	}
+
+	public YoukaiAttackGoal(T youkai, BooleanSupplier stationary) {
 		this.youkai = youkai;
+		this.stationary = stationary;
 		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
 	}
 
 	public boolean canUse() {
+		if (stationary.getAsBoolean()) return false;
 		LivingEntity livingentity = youkai.getTarget();
 		return livingentity != null && livingentity.isAlive() && youkai.canAttack(livingentity);
 	}
@@ -27,12 +36,19 @@ public class YoukaiAttackGoal<T extends YoukaiEntity> extends Goal {
 		meleeTime = 10;
 		shootTime = 20;
 		youkai.setAggressive(true);
+		priorNoGravity = youkai.isNoGravity();
 		youkai.setFlying();
 	}
 
 	public void stop() {
 		youkai.setAggressive(false);
-		youkai.setWalking();
+		if (!stationary.getAsBoolean()) {
+			youkai.setWalking();
+		} else if (!youkai.isFlightControlled() && !youkai.isSpellMovementControlled()
+				&& !youkai.isSleeping() && !youkai.isBeaten()) {
+			youkai.setWalking();
+			youkai.setNoGravity(priorNoGravity);
+		}
 	}
 
 	public boolean requiresUpdateEveryTick() {

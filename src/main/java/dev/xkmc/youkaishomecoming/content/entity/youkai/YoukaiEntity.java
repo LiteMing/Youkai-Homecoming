@@ -733,7 +733,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 			if ((tickCount & 15) == 0) {
 				syncSpellState();
 			}
-			if (!isSleeping() && !hasEffect(YHEffects.BEATEN.get()) && !isFlightControlled() && !isSpellMovementControlled()) {
+			if (!isSleeping() && !hasEffect(YHEffects.BEATEN.get()) && !isFlightControlled() && !isSpellMovementControlled()
+					&& !(this instanceof GeneralYoukaiEntity g && g.isStaticCombatAi())) {
 				dodgePilot.tick(this);
 			}
 		}
@@ -983,7 +984,8 @@ public abstract class YoukaiEntity extends PathfinderMob
 
 	protected void customServerAiStep() {
 		LivingEntity target = this.getTarget();
-		if (!isFlightControlled() && !isSpellMovementControlled() && target != null && this.canAttack(target) && moveControl == flyCtrl) {
+		if (!isFlightControlled() && !isSpellMovementControlled() && target != null && this.canAttack(target) && moveControl == flyCtrl
+				&& !(this instanceof GeneralYoukaiEntity general && general.isStaticCombatAi())) {
 			boolean tooHigh = tooHigh();
 			int expectedHeight = tooHigh ? 0 : ATTEMPT_ABOVE;
 			double low = -0.5;

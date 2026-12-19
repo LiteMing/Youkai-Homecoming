@@ -32,7 +32,7 @@ public final class YHFlightApi {
 				: ((GeneralYoukaiEntity) entity).flightGoal().statusJson();
 	}
 
-	/** Explicit per-entity combat AI selection ("legacy" | "flight" | "default") for GeneralYoukai/Boss actors. */
+	/** Explicit per-entity combat AI selection ("legacy" | "flight" | "static" | "default") for GeneralYoukai/Boss actors. */
 	public static boolean setCombatAiMode(Entity entity, String mode) {
 		if (!(entity instanceof GeneralYoukaiEntity youkai) || entity.level().isClientSide()
 				|| entity.getServer() == null || !entity.getServer().isSameThread()) {
@@ -42,12 +42,13 @@ public final class YHFlightApi {
 		return true;
 	}
 
-	/** Returns the effective combat AI mode ("legacy" or "flight") for a GeneralYoukai/Boss actor. */
+	/** Returns the effective combat AI mode ("legacy", "flight", or "static") for a GeneralYoukai/Boss actor. */
 	public static String getCombatAiMode(Entity entity) {
 		if (!(entity instanceof GeneralYoukaiEntity youkai) || entity.level().isClientSide()
 				|| entity.getServer() == null || !entity.getServer().isSameThread()) {
 			throw new IllegalArgumentException("Combat AI mode requires a GeneralYoukai/Boss on the server thread");
 		}
+		if (youkai.isStaticCombatAi()) return "static";
 		return youkai.usesLegacyCombatAi() ? "legacy" : "flight";
 	}
 

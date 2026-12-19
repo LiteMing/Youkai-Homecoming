@@ -199,6 +199,7 @@ public final class FlightGoalTest {
 		testAuthoredRoutePacing(level);
 		testGroundedRouteTakeoff(level);
 		testMasterSparkMovement(level);
+		testStationaryCombatMode(level);
 		testMarisaMigration(level);
 		testMirrorSparkLifecycle(level);
 		testFacing(level);
@@ -441,6 +442,35 @@ public final class FlightGoalTest {
 		check("nonreciprocal vertical pursuit remains responsive", Math.abs(actor.getY() - actor.enemy.getY()
 				- YHModConfig.COMMON.flightCombatHeight.get()) < 2);
 		goal.stop();
+	}
+
+	private static void testStationaryCombatMode(TestLevel level) throws Exception {
+		var actor = actor(level, Vec3.ZERO);
+		actor.enemy = actor(level, new Vec3(32, 0, 0));
+		actor.registerCombatGoalsForTest(true);
+		var route = actor.flightGoal();
+		check("normal combat can choose automatic flight", route.canUse());
+		actor.setNoGravity(true);
+		actor.velocity = new Vec3(.25, .5, -.1);
+		actor.claimSpellMovement();
+		var scriptedVelocity = actor.velocity;
+		actor.setCombatAiMode(GeneralYoukaiEntity.CombatAiMode.parse("static"));
+		check("static preserves an authored spell move and existing gravity", actor.velocity.equals(scriptedVelocity)
+				&& actor.isNoGravity() && actor.isSpellMovementControlled());
+		check("static does not start automatic combat flight", !route.canUse());
+		var attack = new YoukaiAttackGoal<>(actor, actor::isStaticCombatAi);
+		check("static does not start legacy attacks", !attack.canUse());
+		advance(actor);
+		route.activate("static-test", new FlightRouteRequest(Level.OVERWORLD.location(), List.of(new Vec3(32, 4, 0)), SETTINGS));
+		check("static permits explicit flight routes", route.hasRoute() && route.canUse());
+		actor.setCombatAiMode(GeneralYoukaiEntity.CombatAiMode.FLIGHT);
+		check("leaving static preserves gravity and the route", actor.isNoGravity() && route.hasRoute());
+		actor.beaten = true;
+		actor.setNoGravity(false);
+		actor.setCombatAiMode(GeneralYoukaiEntity.CombatAiMode.STATIC);
+		check("selecting static does not suspend a defeated caster", !actor.isNoGravity());
+		route.checkLifecycle();
+		check("beaten still cancels explicit routes", !route.hasRoute());
 	}
 
 	private static void testMarisaMigration(TestLevel level) throws Exception {

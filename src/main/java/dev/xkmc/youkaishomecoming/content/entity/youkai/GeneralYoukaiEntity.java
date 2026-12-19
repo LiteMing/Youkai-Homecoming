@@ -34,15 +34,16 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 	public static final String COMBAT_AI_MODE_TAG = "CombatAiMode";
 
 	public enum CombatAiMode {
-		DEFAULT, LEGACY, FLIGHT;
+		DEFAULT, LEGACY, FLIGHT, STATIC;
 
 		public static CombatAiMode parse(String raw) {
 			if (raw == null || raw.isBlank()) return DEFAULT;
 			return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
 				case "legacy" -> LEGACY;
 				case "flight" -> FLIGHT;
+				case "static" -> STATIC;
 				case "default" -> DEFAULT;
-				default -> throw new IllegalArgumentException("Unknown combat AI mode: " + raw + " (use legacy, flight, or default)");
+				default -> throw new IllegalArgumentException("Unknown combat AI mode: " + raw + " (use legacy, flight, static, or default)");
 			};
 		}
 	}
@@ -57,8 +58,12 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 
 	public CombatAiMode getCombatAiMode() { return combatAiMode; }
 
+	public boolean isStaticCombatAi() {
+		return combatAiMode == CombatAiMode.STATIC;
+	}
+
 	public boolean usesLegacyCombatAi() {
-		if (combatAiMode == CombatAiMode.LEGACY) return true;
+		if (combatAiMode == CombatAiMode.LEGACY || combatAiMode == CombatAiMode.STATIC) return true;
 		if (combatAiMode == CombatAiMode.FLIGHT) return false;
 		try {
 			return dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON.flightDefaultLegacyCombatAi.get();
@@ -74,6 +79,11 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 		boolean nowLegacy = usesLegacyCombatAi();
 		if (!wasLegacy && nowLegacy && flightGoal != null && !flightGoal.hasRoute()) {
 			stopFlightGoal();
+		}
+		if (isStaticCombatAi() && !isFlightControlled() && !isSpellMovementControlled()
+				&& !isBeaten() && !isSleeping()) {
+			getNavigation().stop();
+			resetFlightDodge();
 		}
 	}
 
@@ -95,7 +105,10 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 		super.registerGoals();
 		registerCombatGoals();
 		goalSelector.addGoal(6, new FloatGoal(this));
-		goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8));
+		goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.8) {
+			@Override public boolean canUse() { return !isStaticCombatAi() && super.canUse(); }
+			@Override public boolean canContinueToUse() { return !isStaticCombatAi() && super.canContinueToUse(); }
+		});
 		goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 24));
 		goalSelector.addGoal(8, new RandomLookAroundGoal(this));
 		targetSelector.addGoal(1, new MultiHurtByTargetGoal(this, GeneralYoukaiEntity.class));
@@ -115,10 +128,10 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 			goalSelector.addGoal(4, companionGoal);
 			goalSelector.addGoal(5, flightGoal);
 			// Retain legacy attack goal as fallback when per-entity or config mode selects LEGACY AI.
-			goalSelector.addGoal(6, new YoukaiAttackGoal<>(this));
+			goalSelector.addGoal(6, new YoukaiAttackGoal<>(this, this::isStaticCombatAi));
 		} else {
 			goalSelector.addGoal(3, flightGoal);
-			goalSelector.addGoal(4, new YoukaiAttackGoal<>(this));
+			goalSelector.addGoal(4, new YoukaiAttackGoal<>(this, this::isStaticCombatAi));
 			goalSelector.addGoal(5, companionGoal);
 		}
 	}
@@ -132,6 +145,16 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 	public boolean shouldHurt(LivingEntity le) {
 		if (shouldIgnore(le)) return false;
 		return super.shouldHurt(le) || wouldAttack(le);
+	}
+
+	@Override
+	protected void customServerAiStep() {
+		LivingEntity target = getTarget();
+		if (isStaticCombatAi() && target != null
+				&& !isFlightControlled() && !isSpellMovementControlled() && !isSleeping() && !isBeaten()) {
+			getLookControl().setLookAt(target, 10.0F, 10.0F);
+		}
+		super.customServerAiStep();
 	}
 
 	@Override

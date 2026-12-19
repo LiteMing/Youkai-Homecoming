@@ -154,6 +154,7 @@ public class YHCommands {
 						.then(argument("target", EntityArgument.entity())
 								.then(literal("legacy").executes(ctx -> setFlightCombatAi(ctx, "legacy")))
 								.then(literal("flight").executes(ctx -> setFlightCombatAi(ctx, "flight")))
+								.then(literal("static").executes(ctx -> setFlightCombatAi(ctx, "static")))
 								.then(literal("default").executes(ctx -> setFlightCombatAi(ctx, "default")))
 								.then(literal("status").executes(ctx -> showFlightCombatAi(ctx))))));
 		event.getDispatcher().register(literal("danmaku")				.requires(e -> e.hasPermission(2))
@@ -936,7 +937,7 @@ public class YHCommands {
 		}
 		var mode = dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity.CombatAiMode.parse(rawMode);
 		youkai.setCombatAiMode(mode);
-		String effective = youkai.usesLegacyCombatAi() ? "legacy" : "flight";
+		String effective = youkai.isStaticCombatAi() ? "static" : (youkai.usesLegacyCombatAi() ? "legacy" : "flight");
 		ctx.getSource().sendSuccess(() -> Component.translatable("commands.youkaishomecoming.flight_ai.set",
 				target.getDisplayName(), rawMode, effective), true);
 		return 1;
@@ -950,7 +951,7 @@ public class YHCommands {
 			return 0;
 		}
 		String configured = youkai.getCombatAiMode().name().toLowerCase(java.util.Locale.ROOT);
-		String effective = youkai.usesLegacyCombatAi() ? "legacy" : "flight";
+		String effective = youkai.isStaticCombatAi() ? "static" : (youkai.usesLegacyCombatAi() ? "legacy" : "flight");
 		ctx.getSource().sendSuccess(() -> Component.translatable("commands.youkaishomecoming.flight_ai.status",
 				target.getDisplayName(), configured, effective), false);
 		return 1;

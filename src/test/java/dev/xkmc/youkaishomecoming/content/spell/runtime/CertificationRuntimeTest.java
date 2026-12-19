@@ -153,6 +153,7 @@ public final class CertificationRuntimeTest {
 		scene.set("runtime", new SpellRuntime(definition));
 		scene.set("pilot", new DodgePilot(PilotProfile.ENHANCED));
 		scene.set("observedProvider", new ObservedMotionProvider());
+		scene.set("liveShooterTrails", new java.util.IdentityHashMap<>());
 		holder.setOnPhaseSwitch(scene::switchPreviewPhase);
 		scene.setTargetPos(new Vec3(1, 2, 3));
 		scene.moveTarget(new Vec3(0, 1, -1));

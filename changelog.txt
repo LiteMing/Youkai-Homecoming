@@ -1,3 +1,9 @@
+2.7.0+HCDRS 0.41.2
+- 恢复魔理沙黑洞的五色螺旋。每轮 121 tick、每 tick 20 发，沿用旧版生成点、初速度和加速度。
+- 恢复地表激光、冲刺星屑和极限火花的原版时序，包含双重火花的镜像公转和独立瞄准。
+- 魔理沙施法中的招式能够随运行时保存和恢复。编辑器可在 viewport 本地排练。
+- 在本地预览中切换符卡时，旧招式的独立镜像会清理。选择保留画面时，普通弹幕继续留在画面上。
+
 2.7.0+HCDRS 0.41.1
 - 公开符卡宣言客户端快照与生命周期事件（YHDanmakuClient API v3 与 YHDanmakuEvents.spellCardPresentationStarted/Ended），与 3D 卡面渲染共用位姿计算，供 Photon 特效、CMDCam 聚焦与客户端脚本复用，不改动网络协议。
 - 为 Boss/通用妖怪新增传统悬停与自由飞行战斗 AI 切换配置、指令（/yhflight ai）及 YHFlight API。

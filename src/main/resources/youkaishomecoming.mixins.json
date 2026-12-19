@@ -28,6 +28,7 @@
 	"client": [
 		"client.CombatFlightInputMixin",
 		"client.CombatFlightTravelMixin",
+		"client.LivingEntityFallFlyAccessor",
 		"client.CombatMouseHandlerMixin",
 		"client.OculusSpellCircleCompositeMixin",
 		"client.PvpDuelGlowMixin",

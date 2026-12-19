@@ -77,6 +77,21 @@ public final class YHDanmakuClient {
 		return SpellCardPresentationClient.snapshot(entityId, partialTick);
 	}
 
+	/**
+	 * Primes the local client player's {@code fallFlyTicks} to at least {@code minTicks}
+	 * so immediate hover-flight rolls render at full pitch blend in vanilla, OpenYSM and MmdSkin.
+	 */
+	public static boolean primeLocalFallFlyingTicks(int minTicks) {
+		Minecraft mc = Minecraft.getInstance();
+		var player = mc == null ? null : mc.player;
+		if (player == null || !player.isFallFlying()) return false;
+		int target = Math.max(0, Math.min(200, minTicks));
+		if (player.getFallFlyingTicks() < target) {
+			((dev.xkmc.youkaishomecoming.mixin.client.LivingEntityFallFlyAccessor) player).yh$setFallFlyTicks(target);
+		}
+		return true;
+	}
+
 	static boolean isWorldProjectile(Entity entity) {
 		return entity instanceof ItemDanmakuEntity
 				|| entity instanceof ItemLaserEntity

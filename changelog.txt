@@ -1,3 +1,10 @@
+2.7.0+HCDRS 0.41.1
+- 公开符卡宣言客户端快照与生命周期事件（YHDanmakuClient API v3 与 YHDanmakuEvents.spellCardPresentationStarted/Ended），与 3D 卡面渲染共用位姿计算，供 Photon 特效、CMDCam 聚焦与客户端脚本复用，不改动网络协议。
+- 为 Boss/通用妖怪新增传统悬停与自由飞行战斗 AI 切换配置、指令（/yhflight ai）及 YHFlight API。
+- 修复第一人称附着视角下低速判定点仍被绘制的问题。
+- 符卡预览编辑器新增发射器轨迹显示与目标碰撞探测开关。
+- 新增 StageWaveRuntime、DynamicStage 兼容与 Boss Shooter 支持。
+
 2.7.0+HCDRS 0.41.0
 - 同一份符卡可以多次认证，每次发行有独立证书和卡面。保留旧证读取和补领，发证与待领成品保存成功后才通知玩家。断线、中止、失败和重复回调只结算一次。
 - 认证试炼隔离第三方弹幕、擦弹与摄影。时符按生存路线计价，普通符按击破路线计价。施放时先生成代理再付款，生成失败不消耗物品或冷却。

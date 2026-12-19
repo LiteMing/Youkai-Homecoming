@@ -4,12 +4,15 @@ import dev.latvian.mods.kubejs.script.ScriptType;
 import dev.xkmc.fastprojectileapi.entity.SimplifiedProjectile;
 import dev.xkmc.fastprojectileapi.render.virtual.ClientDanmakuCache;
 import dev.xkmc.fastprojectileapi.render.virtual.ClientDanmakuLifecycleListener;
+import dev.xkmc.youkaishomecoming.content.spell.client.SpellCardPresentationClient;
+import dev.xkmc.youkaishomecoming.content.spell.client.SpellCardPresentationSnapshot;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 
-public final class YHDanmakuKubeJSClientBridge implements ClientDanmakuLifecycleListener {
+public final class YHDanmakuKubeJSClientBridge
+		implements ClientDanmakuLifecycleListener, SpellCardPresentationClient.LifecycleListener {
 
 	private static final YHDanmakuKubeJSClientBridge INSTANCE = new YHDanmakuKubeJSClientBridge();
 	private static boolean registered;
@@ -19,6 +22,7 @@ public final class YHDanmakuKubeJSClientBridge implements ClientDanmakuLifecycle
 
 	public static void register() {
 		ClientDanmakuCache.setLifecycleListener(INSTANCE);
+		SpellCardPresentationClient.setLifecycleListener(INSTANCE);
 		if (registered) return;
 		registered = true;
 		MinecraftForge.EVENT_BUS.addListener(INSTANCE::onEntityJoinLevel);
@@ -79,5 +83,21 @@ public final class YHDanmakuKubeJSClientBridge implements ClientDanmakuLifecycle
 			YHDanmakuKubeJSEvents.PROJECTILES_RESET.post(ScriptType.CLIENT,
 					new YHDanmakuProjectilesResetEventJS(reason));
 		}
+	}
+
+	@Override
+	public void onStarted(SpellCardPresentationSnapshot snapshot) {
+		if (!YHDanmakuKubeJSEvents.SPELL_CARD_PRESENTATION_STARTED.hasListeners()) return;
+		var level = Minecraft.getInstance().level;
+		var entity = level == null ? null : level.getEntity(snapshot.getEntityId());
+		YHDanmakuKubeJSEvents.SPELL_CARD_PRESENTATION_STARTED.post(ScriptType.CLIENT,
+				new YHDanmakuSpellCardPresentationEventJS(snapshot, entity));
+	}
+
+	@Override
+	public void onEnded(int entityId, String spellId, long sequence, String reason) {
+		if (!YHDanmakuKubeJSEvents.SPELL_CARD_PRESENTATION_ENDED.hasListeners()) return;
+		YHDanmakuKubeJSEvents.SPELL_CARD_PRESENTATION_ENDED.post(ScriptType.CLIENT,
+				new YHDanmakuSpellCardPresentationEndedEventJS(entityId, spellId, sequence, reason));
 	}
 }

@@ -410,6 +410,14 @@ tasks.register('runSpellPresentationTest', JavaExec) {
     dependsOn tasks.named('testClasses')
 }
 
+tasks.register('runSpellCardPresentationApiTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify public SpellCardPresentationClient pose sampling and lifecycle notifications.'
+    classpath = sourceSets.test.runtimeClasspath + configurations.compileClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.client.SpellCardPresentationApiTest'
+    dependsOn tasks.named('testClasses')
+}
+
 mixin {
     add sourceSets.main, "${modid}.refmap.json"
     config "${modid}.mixins.json"

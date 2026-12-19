@@ -18,6 +18,10 @@ public final class YHDanmakuKubeJSEvents {
 			"worldProjectileAdded", () -> YHDanmakuWorldProjectileEventJS.class);
 	public static final EventHandler WORLD_PROJECTILE_REMOVED = GROUP.client(
 			"worldProjectileRemoved", () -> YHDanmakuWorldProjectileEventJS.class);
+	public static final EventHandler SPELL_CARD_PRESENTATION_STARTED = GROUP.client(
+			"spellCardPresentationStarted", () -> YHDanmakuSpellCardPresentationEventJS.class);
+	public static final EventHandler SPELL_CARD_PRESENTATION_ENDED = GROUP.client(
+			"spellCardPresentationEnded", () -> YHDanmakuSpellCardPresentationEndedEventJS.class);
 
 	private YHDanmakuKubeJSEvents() {
 	}

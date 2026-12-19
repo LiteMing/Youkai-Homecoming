@@ -61,6 +61,9 @@ public class YHSpellKubeJSPlugin extends KubeJSPlugin {
 			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectileRemovedEventJS");
 			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuProjectilesResetEventJS");
 			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuWorldProjectileEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuSpellCardPresentationEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.danmaku.YHDanmakuSpellCardPresentationEndedEventJS");
+			filter.allow("dev.xkmc.youkaishomecoming.content.spell.client.SpellCardPresentationSnapshot");
 		}
         if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHCompanionApi");
 		if (type == ScriptType.SERVER) filter.allow("dev.xkmc.youkaishomecoming.compat.kubejs.YHFlightApi");

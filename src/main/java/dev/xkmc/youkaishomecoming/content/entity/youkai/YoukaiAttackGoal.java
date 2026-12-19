@@ -64,6 +64,9 @@ public class YoukaiAttackGoal<T extends YoukaiEntity> extends Goal {
 			if (dist < follow * follow) {
 				youkai.getLookControl().setLookAt(target, 10.0F, 10.0F);
 			}
+		} else if (youkai.isSpellMovementControlled()) {
+			// Yield navigation cleanly when a spell card drives caster movement.
+			youkai.getNavigation().stop();
 		} else {
 			// 默认移动逻辑
 			if (!sight) {

@@ -406,6 +406,7 @@ public class YHModConfig {
 		public final ForgeConfigSpec.DoubleValue flightCombatClearance;
 		public final ForgeConfigSpec.DoubleValue flightAvoidanceClearance, flightAvoidanceMaxOffset, flightAvoidanceWallRun, flightAvoidanceVerticalCost;
 		public final ForgeConfigSpec.IntValue flightAvoidanceCandidates, flightAvoidanceQueriesPerTick, flightAvoidanceWorldBudget, flightAvoidanceQueryLimit;
+		public final ForgeConfigSpec.BooleanValue flightDefaultLegacyCombatAi;
 		public final ForgeConfigSpec.IntValue flightCombatSearchMaxNodes;
 		public final ForgeConfigSpec.IntValue actorChunkRadius, actorChunkMaxHeld, actorChunkHandoffReserve, actorChunkNewPerTick, actorChunkCombatGraceTicks;
 		public final ForgeConfigSpec.DoubleValue actorChunkAheadBlocks, actorChunkCombatRangeFactor;
@@ -627,6 +628,9 @@ public class YHModConfig {
 			flightAvoidanceCandidates = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceCandidates").defineInRange("avoidanceCandidates", 48, 4, 256);
 			flightAvoidanceQueriesPerTick = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceQueriesPerTick").defineInRange("avoidanceQueriesPerTick", 512, 64, 8192);
 			flightAvoidanceWorldBudget = builder.translation("config.youkaishomecoming.common.flight_control.avoidanceWorldBudget").defineInRange("avoidanceWorldBudget", 16384, 4096, 262144);
+			flightDefaultLegacyCombatAi = builder.comment("When true, Boss/General Youkai default to legacy combat AI (hover & hold position unless moved by spell cards or explicit YHFlight routes) instead of automatic free-flight orbiting.")
+					.translation("config.youkaishomecoming.common.flight_control.defaultLegacyCombatAi")
+					.define("defaultLegacyCombatAi", false);
 			builder.pop();
 			builder.translation("config.youkaishomecoming.common.actor_chunks").push("actor_chunks");
 			actorChunkRadius = builder.translation("config.youkaishomecoming.common.actor_chunks.radius").defineInRange("radius", 1, 0, 2);

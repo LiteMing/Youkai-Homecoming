@@ -15,6 +15,8 @@
   "config.youkaishomecoming.common.flight_control.avoidanceQueriesPerTick.tooltip": "每个角色每游戏刻最多进行的局部搜索、净空居中及曲线校验碰撞查询。预算不足下刻继续；不限制最终移动安全检查和原版兜底的访问节点数。",
   "config.youkaishomecoming.common.flight_control.avoidanceWorldBudget": "每世界每刻规划工作预算",
   "config.youkaishomecoming.common.flight_control.avoidanceWorldBudget.tooltip": "NPC 与玩家共享的每世界每游戏刻规划预算；一次局部碰撞查询或一个原版寻路访问节点预留各占一个工作单位。预算不足时等待，不异步读取世界，不限制最终移动安全检查。",
+  "config.youkaishomecoming.common.flight_control.defaultLegacyCombatAi": "Boss 默认使用旧版战斗 AI",
+  "config.youkaishomecoming.common.flight_control.defaultLegacyCombatAi.tooltip": "开启后，妖怪 Boss 默认采用旧版悬停待机战斗 AI（不主动自动绕飞，仅在符卡动作或显式 YHFlight 航线驱动时移动）；可通过 /yhflight ai 或实体 NBT CombatAiMode 按单实体覆盖。",
 	"config.youkaishomecoming.client.spellTargetHighlightEnabled": "显示符卡瞄准目标高亮",
 	"config.youkaishomecoming.client.spellTargetHighlightEnabled.tooltip": "默认开启。有可用的非符／符卡位于主副手、背包或饰品栏，或符卡正在施放时，高亮当前瞄准的可锁定生物；无需手持卡片。关闭只隐藏此标记，不影响实际索敌、原版发光或对战邀请高亮。施放能力按客户端已同步的权限、状态、冷却与资源估算，服务器仍负责最终验证。",
 	"config.youkaishomecoming.client.shaderEmissionCompatibility": "光影自发光兼容",

@@ -188,10 +188,16 @@ public class YoukaiFlightGoal extends YoukaiAttackGoal<YoukaiEntity> {
 				&& !youkai.isBeaten() && !youkai.isSleeping();
 	}
 
+	private boolean automaticCombatEnabled() {
+		if (!automaticCombat) return false;
+		return !(youkai instanceof dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity general
+				&& general.usesLegacyCombatAi());
+	}
+
 	@Override
 	public boolean canUse() {
 		checkLifecycle();
-		return ready() && (request != null || automaticCombat && !youkai.hasAvailableCompanionFlight() && combatTarget() != null);
+		return ready() && (request != null || automaticCombatEnabled() && !youkai.hasAvailableCompanionFlight() && combatTarget() != null);
 	}
 
 	/** Also called outside the selector so pending/no-AI requests cannot silently reactivate later. */

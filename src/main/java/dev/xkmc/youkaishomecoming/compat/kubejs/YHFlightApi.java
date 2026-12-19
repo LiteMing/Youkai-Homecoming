@@ -32,6 +32,25 @@ public final class YHFlightApi {
 				: ((GeneralYoukaiEntity) entity).flightGoal().statusJson();
 	}
 
+	/** Explicit per-entity combat AI selection ("legacy" | "flight" | "default") for GeneralYoukai/Boss actors. */
+	public static boolean setCombatAiMode(Entity entity, String mode) {
+		if (!(entity instanceof GeneralYoukaiEntity youkai) || entity.level().isClientSide()
+				|| entity.getServer() == null || !entity.getServer().isSameThread()) {
+			throw new IllegalArgumentException("Combat AI mode requires a GeneralYoukai/Boss on the server thread");
+		}
+		youkai.setCombatAiMode(GeneralYoukaiEntity.CombatAiMode.parse(mode));
+		return true;
+	}
+
+	/** Returns the effective combat AI mode ("legacy" or "flight") for a GeneralYoukai/Boss actor. */
+	public static String getCombatAiMode(Entity entity) {
+		if (!(entity instanceof GeneralYoukaiEntity youkai) || entity.level().isClientSide()
+				|| entity.getServer() == null || !entity.getServer().isSameThread()) {
+			throw new IllegalArgumentException("Combat AI mode requires a GeneralYoukai/Boss on the server thread");
+		}
+		return youkai.usesLegacyCombatAi() ? "legacy" : "flight";
+	}
+
 	private static void requireOwner(String owner) {
 		if (owner == null || owner.isBlank()) throw new IllegalArgumentException("Flight requires a nonblank owner");
 	}

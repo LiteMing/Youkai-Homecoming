@@ -31,13 +31,51 @@ import org.jetbrains.annotations.Nullable;
 public class GeneralYoukaiEntity extends YoukaiEntity {
 
 	private static final ResourceLocation SPELL = YoukaisHomecoming.loc("ex_rumia");
+	public static final String COMBAT_AI_MODE_TAG = "CombatAiMode";
+
+	public enum CombatAiMode {
+		DEFAULT, LEGACY, FLIGHT;
+
+		public static CombatAiMode parse(String raw) {
+			if (raw == null || raw.isBlank()) return DEFAULT;
+			return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+				case "legacy" -> LEGACY;
+				case "flight" -> FLIGHT;
+				case "default" -> DEFAULT;
+				default -> throw new IllegalArgumentException("Unknown combat AI mode: " + raw + " (use legacy, flight, or default)");
+			};
+		}
+	}
 
 	private int tickAggressive;
 	private YoukaiFlightGoal flightGoal;
 	private ActorChunkLease chunkLease;
 	private YoukaiFlyCompanionGoal<GeneralYoukaiEntity> companionGoal;
+	private CombatAiMode combatAiMode = CombatAiMode.DEFAULT;
 
 	public YoukaiFlightGoal flightGoal() { return flightGoal; }
+
+	public CombatAiMode getCombatAiMode() { return combatAiMode; }
+
+	public boolean usesLegacyCombatAi() {
+		if (combatAiMode == CombatAiMode.LEGACY) return true;
+		if (combatAiMode == CombatAiMode.FLIGHT) return false;
+		try {
+			return dev.xkmc.youkaishomecoming.init.data.YHModConfig.COMMON.flightDefaultLegacyCombatAi.get();
+		} catch (IllegalStateException e) {
+			return false;
+		}
+	}
+
+	public void setCombatAiMode(CombatAiMode mode) {
+		CombatAiMode next = mode == null ? CombatAiMode.DEFAULT : mode;
+		boolean wasLegacy = usesLegacyCombatAi();
+		this.combatAiMode = next;
+		boolean nowLegacy = usesLegacyCombatAi();
+		if (!wasLegacy && nowLegacy && flightGoal != null && !flightGoal.hasRoute()) {
+			stopFlightGoal();
+		}
+	}
 
 	@Override
 	public ActorChunkLease actorChunkLeases() {
@@ -76,6 +114,8 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 		if (automaticCombat) {
 			goalSelector.addGoal(4, companionGoal);
 			goalSelector.addGoal(5, flightGoal);
+			// Retain legacy attack goal as fallback when per-entity or config mode selects LEGACY AI.
+			goalSelector.addGoal(6, new YoukaiAttackGoal<>(this));
 		} else {
 			goalSelector.addGoal(3, flightGoal);
 			goalSelector.addGoal(4, new YoukaiAttackGoal<>(this));
@@ -133,8 +173,25 @@ public class GeneralYoukaiEntity extends YoukaiEntity {
 	}
 
 	@Override
+	public void addAdditionalSaveData(CompoundTag tag) {
+		super.addAdditionalSaveData(tag);
+		if (combatAiMode != CombatAiMode.DEFAULT) {
+			tag.putString(COMBAT_AI_MODE_TAG, combatAiMode.name().toLowerCase(java.util.Locale.ROOT));
+		}
+	}
+
+	@Override
 	public void readAdditionalSaveData(CompoundTag tag) {
 		super.readAdditionalSaveData(tag);
+		if (tag.contains(COMBAT_AI_MODE_TAG, net.minecraft.nbt.Tag.TAG_STRING)) {
+			try {
+				combatAiMode = CombatAiMode.parse(tag.getString(COMBAT_AI_MODE_TAG));
+			} catch (IllegalArgumentException ignored) {
+				combatAiMode = CombatAiMode.DEFAULT;
+			}
+		} else {
+			combatAiMode = CombatAiMode.DEFAULT;
+		}
 		if (tag.contains("SpellRuntime") && spellRuntime == null) {
 			var runtimeTag = tag.getCompound("SpellRuntime");
 			var spellId = ResourceLocation.tryParse(runtimeTag.getString("DefinitionId"));

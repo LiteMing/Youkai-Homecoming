@@ -149,7 +149,13 @@ public class YHCommands {
 						.then(argument("seconds", IntegerArgumentType.integer(5, 120))
 								.executes(ctx -> flightTrace(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), 0))
 								.then(traceCandidates())))
-				.then(literal("stop").then(argument("target", EntityArgument.entity()).executes(ctx -> flightTrace(ctx, 0, 0))))));
+				.then(literal("stop").then(argument("target", EntityArgument.entity()).executes(ctx -> flightTrace(ctx, 0, 0)))))
+				.then(literal("ai")
+						.then(argument("target", EntityArgument.entity())
+								.then(literal("legacy").executes(ctx -> setFlightCombatAi(ctx, "legacy")))
+								.then(literal("flight").executes(ctx -> setFlightCombatAi(ctx, "flight")))
+								.then(literal("default").executes(ctx -> setFlightCombatAi(ctx, "default")))
+								.then(literal("status").executes(ctx -> showFlightCombatAi(ctx))))));
 		event.getDispatcher().register(literal("danmaku")				.requires(e -> e.hasPermission(2))
 				.then(literal("resetRender")
 						.requires(e -> e.hasPermission(2))
@@ -918,6 +924,35 @@ public class YHCommands {
 		else youkai.flightGoal().startTrace(player, seconds, extra, horizontal, vertical, shape);
 		ctx.getSource().sendSuccess(() -> Component.translatable(seconds == 0 ? "commands.youkaishomecoming.flight_trace.stop"
 				: "commands.youkaishomecoming.flight_trace.start", target.getDisplayName(), seconds), false);
+		return 1;
+	}
+
+	private static int setFlightCombatAi(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx, String rawMode)
+			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		Entity target = EntityArgument.getEntity(ctx, "target");
+		if (!(target instanceof dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity youkai)) {
+			ctx.getSource().sendFailure(Component.translatable("commands.youkaishomecoming.flight_ai.invalid"));
+			return 0;
+		}
+		var mode = dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity.CombatAiMode.parse(rawMode);
+		youkai.setCombatAiMode(mode);
+		String effective = youkai.usesLegacyCombatAi() ? "legacy" : "flight";
+		ctx.getSource().sendSuccess(() -> Component.translatable("commands.youkaishomecoming.flight_ai.set",
+				target.getDisplayName(), rawMode, effective), true);
+		return 1;
+	}
+
+	private static int showFlightCombatAi(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx)
+			throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		Entity target = EntityArgument.getEntity(ctx, "target");
+		if (!(target instanceof dev.xkmc.youkaishomecoming.content.entity.youkai.GeneralYoukaiEntity youkai)) {
+			ctx.getSource().sendFailure(Component.translatable("commands.youkaishomecoming.flight_ai.invalid"));
+			return 0;
+		}
+		String configured = youkai.getCombatAiMode().name().toLowerCase(java.util.Locale.ROOT);
+		String effective = youkai.usesLegacyCombatAi() ? "legacy" : "flight";
+		ctx.getSource().sendSuccess(() -> Component.translatable("commands.youkaishomecoming.flight_ai.status",
+				target.getDisplayName(), configured, effective), false);
 		return 1;
 	}
 

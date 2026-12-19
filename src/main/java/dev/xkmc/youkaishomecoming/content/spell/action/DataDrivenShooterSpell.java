@@ -29,8 +29,8 @@ public class DataDrivenShooterSpell extends SpellCard {
 			new ResourceLocation("youkaishomecoming", "shooter_spell");
 
 	private final List<SpellAction> tickActions;
-	private final SpellRuntime runtime;
-	private final SpellDefinition definition;
+	private SpellRuntime runtime;
+	private SpellDefinition definition;
 	@Nullable
 	private final SpellRuntime parentRuntime;
 
@@ -50,6 +50,16 @@ public class DataDrivenShooterSpell extends SpellCard {
 		inheritPlayerPermissions();
 	}
 
+	/** Full multi-phase SpellDefinition constructor for boss/character Shooter entities. */
+	public DataDrivenShooterSpell(SpellDefinition definition, @Nullable SpellRuntime parentRuntime) {
+		this.tickActions = List.of();
+		this.parentRuntime = parentRuntime;
+		this.definition = definition;
+		this.runtime = new SpellRuntime(definition);
+		this.runtime.reset();
+		inheritPlayerPermissions();
+	}
+
 	public DataDrivenShooterSpell(List<SpellAction> tickActions) {
 		this(tickActions, null);
 	}
@@ -57,6 +67,21 @@ public class DataDrivenShooterSpell extends SpellCard {
 	/** No-arg constructor for serialization. Will have null tickActions until deserialized. */
 	public DataDrivenShooterSpell() {
 		this(List.of());
+	}
+
+	public SpellRuntime getRuntime() {
+		return runtime;
+	}
+
+	public void replaceRuntime(SpellRuntime replacement) {
+		this.runtime = replacement;
+		this.definition = replacement.getDefinition();
+		inheritPlayerPermissions();
+	}
+
+	@Override
+	public void hurt(CardHolder holder, net.minecraft.world.damagesource.DamageSource source, float amount) {
+		runtime.hurt(holder, source, amount);
 	}
 
 	@Override

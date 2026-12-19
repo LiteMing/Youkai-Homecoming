@@ -257,7 +257,11 @@ public class YoukaisHomecoming {
 			((ItemAccessor) Items.POTION).setCraftingRemainingItem(Items.GLASS_BOTTLE);
 
 			TouhouSpellCards.registerSpells();
+			dev.xkmc.youkaishomecoming.content.spell.game.StageWaveSpells.registerDefaults();
 			dev.xkmc.youkaishomecoming.content.spell.registry.SpellItemAutoRegister.registerExamples();
+			if (ModList.get().isLoaded("dynamicstage")) {
+				dev.xkmc.youkaishomecoming.compat.dstage.DynamicStageCompat.initServer();
+			}
 
 			var thrower = new AbstractProjectileDispenseBehavior() {
 				protected Projectile getProjectile(Level level, Position pos, ItemStack stack) {

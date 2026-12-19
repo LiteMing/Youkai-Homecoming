@@ -118,6 +118,9 @@ public class EntitySpellProxyEntity extends PathfinderMob
 	private SpellRuntime runtime;
 	private int spellTickCount = 0;
 	private int maxDuration = -1;
+	@Nullable
+	private java.util.function.Consumer<dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity> onShooterSpawned;
+	private boolean clearShooterDanmakuOnDiscard;
 
 	// ==================== Constructor ====================
 
@@ -197,6 +200,15 @@ public class EntitySpellProxyEntity extends PathfinderMob
 
 	public void setFollowHostAggro(boolean value) {
 		this.followHostAggro = value;
+	}
+
+	public void setOnShooterSpawned(
+			@Nullable java.util.function.Consumer<dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity> callback) {
+		this.onShooterSpawned = callback;
+	}
+
+	public void setClearShooterDanmakuOnDiscard(boolean value) {
+		this.clearShooterDanmakuOnDiscard = value;
 	}
 
 	@Nullable
@@ -416,8 +428,16 @@ public class EntitySpellProxyEntity extends PathfinderMob
 				e.afterExpiry.setup(this);
 			}
 		}
+		if (danmaku instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter
+				&& clearShooterDanmakuOnDiscard) {
+			shooter.setDanmakuDeathMode(DanmakuDeathMode.CLEAR);
+		}
 		if (!danmakuHolder.shoot(danmaku)) {
 			SpellRuntimeHost.super.shoot(danmaku);
+			if (danmaku instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter
+					&& onShooterSpawned != null && shooter.isAddedToWorld()) {
+				onShooterSpawned.accept(shooter);
+			}
 		}
 	}
 

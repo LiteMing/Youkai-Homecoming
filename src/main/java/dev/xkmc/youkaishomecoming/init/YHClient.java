@@ -89,6 +89,9 @@ public class YHClient {
 		if (ModList.get().isLoaded("exposure")) {
 			MinecraftForge.EVENT_BUS.register(dev.xkmc.youkaishomecoming.compat.exposure.DanmakuPhotoOverlay.class);
 		}
+		if (ModList.get().isLoaded("dynamicstage")) {
+			event.enqueueWork(dev.xkmc.youkaishomecoming.compat.dstage.DynamicStageClientPreview::initClient);
+		}
 		event.enqueueWork(() -> {
 			ItemProperties.register(YHItems.SAKE_BOTTLE.get(), YoukaisHomecoming.loc("slip"),
 					(stack, level, user, index) -> SlipBottleItem.texture(stack));

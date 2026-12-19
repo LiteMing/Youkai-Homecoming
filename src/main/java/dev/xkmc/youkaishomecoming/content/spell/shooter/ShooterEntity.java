@@ -16,45 +16,61 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathModeHolder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.ItemLaserEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.TextDanmakuEntity;
+import dev.xkmc.youkaishomecoming.content.spell.action.DataDrivenShooterSpell;
 import dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuColor;
 import dev.xkmc.youkaishomecoming.content.spell.definition.YsmProjectileConfig;
 import dev.xkmc.youkaishomecoming.content.spell.mover.DanmakuMover;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverOwner;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntime;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRuntimeHost;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.LivingCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmRenderOverrideTarget;
 import dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
+import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.ForgeHooks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Objects;
 
 @SerialClass
-public class ShooterEntity extends ProjectileHealthEntity implements LivingCardHolder, SpellCircleHolder, MoverOwner, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
+public class ShooterEntity extends ProjectileHealthEntity implements SpellRuntimeHost, SpellCircleHolder, MoverOwner, YsmRenderOverrideTarget, DanmakuDeathModeHolder {
 
 	private static final EntityDataAccessor<net.minecraft.core.Rotations> FACING_ROTATION = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.ROTATIONS);
 	private static final EntityDataAccessor<CompoundTag> CIRCLE_OVERRIDE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.COMPOUND_TAG);
 	private static final EntityDataAccessor<Integer> FACING_MODE = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.INT);
+	private static final EntityDataAccessor<Float> BOX_WIDTH = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> BOX_HEIGHT = SynchedEntityData.defineId(ShooterEntity.class, EntityDataSerializers.FLOAT);
 	private ShooterFacing facing = ShooterFacing.DEFAULT;
 	@Nullable
 	@SerialClass.SerialField
@@ -96,8 +112,128 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	@SerialClass.SerialField
 	private SpellCard spellCard;
 
+	private int spellPhaseMaxHealth;
+	private float spellPhaseHealth;
+	@Nullable
+	private ServerBossEvent bossEvent;
+	@Nullable
+	private Component bossBarTitle;
+
 	public ShooterEntity(EntityType<? extends LivingEntity> type, Level level) {
 		super(type, level);
+	}
+
+	public void configureHitbox(float width, float height) {
+		if (width <= 0 || height <= 0) {
+			entityData.set(BOX_WIDTH, 0f);
+			entityData.set(BOX_HEIGHT, 0f);
+		} else {
+			entityData.set(BOX_WIDTH, Mth.clamp(width, 0.2f, 4.0f));
+			entityData.set(BOX_HEIGHT, Mth.clamp(height, 0.2f, 4.0f));
+		}
+		refreshDimensions();
+	}
+
+	@Override
+	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+		super.onSyncedDataUpdated(key);
+		if (BOX_WIDTH.equals(key) || BOX_HEIGHT.equals(key)) {
+			refreshDimensions();
+		}
+	}
+
+	@Override
+	public EntityDimensions getDimensions(Pose pose) {
+		float w = entityData.get(BOX_WIDTH);
+		float h = entityData.get(BOX_HEIGHT);
+		if (w > 0 && h > 0) {
+			return EntityDimensions.scalable(w, h);
+		}
+		return super.getDimensions(pose);
+	}
+
+	public void enableBossBar(Component title, BossEvent.BossBarColor color) {
+		this.bossBarTitle = title;
+		if (this.bossEvent == null) {
+			this.bossEvent = new ServerBossEvent(title, color, BossEvent.BossBarOverlay.PROGRESS);
+		} else {
+			this.bossEvent.setName(title);
+			this.bossEvent.setColor(color);
+		}
+		this.bossEvent.setVisible(true);
+		if (level() instanceof ServerLevel sl) {
+			for (ServerPlayer player : sl.players()) {
+				if (player.distanceToSqr(this) <= 128.0 * 128.0) {
+					this.bossEvent.addPlayer(player);
+				}
+			}
+		}
+		updateBossBar();
+	}
+
+	public void applySpellPhaseHealth(int maxHealth) {
+		this.spellPhaseMaxHealth = Math.max(1, maxHealth);
+		this.spellPhaseHealth = this.spellPhaseMaxHealth;
+		if (getMaxHealth() > 0) {
+			setHealth(getMaxHealth());
+		}
+		updateBossBar();
+	}
+
+	private void hideBossBar() {
+		if (bossEvent != null) {
+			bossEvent.setVisible(false);
+			bossEvent.removeAllPlayers();
+		}
+	}
+
+	private void updateBossBar() {
+		if (bossEvent == null || level().isClientSide()) return;
+		if (!isAlive() || isRemoved()) {
+			hideBossBar();
+			return;
+		}
+		Component baseName = bossBarTitle != null ? bossBarTitle : getDisplayName();
+		float progress = spellPhaseMaxHealth > 0 ? spellPhaseHealth : getHealth();
+		float maximum = spellPhaseMaxHealth > 0 ? spellPhaseMaxHealth : getMaxHealth();
+		SpellRuntime runtime = getSpellRuntime();
+		if (runtime != null && runtime.getSpellHealthTotal() > 0) {
+			int total = runtime.getSpellHealthTotal();
+			int completed = Math.min(total, runtime.getSpellHealthCompleted());
+			int segMax = runtime.getSpellMaxHealth();
+			double remaining = total - completed;
+			if (segMax > 0) {
+				remaining = Math.max(0, remaining - segMax) + Mth.clamp(progress, 0, segMax);
+			}
+			progress = (float) remaining;
+			maximum = total;
+			int duration = runtime.getSpellDurationTicks();
+			if (duration > 0) {
+				int remTicks = Math.max(0, duration - runtime.getSpellElapsedTicks());
+				int remSec = (remTicks + 19) / 20;
+				baseName = Component.empty().append(baseName).append(
+						Component.literal("  " + remSec + "s").withStyle(ChatFormatting.AQUA));
+			}
+		}
+		bossEvent.setProgress(maximum <= 0 ? 0f : Mth.clamp(progress / maximum, 0f, 1f));
+		bossEvent.setName(baseName);
+		bossEvent.setVisible(true);
+	}
+
+	@Override
+	public void startSeenByPlayer(ServerPlayer player) {
+		super.startSeenByPlayer(player);
+		if (bossEvent != null && isAlive()) {
+			bossEvent.addPlayer(player);
+		}
+	}
+
+	@Override
+	public void stopSeenByPlayer(ServerPlayer player) {
+		super.stopSeenByPlayer(player);
+		if (bossEvent != null) {
+			bossEvent.removePlayer(player);
+		}
 	}
 
 	@Override
@@ -112,6 +248,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public void die(DamageSource source) {
+		hideBossBar();
 		super.die(source);
 		if (dead) finishEmittedDanmaku();
 	}
@@ -119,9 +256,69 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	@Override
 	public void remove(RemovalReason reason) {
 		if (reason == RemovalReason.KILLED || reason == RemovalReason.DISCARDED) {
+			hideBossBar();
 			finishEmittedDanmaku();
 		}
 		super.remove(reason);
+	}
+
+	@Override
+	public boolean hurt(DamageSource source, float amount) {
+		if (!level().isClientSide()) {
+			Entity attacker = source.getEntity();
+			if (attacker == this || (attacker != null && attacker == getOwner())) {
+				return false;
+			}
+			SpellRuntime runtime = getSpellRuntime();
+			if (runtime != null && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+					&& runtime.isCasterInvulnerable(level().getGameTime())) {
+				return false;
+			}
+		}
+		return super.hurt(source, amount);
+	}
+
+	@Override
+	protected void actuallyHurt(DamageSource source, float amount) {
+		SpellRuntime runtime = getSpellRuntime();
+		if (runtime != null) {
+			runtime.hurt(this, source, amount);
+		} else if (spellCard != null) {
+			spellCard.hurt(this, source, amount);
+		}
+		if (runtime != null && spellPhaseMaxHealth > 0) {
+			if (!isInvulnerableTo(source)) {
+				amount = ForgeHooks.onLivingHurt(this, source, amount);
+				if (amount <= 0) return;
+				amount = getDamageAfterArmorAbsorb(source, amount);
+				amount = getDamageAfterMagicAbsorb(source, amount);
+				amount = ForgeHooks.onLivingDamage(this, source, amount);
+				if (!Float.isFinite(amount) || amount <= 0) return;
+				getCombatTracker().recordDamage(source, amount);
+				gameEvent(GameEvent.ENTITY_DAMAGE);
+				spellPhaseHealth -= amount;
+				if (spellPhaseHealth > 0) {
+					setHealth(Math.max(1f, getMaxHealth() * (spellPhaseHealth / spellPhaseMaxHealth)));
+					updateBossBar();
+					return;
+				}
+				if (runtime.triggerSpellHealthBreak(this, source)) {
+					if (spellPhaseHealth <= 0) {
+						spellPhaseMaxHealth = 0;
+						setHealth(Math.max(1f, getMaxHealth()));
+					}
+					updateBossBar();
+					return;
+				}
+				spellPhaseMaxHealth = 0;
+				spellPhaseHealth = 0;
+				setHealth(0f);
+				hideBossBar();
+			}
+			return;
+		}
+		super.actuallyHurt(source, amount);
+		updateBossBar();
 	}
 
 	private void finishEmittedDanmaku() {
@@ -145,6 +342,8 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		super.defineSynchedData();
 		entityData.define(FACING_ROTATION, new net.minecraft.core.Rotations(0, 0, 0));
 		entityData.define(FACING_MODE, ShooterFacing.Mode.MOVEMENT.ordinal());
+		entityData.define(BOX_WIDTH, 0f);
+		entityData.define(BOX_HEIGHT, 0f);
 		entityData.define(CIRCLE_OVERRIDE, new CompoundTag());
 		entityData.define(YSM_MODEL_OVERRIDE, "");
 		entityData.define(YSM_TEXTURE_OVERRIDE, "");
@@ -162,7 +361,8 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 		this.data = data;
 		this.spellCard = card;
 		var ins = getAttribute(Attributes.MAX_HEALTH);
-		if (ins != null) ins.setBaseValue(data.health());
+		if (ins != null) ins.setBaseValue(Math.max(1, data.health()));
+		setHealth(Math.max(1f, data.health()));
 	}
 
 	/** Projectile callbacks from a replaced controller cannot grant protection to a new cast. */
@@ -195,6 +395,10 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	public void serverAiStep() {
 		if (spellCard != null && isAlive() && (nonSpellHost == null || !nonSpellHost.isGenerationPaused())) {
 			spellCard.tick(this);
+			if (getSpellRuntime() != null) {
+				applySpellMovement();
+				updateBossBar();
+			}
 		}
 	}
 
@@ -202,6 +406,12 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 	public void tick() {
 		if (!level().isClientSide() && nonSpellHost != null && !nonSpellHost.isGenerating()) {
 			discard();
+			return;
+		}
+		if (this.hurtTime > 0) --this.hurtTime;
+		if (this.invulnerableTime > 0) --this.invulnerableTime;
+		if (this.isDeadOrDying()) {
+			this.tickDeath();
 			return;
 		}
 		super.tick();
@@ -448,7 +658,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public ShooterEntity prepareShooter(ShooterData data, SpellCard spell) {
-		ShooterEntity child = LivingCardHolder.super.prepareShooter(data, spell);
+		ShooterEntity child = SpellRuntimeHost.super.prepareShooter(data, spell);
 		child.nonSpellHost = nonSpellHost;
 		return child;
 	}
@@ -465,7 +675,7 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 			projectile.retainOwnerAfterRemoval();
 		}
 		if (nonSpellHost != null) nonSpellHost.shoot(danmaku);
-		else LivingCardHolder.super.shoot(danmaku);
+		else SpellRuntimeHost.super.shoot(danmaku);
 		if (!deathDanmakuCleanupDone && danmaku instanceof SimplifiedProjectile projectile && !projectile.isRemoved() && projectile.isValid()) {
 			emittedDanmaku.add(projectile);
 		}
@@ -473,17 +683,17 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 
 	@Override
 	public ItemDanmakuEntity prepareDanmaku(int life, Vec3 vec, YHDanmaku.Bullet type, DanmakuColor color) {
-		return ignoreSelf(LivingCardHolder.super.prepareDanmaku(life, vec, type, color));
+		return ignoreSelf(SpellRuntimeHost.super.prepareDanmaku(life, vec, type, color));
 	}
 
 	@Override
 	public ItemLaserEntity prepareLaser(int life, Vec3 pos, Vec3 vec, float len, YHDanmaku.Laser type, DyeColor color) {
-		return ignoreSelf(LivingCardHolder.super.prepareLaser(life, pos, vec, len, type, color));
+		return ignoreSelf(SpellRuntimeHost.super.prepareLaser(life, pos, vec, len, type, color));
 	}
 
 	@Override
 	public TextDanmakuEntity prepareTextDanmaku(int life, Vec3 pos, Vec3 dir, float size, String text, int textColor) {
-		return ignoreSelf(LivingCardHolder.super.prepareTextDanmaku(life, pos, dir, size, text, textColor));
+		return ignoreSelf(SpellRuntimeHost.super.prepareTextDanmaku(life, pos, dir, size, text, textColor));
 	}
 
 	private <T extends SimplifiedProjectile> T ignoreSelf(T projectile) {
@@ -497,7 +707,93 @@ public class ShooterEntity extends ProjectileHealthEntity implements LivingCardH
 			LivingEntity locked = ClassicControlService.getSpellAimTarget(player);
 			if (locked != null) return locked;
 		}
-		return target != null && GrazeHelper.canReceiveDanmaku(target) ? target : null;
+		if (target != null && target.isAlive() && !target.isRemoved() && GrazeHelper.canReceiveDanmaku(target)) {
+			return target;
+		}
+		if (isBossHost() && level() instanceof ServerLevel sl) {
+			ServerPlayer best = null;
+			double bestDistSq = 64.0 * 64.0;
+			for (ServerPlayer player : sl.players()) {
+				if (!player.isAlive() || player.isSpectator() || !GrazeHelper.canReceiveDanmaku(player)) continue;
+				double d = player.distanceToSqr(this);
+				if (d < bestDistSq) {
+					bestDistSq = d;
+					best = player;
+				}
+			}
+			if (best != null) {
+				target = best;
+				return best;
+			}
+		}
+		return null;
+	}
+
+	// SpellRuntimeHost
+
+	@Override
+	public @Nullable LivingEntity owner() {
+		return getOwner() instanceof LivingEntity le ? le : null;
+	}
+
+	@Override
+	public @Nullable SpellRuntime getSpellRuntime() {
+		return spellCard instanceof DataDrivenShooterSpell ds ? ds.getRuntime() : null;
+	}
+
+	@Override
+	public void setSpellRuntime(@Nullable SpellRuntime runtime) {
+		if (runtime == null) {
+			spellPhaseMaxHealth = 0;
+			spellPhaseHealth = 0;
+			return;
+		}
+		if (spellCard instanceof DataDrivenShooterSpell ds) {
+			ds.replaceRuntime(runtime);
+		} else {
+			DataDrivenShooterSpell wrapped = new DataDrivenShooterSpell(runtime.getDefinition(), null);
+			wrapped.replaceRuntime(runtime);
+			this.spellCard = wrapped;
+		}
+		updateBossBar();
+	}
+
+	@Override
+	public void eraseDanmaku(@Nullable Player player) {
+		if (level().isClientSide()) return;
+		for (var projectile : emittedDanmaku) {
+			if (nonSpellHost == null || !nonSpellHost.eraseDanmaku(projectile)) {
+				projectile.markErased(true);
+			}
+		}
+		emittedDanmaku.clear();
+		DanmakuManager.flushErases();
+	}
+
+	@Override
+	public void syncSpellState() {
+		updateBossBar();
+	}
+
+	@Override
+	public int activeDanmakuCount() {
+		return emittedDanmaku.size();
+	}
+
+	@Override
+	public void settleSpellHealthTimeout() {
+		if (level().isClientSide() || !isAlive()) return;
+		eraseDanmaku(null);
+		hideBossBar();
+		spellPhaseMaxHealth = 0;
+		spellPhaseHealth = 0;
+		setHealth(0f);
+		die(damageSources().generic());
+	}
+
+	@Override
+	public boolean isBossHost() {
+		return !(getOwner() instanceof Player);
 	}
 
 	@Override

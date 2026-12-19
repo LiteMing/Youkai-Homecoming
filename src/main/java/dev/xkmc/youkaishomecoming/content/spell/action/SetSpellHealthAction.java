@@ -72,6 +72,8 @@ public record SetSpellHealthAction(Mode mode, NumberProvider health,
 			youkai.combatProgress.maxProgress = maxHealth;
 			youkai.setCombatProgress(maxHealth);
 			youkai.validateData();
+		} else if (ctx.self() instanceof dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity shooter) {
+			shooter.applySpellPhaseHealth(maxHealth);
 		}
 		ctx.host().syncSpellState();
 	}

@@ -26,6 +26,7 @@ public final class SpellJsonCheckerTest {
 		var scarlet = SpellJsonChecker.check(scarletGungnirDraft());
 		check("complete reported Scarlet Gungnir draft is clean: " + scarlet.feedback(), scarlet.clean());
 		bundledExamples();
+		currentAuthoringFields();
 		conditionDefaults();
 		for (String text : new String[]{"not JSON", "```json\n{}\n```", "{\"phases\":[", "[]"}) {
 			check("unreadable text produces feedback", !SpellJsonChecker.check(text).clean()
@@ -53,6 +54,30 @@ public final class SpellJsonCheckerTest {
 		check("decode alias for scale remains editable", SpellJsonChecker.check(valid.replace("\"speed\":0.4", "\"size\":2,\"speed\":0.4")).clean());
 		check("scale canonical field remains editable", SpellJsonChecker.check(valid.replace("\"speed\":0.4", "\"base_scale\":1,\"speed\":0.4")).clean());
 		System.out.println("SpellJsonCheckerTest: " + checks + " checks passed");
+	}
+
+	private static void currentAuthoringFields() {
+		var example = SpellJsonChecker.check(spell("""
+				{"type":"conditional","condition":{"type":"caster_low_speed"},"if_true":[
+				  {"type":"spawn_shooter","count":1,"speed":0.4,"body":[],
+				   "mover":{"type":"tracing","speed":1,"turn_rate":12,"delay":0},
+				   "ysm_projectile":{"model":"demo","clip":"shoot"}}
+				 ]},{"type":"set_entity_nbt","nbt":"{NoGravity:1b}"},
+				 {"type":"performance_exempt","body":[{"type":"noop"}]}
+				"""));
+		check("current authoring fields pass the editor checker: " + example.feedback(), example.clean());
+		var encoded = SpellDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, example.definition())
+				.result().orElseThrow().toString();
+		check("current shooter presentation and explicit tracing defaults survive export",
+				encoded.contains("\"ysm_projectile\"") && encoded.contains("\"turn_rate\"") && encoded.contains("\"delay\""));
+		var old = SpellJsonChecker.check(spell("""
+				{"type":"fire_danmaku","bullet":"ball","color":"red","count":1,"speed":0.4,"lifetime":10,
+				 "mover":{"type":"tracing","speed":0.6}}
+				"""));
+		check("old tracing spell remains valid: " + old.feedback(), old.clean());
+		var oldEncoded = SpellDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, old.definition())
+				.result().orElseThrow().toString();
+		check("old tracing spell gains no new fields on export", !oldEncoded.contains("\"turn_rate\"") && !oldEncoded.contains("\"delay\""));
 	}
 
 	private static void conditionDefaults() {
@@ -121,6 +146,16 @@ public final class SpellJsonCheckerTest {
 		String resource = "/data/youkaishomecoming/llm/spell_generation_system.txt";
 		try (var input = SpellJsonCheckerTest.class.getResourceAsStream(resource)) {
 			String prompt = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+			check("bundled guidance names the implemented authoring fields",
+					prompt.contains("`ysm_projectile`") && prompt.contains("`set_entity_nbt`")
+							&& prompt.contains("`performance_exempt`") && !prompt.contains("`set_entity_flag`"));
+			var shooterFields = prompt.lines().filter(line -> line.startsWith("- `spawn_shooter`:")).findFirst().orElseThrow();
+			check("shooter authoring guidance prefers the canonical export",
+					shooterFields.contains("`ysm_projectile`") && !shooterFields.contains("`ysm_model`")
+							&& !shooterFields.contains("nested `ysm`"));
+			check("bundled tracing guidance preserves the missing-field behavior",
+					prompt.lines().anyMatch(line -> line.startsWith("- `tracing`:")
+							&& line.contains("Omit both `turn_rate` and `delay` to preserve legacy motion")));
 			String examples = prompt.substring(prompt.indexOf("# Construction examples"));
 			var matcher = Pattern.compile("```json\\s*([\\s\\S]*?)```").matcher(examples);
 			int count = 0;

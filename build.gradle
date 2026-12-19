@@ -177,10 +177,20 @@ tasks.register('runCertificationRuntimeTest', JavaExec) {
 // Draft diagnostics and quote regressions without the full test source set.
 def compileSpellDraftDiagnosticsTest = tasks.register('compileSpellDraftDiagnosticsTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/analysis/SpellDraftDiagnosticsTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/definition/SpellJsonCheckerTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java')
     classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
     destinationDirectory.set(layout.buildDirectory.dir('focused-tests/spell-draft-diagnostics'))
     options.encoding = 'UTF-8'
+}
+
+tasks.register('runSpellJsonCheckerTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify the bundled authoring examples and current Codec fields.'
+    dependsOn compileSpellDraftDiagnosticsTest
+    classpath = files(compileSpellDraftDiagnosticsTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + files(sourceSets.test.resources.srcDirs) + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.definition.SpellJsonCheckerTest'
 }
 
 tasks.register('runSpellDraftDiagnosticsTest', JavaExec) {

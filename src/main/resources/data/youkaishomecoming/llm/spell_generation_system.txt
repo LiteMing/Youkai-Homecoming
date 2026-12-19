@@ -71,6 +71,24 @@ techniques: preserve or add the requested card setup when adapting them. Do not 
 every example or copy its ID, density, palette, or translation keys by default.
 
 
+## Editor-First Authoring Rules
+
+Spells are edited visually in YH's `ActionEditorPanel` and `ActionListPanel`. Author JSON so the visual editor stays clean and directly editable:
+
+- **Keep static emitter tuning on the emitter node itself.** Avoid copying `count`, `speed`, `lifetime`, `spread`, `elevation`, `turn_rate`, `delay`, or `length` into `on_enter` `set_variable` nodes. `ActionEditorPanel` already exposes those fields natively; leave single-use constants visible on the node so they can be tuned directly.
+- **Use `set_variable` and `add_variable` for shared controls or runtime state such as** accumulating rotation/phase angles, alternating side flags (`$side`), one-shot locked motion vectors (`$dx/$dy/$dz`), or pre-fire caster position snapshots (`$boss_x/$boss_y/$boss_z`).
+- **Keep `on_enter` declaration nodes as flat siblings immediately after `spellcard_init`.** `SpellInitializationLinks` and `InvulnerabilityFreezeLinks` link adjacent declaration siblings. Prefer `spellcard_init` → `set_invulnerable` → `freeze_on_tick` → `show_spell_title` → `show_spell_card` order. Keep the initializer and its declaration actions together in the same list.
+- **Prefer native `PatternType`, `ColorProvider`, and `color_animation` over hand-rolled `repeat` loops.**
+  - Use `line`, `ring`, `grid` (`count` rows × `outer_count` cols, both spanning `spread`), `nested_ring`, `sphere`, `cone`, or `spiral` directly on `fire_danmaku`.
+  - For rainbow/multi-color bullets inside a single `fire_danmaku` emission, use `color_animation: { "type": "hue_cycle", "period": ..., "hue_offset": ..., "index_step": ... }` (applies per-bullet `spawnIndex * index_step`) or `ColorProvider` (`cycle`, `by_variable`, `indexed`, `random_choice`).
+- **Name key nodes with `custom_names`** (keyed by editor path such as `"enter/0"`, `"tick/0"`, `"tick/0:true/0"`) so multi-part spells remain readable in `ActionListPanel`.
+- **Author freely.** Built-in spells (`MigratedSpellCards` / `*Spell.java`) are optional references when you are unsure how a specific effect behaves, never mandatory templates to copy.
+
+## Runtime Callback and Aim Pitfalls
+
+- **`TrailCardHolder` coordinate trap:** Inside `on_trail`, `on_expiry`, `on_hit_entity`, and `on_hit_block`, `ctx.holder()` is wrapped in `TrailCardHolder`, so `caster_x/y/z` evaluate `center()` at the callback point. Use `source_x/y/z` for the projectile snapshot. Whenever a callback needs distance or direction relative to the real caster entity, snapshot `caster_x/y/z` into variables (`$boss_x/$boss_y/$boss_z`) in `on_tick` right before firing (`DataDrivenTrailAction` snapshots variables at creation time).
+- **`AimMode` `target` vs `caster_facing`:** `"target"` resolves `holder.forward()` (current holder aim, normally toward its target), whereas `"caster_facing"` resolves `self.getLookAngle()` (the entity's own yaw and pitch). Use `"target"` when bullets should track a player from a stationary boss.
+
 ## Pattern Design Workflow
 
 Before writing JSON for a new visual spell, define a compact art direction:
@@ -156,7 +174,7 @@ field; the Java record type and Codec decide the value type.
 - **Plain numeric fields** accept only ordinary JSON numbers. This includes
   `tick_interval.interval/offset`, `tick_elapsed.ticks`, `burst.waves/interval`,
   `trail_interval`, laser `setup_prepare/setup_start/setup_end`, shooter
-  `health/damage/lifetime/ysm_duration`, `random_chance.probability`,
+  `health/damage/lifetime`, `random_chance.probability`,
   `fire_laser.delayed_v0/delayed_v1`, `show_spell_title.duration/radius`,
   `set_spell_circle.size`, `play_sound.volume/pitch`, difficulty/flag fields,
   `add_variable.delta`, and `bounce_source` fields (`max_bounces`, factors,
@@ -403,7 +421,7 @@ and interpolation provider variants implemented in
 
 Important plain-value fields include `tick_interval.interval/offset`,
 `tick_elapsed.ticks`, `burst.waves/interval`, `trail_interval`, laser
-`setup_prepare/setup_start/setup_end`, `spawn_shooter.health/damage/lifetime/ysm_duration`,
+`setup_prepare/setup_start/setup_end`, `spawn_shooter.health/damage/lifetime`,
 `random_chance.probability`, `fire_laser.delayed_v0/delayed_v1`,
 `show_spell_title.duration/radius`, `set_spell_circle.size`,
 `play_sound.volume/pitch`, difficulty/flag fields, and `add_variable.delta`.
@@ -630,7 +648,7 @@ Text, title, and command strings support `{spell_id}`, `{caster_name}`, and
 - `repeat`: `count`, optional `index_variable` default `i`, `body`. Child actions can read `{"type":"variable","key":"i"}`.
 - `delay`: `delay_ticks`, `body`.
 - `burst`: `waves`, optional `interval`, optional `wave_variable`, `body`.
-- `spawn_shooter`: creates independent shooter emitters through the same pattern emitter model used by danmaku actions. Required fields: `count`, `speed`, `body`. Optional fields: `health` default `40`, `damage` default `4`, `lifetime` default `100`, `circle`, `origin`, `angle_offset`, `spread` default `360`, `elevation`, `pattern` default `ring`, `aim_mode` default `target`, `outer_count`, `tilt_angle`, `group_rotation`, `mover`, nested `ysm`, `targetable`, and `random_axis`. The nested `ysm` object contains `model`, `texture`, `hint`, `duration`, and `clear_target`. `count`, `speed`, `angle_offset`, `spread`, `elevation`, `outer_count`, and `tilt_angle` are NumberProvider fields; `health` and `lifetime` are plain integers. Use `count`/`speed`/`pattern`/`aim_mode` for initial shooter velocity and `mover` for custom shooter motion.
+- `spawn_shooter`: creates independent emitters. Required fields: `count`, `speed`, `body`. Optional fields: `health` (integer, default 40), `damage` (number, default 4), `lifetime` (integer, default 100), `circle`, `origin`, `angle_offset`, `spread`, `elevation`, `pattern`, `aim_mode`, `outer_count`, `tilt_angle`, `group_rotation`, `mover`, `ysm_projectile`, `targetable`, `random_axis`, `show_circle`, and `facing`. Use NumberProviders for `count`, `speed`, `angle_offset`, `spread`, `elevation`, `outer_count`, and `tilt_angle`. Use `mover` for persistent motion.
 - `clear_screen`: no fields besides `type`.
 - `erase_enemy_danmaku`: optional `radius`, `sessions_only`.
 - `set_variable`: `key`, `value` (NumberProvider, accepts expression strings).
@@ -684,7 +702,7 @@ Common conditions:
 - `not`: `condition`
 - `always`: optional `value`
 - `random_chance`: `probability` plain float 0.0-1.0 (not a NumberProvider; expression strings are rejected)
-- `target_on_ground`, `target_is_flying`, `target_is_fallflying`
+- `target_on_ground`, `target_is_flying`, `target_is_fallflying`, `caster_low_speed` (true when a player caster holds low-speed/focus mode; ideal for high-speed vs low-speed non-spell shot switching)
 - `target_speed`: `threshold`, optional `op`
 - `difficulty_equals`: `difficulty` plain integer 0-3 (`PEACEFUL`=0, `EASY`=1, `NORMAL`=2, `HARD`=3), not a string enum
 - `difficulty_above`: `min_difficulty` plain integer 0-3 (same scale as `difficulty_equals`)
@@ -777,6 +795,7 @@ Complete mover types and fields:
 - `orbital`: `angular_speed` NumberProvider in degrees/tick (converted to
   radians internally), string formulas `radius`, `drift`.
 - `translate`: string formulas `x`, `y`, `z`, optional `speed` NumberProvider, `aim` (`none`, `target`, `caster_to_target`, `forward`, `velocity`, `fixed`). With `speed` and `aim="fixed"`, `x/y/z` are interpreted as a fixed direction vector.
+- `tracing`: obstacle-avoiding live-target steering. Omit both `turn_rate` and `delay` to preserve legacy motion. Supplying either NumberProvider selects custom steering, with `speed` capped at 4 blocks/tick, `turn_rate` in degrees/tick (default 12), and `delay` in straight-flight ticks (default 0). Optional `retarget` defaults to true. `offset_space` accepts `world`, `target_facing`, or `caster_facing`. `offset_x/y/z` use FormulaExpr.
 - `homing`: `speed` NumberProvider (blocks/tick), optional `turn_rate` (degrees/tick) and `delay` (ticks). Steering follows the holder's live target.
 
 Formula mover strings use `FormulaExpr`, not NumberProvider JSON. `FormulaExpr` trig functions also require explicit units: `sin_rad`, `cos_rad`, `sin_deg`, `cos_deg`; the `pi` constant is available. Common variables include `tick`, `t`, `bullet_tick`, `pi`, `e`, and functions `abs`, `sqrt`, `floor`, `ceil`, `round`, `log`/`ln`, `exp`, `min`, `max`, `pow`, `root`. `formula`, `orbital`, and `translate` string fields also bind `$variable`, `phase_tick`, and `total_tick` from the `SpellContext` at spawn time. `translate` rich formulas additionally expose `targetX/Y/Z` (`tx/ty/tz`), `casterX/Y/Z` (`cx/cy/cz`), `originX/Y/Z` (`ox/oy/oz`), `dist`, `dx`, `dy`, and `dz`.
@@ -806,8 +825,8 @@ the pre-hit mover while held, then uses the same rebase rule when released.
 - `random`: random yaw inside `spread`; random elevation if `elevation` is nonzero.
 - `aimed`: all bullets in the same direction.
 - `nested_ring`: requires `outer_count`; total bullets are `outer_count * count`; `elevation` controls inner arc, `tilt_angle` controls inner plane.
-- `grid`: `count` rows and `outer_count` columns.
-- `sphere`: Fibonacci sphere; `count` total.
+- `grid`: `count` rows and `outer_count` columns; `spread` spans both horizontal column angle and vertical row angle (`±spread/2`).
+- `sphere`: Fibonacci sphere; `count` total; `elevation` is latitude span (zero means 180 degrees) and `spread` is longitude span (default 360).
 - `sphere_random`: random sphere points.
 - `spiral`: angle sweep across `spread`.
 - `cone`: `elevation` is cone half-angle around forward direction.
@@ -837,9 +856,9 @@ this is optional appearance, not a way to define new bullet enums or physical be
 play_sound also accepts plain source (a Minecraft sound category), origin
 (caster/target/action/hit), radius, and attenuation. These are not NumberProviders.
 
-spawn_shooter also supports the nested `ysm` presentation object, plain
-`targetable` and `random_axis` booleans, and a `base_scale` NumberProvider. New and
-edited JSON must use the nested presentation object; the removed flat YSM fields are invalid.
+For shooter appearance use the same nested `ysm_projectile` schema as bullets and lasers.
+The engine can read the older nested `ysm` object and writes `ysm_projectile` on export.
+Do not emit flat YSM fields or `velocity_x`, `velocity_y`, `velocity_z`.
 
 # Construction examples
 
@@ -1236,4 +1255,4 @@ These examples demonstrate content, not certification or visual approval.
 }
 ```
 
-<!-- Source: yh-danmakuspell-create; SHA-256: 788b71efd99f952c7a06e71873a4c25cc8a47ac77015fa2b9dccfc46c7309480 -->
+<!-- Bundled authoring guide with repository-specific corrections checked against the YH runtime. -->

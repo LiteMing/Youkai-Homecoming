@@ -886,12 +886,15 @@ public class MoverConfigs {
 		}
 	}
 
-	public record TracingConfig(NumberProvider speed, boolean retarget, TracingMover.OffsetSpace offsetSpace,
+	public record TracingConfig(NumberProvider speed, Optional<NumberProvider> turnRate, Optional<NumberProvider> delay,
+								boolean retarget, TracingMover.OffsetSpace offsetSpace,
 								String offsetX, String offsetY, String offsetZ) implements MoverConfig {
 		private static final Codec<String> OFFSET = Codec.either(Codec.STRING, Codec.DOUBLE)
 				.xmap(value -> value.map(s -> s, MoverConfigs::formatFormulaNumber), Either::left);
 		public static final Codec<TracingConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
 				NumberProvider.CODEC.fieldOf("speed").forGetter(TracingConfig::speed),
+				NumberProvider.CODEC.optionalFieldOf("turn_rate").forGetter(TracingConfig::turnRate),
+				NumberProvider.CODEC.optionalFieldOf("delay").forGetter(TracingConfig::delay),
 				Codec.BOOL.optionalFieldOf("retarget", true).forGetter(TracingConfig::retarget),
 				StringRepresentable.fromEnum(TracingMover.OffsetSpace::values)
 						.optionalFieldOf("offset_space", TracingMover.OffsetSpace.WORLD).forGetter(TracingConfig::offsetSpace),
@@ -901,8 +904,17 @@ public class MoverConfigs {
 		).apply(i, TracingConfig::new));
 
 		public TracingConfig(NumberProvider speed) {
-			this(speed, true, TracingMover.OffsetSpace.WORLD, "0", "0", "0");
+			this(speed, Optional.empty(), Optional.empty(),
+					true, TracingMover.OffsetSpace.WORLD, "0", "0", "0");
 		}
+
+		public TracingConfig(NumberProvider speed, boolean retarget, TracingMover.OffsetSpace offsetSpace,
+							 String offsetX, String offsetY, String offsetZ) {
+			this(speed, Optional.empty(), Optional.empty(),
+					retarget, offsetSpace, offsetX, offsetY, offsetZ);
+		}
+
+		public boolean customSteering() { return turnRate.isPresent() || delay.isPresent(); }
 
 		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
 			return create(origin, velocity, velocity, origin.add(velocity.normalize().scale(GrazeHelper.SPELL_TARGET_RANGE)), origin);
@@ -911,8 +923,13 @@ public class MoverConfigs {
 			return create(null, origin, velocity, direction, target, caster);
 		}
 		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 direction, Vec3 target, Vec3 caster) {
-			return new TracingMover(getNumber(speed, ctx), target, origin, ctx == null ? null : ctx.holder(),
-					retarget, offsetSpace, bindFormula(offsetX, ctx), bindFormula(offsetY, ctx), bindFormula(offsetZ, ctx));
+			var holder = ctx == null ? null : ctx.holder();
+			double cruise = getNumber(speed, ctx);
+			String x = bindFormula(offsetX, ctx), y = bindFormula(offsetY, ctx), z = bindFormula(offsetZ, ctx);
+			if (!customSteering()) return new TracingMover(cruise, target, origin, holder, retarget, offsetSpace, x, y, z);
+			return new TracingMover.Steered(velocity, cruise, turnRate.map(value -> getNumber(value, ctx)).orElse(TracingMover.DEFAULT_TURN_RATE),
+					delay.map(value -> (int) Math.max(0, Math.min(Integer.MAX_VALUE, Math.round(getNumber(value, ctx))))).orElse(0),
+					target, origin, holder, retarget, offsetSpace, x, y, z);
 		}
 	}
 

@@ -312,6 +312,7 @@ tasks.register('runCertificationSyncTest', JavaExec) {
 
 def compileSpellCombatEntryTest = tasks.register('compileSpellCombatEntryTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/capability/SpellCombatEntryTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/mover/TracingRetargetTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/compat/stg/control/ToggleKeyChordTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/analysis/SpellPermissionHostTest.java')
     classpath = sourceSets.main.output + configurations.compileClasspath + configurations.testCompileClasspath
@@ -326,6 +327,15 @@ tasks.register('runSpellCombatEntryTest', JavaExec) {
     classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
             sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
     mainClass = 'dev.xkmc.youkaishomecoming.content.capability.SpellCombatEntryTest'
+}
+
+tasks.register('runTracingRetargetTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify compatibility and motion of tracing projectiles.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.mover.TracingRetargetTest'
 }
 
 tasks.register('runClassicSpellAimTargetTest', JavaExec) {

@@ -33,7 +33,7 @@ import java.util.function.Function;
 
 /** Main-thread terrain guidance. The parallel motion pass only consumes the prepared velocity. */
 @SerialClass
-public final class TracingMover extends DanmakuMover {
+public sealed class TracingMover extends DanmakuMover permits TracingMover.Steered {
     public enum OffsetSpace implements StringRepresentable {
         WORLD("world"), TARGET_FACING("target_facing"), CASTER_FACING("caster_facing");
 
@@ -47,6 +47,9 @@ public final class TracingMover extends DanmakuMover {
             return name;
         }
     }
+
+    public static final double DEFAULT_TURN_RATE = 12;
+    private static final double CUSTOM_SPEED_LIMIT = 4;
 
     @SerialClass.SerialField private double speed;
     @SerialClass.SerialField private Vec3 target = Vec3.ZERO;
@@ -86,6 +89,7 @@ public final class TracingMover extends DanmakuMover {
     }
 
     @Override public void prepare(MoverOwner owner, int tick) {
+        Steered steered = this instanceof Steered value ? value : null;
         Entity actor = owner.self();
         Vec3 velocity = actor.getDeltaMovement();
         prepared = velocity;
@@ -99,7 +103,9 @@ public final class TracingMover extends DanmakuMover {
                 }
                 Vec3 goal = resolveGoal(tick, live, previewHolder.self());
                 Vec3 delta = goal.subtract(position(actor));
-                prepared = delta.normalize().scale(Math.min(speed, delta.length()));
+                prepared = steered != null
+                        ? steered.velocity(tick, velocity, delta, Math.min(speed, CUSTOM_SPEED_LIMIT))
+                        : delta.normalize().scale(Math.min(speed, delta.length()));
             }
             return;
         }
@@ -128,9 +134,10 @@ public final class TracingMover extends DanmakuMover {
 
         Vec3 goal = resolveGoal(tick, live, caster);
         var defaults = FlightSettings.defaults();
-        double cruise = Math.min(speed, defaults.maxSpeed());
+        double cruise = Math.min(speed, steered != null ? CUSTOM_SPEED_LIMIT : defaults.maxSpeed());
         if (cruise == 0) { publish(actor, Vec3.ZERO); return; }
-        var settings = new FlightSettings(cruise, cruise, defaults.maxAcceleration(), defaults.lookAhead(),
+        double avoidanceAccel = steered != null ? cruise : defaults.maxAcceleration();
+        var settings = new FlightSettings(cruise, cruise, avoidanceAccel, defaults.lookAhead(),
                 defaults.arrivalRadius(), defaults.targetDistance(), 0, FlightSettings.Facing.TRAVEL);
         Vec3 pos = position(actor), offset = goal.subtract(pos);
         AABB body = actor.getBoundingBox();
@@ -141,20 +148,49 @@ public final class TracingMover extends DanmakuMover {
                     BlockPos.containing(box.maxX, box.maxY, box.maxZ))) return "UNLOADED";
             return level.getBlockCollisions(actor, box).iterator().hasNext() ? "BLOCKED_TERRAIN" : null;
         };
-        Vec3 desired = offset.normalize().scale(Math.min(cruise, offset.length()));
+        if (steered == null) {
+            Vec3 desired = offset.normalize().scale(Math.min(cruise, offset.length()));
+            Vec3 ahead = offset.normalize().scale(Math.min(offset.length(), FlightAvoidance.validationHorizon(settings, velocity)));
+            if (detouring || blocked.apply(body.expandTowards(ahead)) != null) {
+                if (avoidance == null) avoidance = new FlightAvoidance();
+                detouring = true;
+                desired = avoidance.steer(pos, velocity, body, goal, settings, blocked, level, level.getGameTime(), true,
+                        (end, nodes) -> new FlightAvoidance.NativeRoute(List.of(), false));
+                if (avoidance.completed()) { avoidance.finishCombatLeg(); detouring = false; }
+                else if (desired == null && !avoidance.hasGuidance() && blocked.apply(body.expandTowards(ahead)) == null) {
+                    avoidance.reset(); detouring = false;
+                }
+                if (desired == null) desired = Vec3.ZERO;
+            }
+            publish(actor, FlightMotion.step(velocity, desired, settings, body, blocked, v -> v, true).velocity());
+            return;
+        }
+        if (tick <= steered.delay) {
+            publish(actor, safeStep(body, blocked, steered.initialDirection.scale(cruise)));
+            return;
+        }
         Vec3 ahead = offset.normalize().scale(Math.min(offset.length(), FlightAvoidance.validationHorizon(settings, velocity)));
-        if (detouring || blocked.apply(body.expandTowards(ahead)) != null) {
+        String obstruction = blocked.apply(body.expandTowards(ahead));
+        Vec3 aim = offset;
+        if (detouring || obstruction != null) {
             if (avoidance == null) avoidance = new FlightAvoidance();
             detouring = true;
-            desired = avoidance.steer(pos, velocity, body, goal, settings, blocked, level, level.getGameTime(), true,
+            aim = avoidance.steer(pos, velocity, body, goal, settings, blocked, level, level.getGameTime(), true,
                     (end, nodes) -> new FlightAvoidance.NativeRoute(List.of(), false));
-            if (avoidance.completed()) { avoidance.finishCombatLeg(); detouring = false; }
-            else if (desired == null && !avoidance.hasGuidance() && blocked.apply(body.expandTowards(ahead)) == null) {
-                avoidance.reset(); detouring = false;
+            if (avoidance.completed()) {
+                avoidance.finishCombatLeg();
+                detouring = false;
+            } else if (aim == null && !avoidance.hasGuidance() && obstruction == null) {
+                avoidance.reset();
+                detouring = false;
             }
-            if (desired == null) desired = Vec3.ZERO;
+            if (aim == null) aim = obstruction == null && !detouring ? offset : Vec3.ZERO;
         }
-        publish(actor, FlightMotion.step(velocity, desired, settings, body, blocked, v -> v, true).velocity());
+        publish(actor, safeStep(body, blocked, steered.velocity(tick, velocity, aim, cruise)));
+    }
+
+    private static Vec3 safeStep(AABB body, Function<AABB, String> blocked, Vec3 motion) {
+        return blocked.apply(body.expandTowards(motion)) == null ? motion : Vec3.ZERO;
     }
 
     @Nullable
@@ -255,6 +291,39 @@ public final class TracingMover extends DanmakuMover {
     @Override public ProjectileMovement move(MoverInfo info) {
         if (prepared != null) return ProjectileMovement.of(prepared);
         Vec3 delta = target.subtract(info.prevPos());
-        return ProjectileMovement.of(delta.normalize().scale(Math.min(speed, delta.length())));
+        return ProjectileMovement.of(this instanceof Steered steered
+                ? steered.velocity(info.tick(), info.prevVel(), delta, Math.min(speed, CUSTOM_SPEED_LIMIT))
+                : delta.normalize().scale(Math.min(speed, delta.length())));
+    }
+
+    /** Keep the legacy mover's packet and NBT field layout unchanged. */
+    @SerialClass
+    public static final class Steered extends TracingMover {
+        @SerialClass.SerialField private Vec3 initialDirection = new Vec3(0, 0, 1);
+        @SerialClass.SerialField private double turnRate = Math.toRadians(DEFAULT_TURN_RATE);
+        @SerialClass.SerialField private int delay;
+
+        public Steered() {}
+
+        public Steered(Vec3 initialVelocity, double speed, double turnRateDegrees, int delay,
+                            Vec3 target, Vec3 origin, @Nullable CardHolder holder, boolean retarget,
+                            OffsetSpace offsetSpace, String offsetX, String offsetY, String offsetZ) {
+            super(speed, target, origin, holder, retarget, offsetSpace, offsetX, offsetY, offsetZ);
+            initialDirection = initialVelocity != null && initialVelocity.lengthSqr() > 1.0e-8
+                    ? initialVelocity.normalize()
+                    : (target != null && target.subtract(origin).lengthSqr() > 1.0e-8
+                    ? target.subtract(origin).normalize() : new Vec3(0, 0, 1));
+            double degrees = Double.isFinite(turnRateDegrees) ? turnRateDegrees : DEFAULT_TURN_RATE;
+            turnRate = Math.toRadians(Math.max(0, Math.min(180, degrees)));
+            this.delay = Math.max(0, delay);
+        }
+
+        private Vec3 velocity(int tick, Vec3 currentVelocity, Vec3 delta, double cruise) {
+            if (cruise == 0) return Vec3.ZERO;
+            if (tick <= delay) return initialDirection.scale(cruise);
+            if (delta.lengthSqr() <= 1.0e-8) return Vec3.ZERO;
+            Vec3 current = currentVelocity.lengthSqr() > 1.0e-8 ? currentVelocity.normalize() : initialDirection;
+            return HomingMover.turnTowards(current, delta.normalize(), turnRate).scale(Math.min(cruise, delta.length()));
+        }
     }
 }

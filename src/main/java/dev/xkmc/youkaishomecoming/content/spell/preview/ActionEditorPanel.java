@@ -3698,24 +3698,36 @@ public class ActionEditorPanel {
 	private void buildTracingRows(String prefix, MoverConfigs.TracingConfig config, Supplier<MoverConfig> current,
 								  Consumer<MoverConfig> change, Consumer<MoverConfig> refresh) {
 		addNumberRow(prefix + "Speed", config.speed(), value -> updateTracing(current, change,
-				c -> new MoverConfigs.TracingConfig(value, c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())),
+				c -> new MoverConfigs.TracingConfig(value, c.turnRate(), c.delay(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())),
 				EvaluationTiming.SNAPSHOT);
+		var defaultRate = NumberProvider.constant(TracingMover.DEFAULT_TURN_RATE);
+		addBoolRow(prefix + tracingLabel("custom_steering"), config.customSteering(), enabled -> updateTracing(current, refresh,
+				c -> new MoverConfigs.TracingConfig(c.speed(), enabled ? Optional.of(defaultRate) : Optional.empty(),
+						Optional.empty(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())));
+		if (config.customSteering()) {
+			addNumberRow(prefix + tracingLabel("turn_rate"), config.turnRate().orElse(defaultRate), value -> updateTracing(current, change,
+					c -> new MoverConfigs.TracingConfig(c.speed(), Optional.of(value), c.delay(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())),
+					EvaluationTiming.SNAPSHOT);
+			addNumberRow(prefix + tracingLabel("delay"), config.delay().orElse(NumberProvider.constant(0)), value -> updateTracing(current, change,
+					c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), Optional.of(value), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())),
+					EvaluationTiming.SNAPSHOT);
+		}
 		addBoolRow(prefix + tracingLabel("retarget"), config.retarget(), value -> updateTracing(current, refresh,
-				c -> new MoverConfigs.TracingConfig(c.speed(), value, c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())));
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), c.delay(), value, c.offsetSpace(), c.offsetX(), c.offsetY(), c.offsetZ())));
 		var spaces = TracingMover.OffsetSpace.values();
 		String[] ids = java.util.Arrays.stream(spaces).map(space -> space.getSerializedName()).toArray(String[]::new);
 		String[] labels = java.util.Arrays.stream(ids).map(id -> tracingLabel("space." + id)).toArray(String[]::new);
 		addStringOptionRow(prefix + tracingLabel("offset_space"), ids, labels, config.offsetSpace().getSerializedName(),
-				value -> updateTracing(current, refresh, c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(),
+				value -> updateTracing(current, refresh, c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), c.delay(), c.retarget(),
 						spaces[java.util.Arrays.asList(ids).indexOf(value)], c.offsetX(), c.offsetY(), c.offsetZ())));
 		addStringRow(prefix + tracingLabel("offset_x"), config.offsetX(), value -> updateTracing(current, change,
-				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), value, c.offsetY(), c.offsetZ())),
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), c.delay(), c.retarget(), c.offsetSpace(), value, c.offsetY(), c.offsetZ())),
 				EvaluationTiming.MIXED);
 		addStringRow(prefix + tracingLabel("offset_y"), config.offsetY(), value -> updateTracing(current, change,
-				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), c.offsetX(), value, c.offsetZ())),
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), c.delay(), c.retarget(), c.offsetSpace(), c.offsetX(), value, c.offsetZ())),
 				EvaluationTiming.MIXED);
 		addStringRow(prefix + tracingLabel("offset_z"), config.offsetZ(), value -> updateTracing(current, change,
-				c -> new MoverConfigs.TracingConfig(c.speed(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), value)),
+				c -> new MoverConfigs.TracingConfig(c.speed(), c.turnRate(), c.delay(), c.retarget(), c.offsetSpace(), c.offsetX(), c.offsetY(), value)),
 				EvaluationTiming.MIXED);
 	}
 

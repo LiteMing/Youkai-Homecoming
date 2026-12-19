@@ -128,7 +128,7 @@ public final class HomingMover extends DanmakuMover {
 		return ProjectileMovement.of(direction.scale(speed));
 	}
 
-	private static Vec3 turnTowards(Vec3 current, Vec3 desired, double maxAngle) {
+	static Vec3 turnTowards(Vec3 current, Vec3 desired, double maxAngle) {
 		if (maxAngle >= Math.PI - 1.0e-8) return desired;
 		double dot = clamp(current.dot(desired), -1, 1);
 		double angle = Math.acos(dot);

@@ -4,7 +4,9 @@ import dev.xkmc.l2serial.serialization.SerialClass;
 import dev.xkmc.fastprojectileapi.entity.ProjectileMovement;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
+import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
 import dev.xkmc.youkaishomecoming.content.spell.mover.AttachedMover;
+import dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
 import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
 import dev.xkmc.youkaishomecoming.content.spell.mover.TargetPosMover;
@@ -113,6 +115,23 @@ public class MarisaSpell extends ActualSpellCard {
 			}
 		}
 	}
+	/** The data-driven definition owns selection, while each cast retains its own ticker state. */
+	public void enqueuePattern(CardHolder holder, MarisaPatternAction.Pattern pattern) {
+		Vec3 target = holder.target();
+		if (target == null) return;
+		switch (pattern) {
+			case BLACK_HOLE -> addTicker(new BlackHole());
+			case DASH_STAR -> addTicker(new DashStarSpell(target.subtract(holder.center()).normalize()));
+			case EARTH_LIGHT -> addTicker(new EarthLight());
+			case MASTER_SPARK -> addTicker(new MasterSpark(target.subtract(holder.center()).normalize()));
+			case ADVANCE -> throw new IllegalArgumentException("Advance is not an attack");
+		}
+	}
+
+	public void advancePatterns(CardHolder holder) {
+		super.tick(holder);
+	}
+
 	@Override
 	public void reset() {
 		for (var ticker : getTickers()) {
@@ -215,65 +234,41 @@ public class MarisaSpell extends ActualSpellCard {
 		private static final DyeColor[] COLOR = {
 				DyeColor.RED, DyeColor.YELLOW, DyeColor.GREEN, DyeColor.CYAN, DyeColor.BLUE
 		};
-		private static final double W0 = 7, V0 = 0.2, W1 = -4, ACC = 0.05, VEC = 0.8;
+		private static final double SPAWN_ROTATION = 7;
+		private static final double EXPANSION = 0.2;
+		private static final double VELOCITY_ROTATION = -4;
+		private static final double ACCELERATION = 0.05;
+		private static final double BASE_SPEED_SCALE = 0.8;
 
 		@Override
 		public boolean tick(CardHolder holder, MarisaSpell card) {
-			boolean isPhase3 = holder.self().getHealth() <= holder.self().getMaxHealth() * 0.05;
-			double speedMultiplier = isPhase3 ? 0.5 : 1.0; // 阶段3速度减半
+			double healthScale = holder.self().getHealth() <= holder.self().getMaxHealth() * 0.05 ? 0.5 : 1;
+			var forward = holder.forward();
+			var center = holder.center().add(forward.scale(-24));
+			var plane = DanmakuHelper.getOrientation(forward).asNormal();
 
-			// 获取目标方向
-			var tar = holder.forward();
+			double speedScale = tick < 40 ? 0.1 : 0.8;
+			double accelerationScale = tick < 20 ? 0.5 : 0.9;
+			Vec3 acc = forward.scale(ACCELERATION * accelerationScale * healthScale);
 
-			// 获取中心位置
-			Vec3 cen = holder.center().add(tar.scale(-24));
+			for (int arm = 0; arm < COLOR.length; arm++) {
+				for (int pair = 0; pair < 2; pair++) {
+					double pairAngle = 24 * pair;
+					Vec3 pos = center.add(plane.rotateDegrees(tick * SPAWN_ROTATION + 72 * arm + pairAngle)
+							.scale(tick * EXPANSION));
+					for (int index = 0; index < 2; index++) {
+						double speed = 0.35 + pair * 0.2 + Math.sin(tick * 0.1 + arm) * 0.15;
+						Vec3 dir = plane.rotateDegrees(tick * VELOCITY_ROTATION + 72 * index + pairAngle)
+								.scale(speed * BASE_SPEED_SCALE * speedScale);
 
-			// 获取一个基准方向（X 轴方向），用于计算弹幕的旋转
-			var o = DanmakuHelper.getOrientation(tar).asNormal();
-
-			// 根据 tick 值动态调整弹幕速度和向量
-			double speedScale = tick < 40 ? 0.1 : 0.8; // 前 40 tick 速度为 0.5 倍，后 60 tick 恢复原速度
-			double vectorScale = tick < 20 ? 0.5 : 0.9; // 前 40 tick 向量为 0.5 倍，后 60 tick 恢复原向量
-
-			// 计算弹幕的加速度（朝向目标方向）
-			Vec3 acc = tar.scale(ACC * vectorScale * speedMultiplier); // 应用速度乘数
-
-			// 外层循环：生成 5 组弹幕
-			for (int i = 0; i < 5; i++) {
-				// 中层循环：每组弹幕生成 3 个子组
-				for (int t = 0; t < 2; t++) {
-					// 计算当前弹幕的位置
-					// 使用旋转角度和扩展速度计算弹幕的位置
-					Vec3 pos = cen.add(o.rotateDegrees(tick * W0 + 72 * i + 24 * t).scale(tick * V0));
-
-					// 内层循环：每个子组生成 2 个弹幕
-					for (int j = 0; j < 2; j++) {
-						// 计算弹幕的速度
-						double v = 0.35 + t * 0.2 + Math.sin(tick * 0.1 + i) * 0.15;
-
-						// 计算弹幕的方向
-						// 使用旋转角度和速度缩放因子计算弹幕的方向
-						Vec3 dir = o.rotateDegrees(tick * W1 + 72 * j + 24 * t).scale(v * VEC * speedScale);
-
-						// 创建弹幕实例
-						var e = holder.prepareDanmaku(80, dir, YHDanmaku.Bullet.SPARK, COLOR[i]);
-
-						// 设置弹幕的位置
-						e.setPos(pos);
-
-						// 设置弹幕的移动器（位置、方向、加速度）
-						e.mover = new RectMover(pos, dir, acc);
-
-						// 发射弹幕
-						holder.shoot(e);
+						var projectile = holder.prepareDanmaku(80, dir, YHDanmaku.Bullet.SPARK, COLOR[arm]);
+						projectile.setPos(pos);
+						projectile.mover = new RectMover(pos, dir, acc);
+						holder.shoot(projectile);
 					}
 				}
 			}
-
-			// 调用父类的 tick 方法
 			super.tick(holder, card);
-
-			// 判断是否结束：如果 tick 大于 100，返回 true 表示结束
 			return tick > 120;
 		}
 	}
@@ -379,8 +374,12 @@ public class MarisaSpell extends ActualSpellCard {
 		}
 
 		private void tickMirror(CardHolder holder) {
-			if (!(holder.self().level() instanceof ServerLevel level)) return;
-			mirrorLevel = level;
+			var level = holder.self().level();
+			if (level instanceof ServerLevel server) {
+				mirrorLevel = server;
+			} else if (!(holder instanceof PreviewCardHolder)) {
+				return;
+			}
 			if (!mirrorCreated) {
 				mirrorCreated = true; // A destroyed/unavailable emitter must not respawn every tick.
 				var config = YHModConfig.COMMON;

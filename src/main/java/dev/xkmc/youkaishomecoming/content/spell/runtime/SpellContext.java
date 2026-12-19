@@ -364,6 +364,7 @@ public class SpellContext {
 			SpellRuntime next = runtime.continueWith(def);
 			host.switchSpellRuntime(next, clearScreen);
 			if (host.getSpellRuntime() != next) return false;
+			runtime.clearMarisaPatterns();
 			next.enterCurrentPhase(host);
 			return host.getSpellRuntime() == next;
 		}

@@ -1,6 +1,9 @@
 package dev.xkmc.youkaishomecoming.content.spell.runtime;
 
+import dev.xkmc.l2serial.serialization.codec.TagCodec;
+import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellHealthAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
@@ -16,7 +19,11 @@ import dev.xkmc.youkaishomecoming.content.spell.definition.SpellTitleStyle;
 import dev.xkmc.youkaishomecoming.content.spell.definition.Transition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.TransitionMode;
 import dev.xkmc.youkaishomecoming.content.spell.difficulty.DifficultyModifiers;
+import dev.xkmc.youkaishomecoming.content.spell.game.MarisaSpell;
+import dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.phys.Vec3;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
@@ -75,6 +82,8 @@ public class SpellRuntime {
 	private final List<ScheduledAction> persistentScheduledActions = new ArrayList<>();
 	private final List<ChildRuntime> childRuntimes = new ArrayList<>();
 	private SpellMovementDirective movementDirective = SpellMovementDirective.random();
+	@Nullable
+	private MarisaSpell marisaPatterns;
 	private int spellMaxHealth;
 	/** Timeout of the current health phase. */
 	private int spellDurationTicks;
@@ -758,7 +767,33 @@ public class SpellRuntime {
 		hurt((CardHolder) host, source, amount);
 	}
 
+	public void startMarisaPattern(CardHolder holder, MarisaPatternAction.Pattern pattern) {
+		if (marisaPatterns == null) marisaPatterns = new MarisaSpell();
+		marisaPatterns.enqueuePattern(holder, pattern);
+	}
+
+	public void advanceMarisaPatterns(CardHolder holder) {
+		if (marisaPatterns == null) return;
+		if (holder instanceof PreviewCardHolder preview) {
+			// The viewport does not run the caster's entity physics.
+			var caster = preview.self();
+			caster.setDeltaMovement(Vec3.ZERO);
+			marisaPatterns.advancePatterns(preview);
+			Vec3 movement = caster.getDeltaMovement();
+			if (movement.lengthSqr() > 0) preview.setCasterCenter(preview.center().add(movement));
+		} else {
+			marisaPatterns.advancePatterns(holder);
+		}
+	}
+
+	public void clearMarisaPatterns() {
+		if (marisaPatterns == null) return;
+		marisaPatterns.reset();
+		marisaPatterns = null;
+	}
+
 	public void reset() {
+		clearMarisaPatterns();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		renewProtectionSource();
 		phaseRevision++;
@@ -825,6 +860,7 @@ public class SpellRuntime {
 			executeActions(ctx, oldPhase.onExit, false);
 		}
 
+		clearMarisaPatterns();
 		if (clearScreen) {
 			ctx.clearDanmaku();
 		}
@@ -860,6 +896,7 @@ public class SpellRuntime {
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		renewProtectionSource();
 		ctx.withProtectionSource(protectionSource);
+		clearMarisaPatterns();
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -1091,6 +1128,10 @@ public class SpellRuntime {
 		tag.putBoolean("SpellTitleShown", spellTitleShown);
 		tag.putString("SpellTitleId", spellTitleId);
 		tag.put("SpellTitlePresentation", spellTitlePresentation.copy());
+		if (marisaPatterns != null) {
+			var patterns = TagCodec.toTag(new CompoundTag(), marisaPatterns);
+			if (patterns != null) tag.put("MarisaPatterns", patterns);
+		}
 		if (!variables.isEmpty()) {
 			var varsTag = new net.minecraft.nbt.CompoundTag();
 			for (var entry : variables.entrySet()) {
@@ -1106,6 +1147,7 @@ public class SpellRuntime {
 	 * Only restores if the phase ID is still valid in the current definition.
 	 */
 	public void loadFromTag(net.minecraft.nbt.CompoundTag tag) {
+		clearMarisaPatterns();
 		renewProtectionSource();
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -1187,6 +1229,12 @@ public class SpellRuntime {
 			this.spellTitlePresentation = tag.getCompound("SpellTitlePresentation").copy();
 			if (spellTitleShown && spellTitleId.isEmpty()) {
 				spellTitleId = java.util.UUID.randomUUID().toString();
+			}
+			if (tag.contains("MarisaPatterns", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+				var restored = new MarisaSpell();
+				Wrappers.run(() -> TagCodec.fromTag(tag.getCompound("MarisaPatterns"),
+						MarisaSpell.class, restored, field -> true));
+				marisaPatterns = restored;
 			}
 			if (tag.contains("Variables")) {
 				var varsTag = tag.getCompound("Variables");

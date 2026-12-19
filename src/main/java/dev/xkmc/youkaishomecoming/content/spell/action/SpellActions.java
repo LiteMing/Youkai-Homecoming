@@ -45,6 +45,7 @@ public class SpellActions {
 		register("conditional", ConditionalAction.CODEC, ConditionalAction.class);
 		register("sequence", SequenceAction.CODEC, SequenceAction.class);
 		register("legacy_ticker", LegacyTickerAction.CODEC, LegacyTickerAction.class);
+		register("marisa_pattern", MarisaPatternAction.CODEC, MarisaPatternAction.class);
 		register("noop", NoopAction.CODEC, NoopAction.class);
 		register("fire_danmaku", FireDanmakuAction.CODEC, FireDanmakuAction.class);
 		register("fire_laser", FireLaserAction.CODEC, FireLaserAction.class);

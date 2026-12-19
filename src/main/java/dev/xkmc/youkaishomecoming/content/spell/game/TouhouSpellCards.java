@@ -36,9 +36,6 @@ public class TouhouSpellCards {
 	}
 
 	public static void registerSpells() {
-		// Marisa is not yet migrated — always legacy.
-		registerSpell("touhou_little_maid:kirisame_marisa", MarisaSpell::new);
-
 		// Rumia keeps her entity-owned charge/ram state machine, but the ranged
 		// danmaku volley is data-driven. These definitions are always available;
 		// there is no legacy Rumia SpellCard implementation to fall back to.
@@ -50,6 +47,7 @@ public class TouhouSpellCards {
 		// (data-driven by default; flip to true to fall back to the original Java classes).
 		boolean useLegacy = YHModConfig.COMMON.useLegacySpellCards.get();
 		if (useLegacy) {
+			registerSpell("touhou_little_maid:kirisame_marisa", MarisaSpell::new);
 			registerSpell("touhou_little_maid:sunny_milk", SunnySpell::new);
 			registerSpell("touhou_little_maid:luna_child", LunaSpell::new);
 			registerSpell("touhou_little_maid:star_sapphire", StarSpell::new);
@@ -67,6 +65,7 @@ public class TouhouSpellCards {
 			registerSpell("touhou_little_maid:hakurei_reimu", ReimuSpell::new);
 			registerSpell("touhou_little_maid:yukari_yakumo", YukariSpell::new);
 		} else {
+			registerMigrated(MigratedSpellCards.marisa());
 			registerMigrated(MigratedSpellCards.sunnyMilk());
 			registerMigrated(MigratedSpellCards.lunaChild());
 			registerMigrated(MigratedSpellCards.starSapphire());

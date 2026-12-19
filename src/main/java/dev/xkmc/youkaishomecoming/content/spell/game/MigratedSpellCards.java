@@ -2491,6 +2491,67 @@ public class MigratedSpellCards {
 		return buildDefinition(id, mainPhase, phase, "touhou_little_maid:hakurei_reimu");
 	}
 
+	/** Keep selection editable. Each selected attack starts on the following tick. */
+	public static SpellDefinition marisa() {
+		var id = rl("kirisame_marisa");
+		var main = rl("kirisame_marisa/main");
+		var far = new SpellConditions.DistanceAbove(32);
+		var fast = new SpellConditions.TargetSpeed(.7, ">");
+		var chase = new SpellConditions.DistanceAbove(56);
+		// The old comparison promotes a float ratio to double before comparing with .1.
+		var last = new SpellConditions.HealthBelow(.1f);
+		var r0 = new SpellConditions.VariableCheck("roll0", "<", .3);
+		var spark = new SpellConditions.AndCondition(List.of(new SpellConditions.NotCondition(r0),
+				new SpellConditions.OrCondition(List.of(new SpellConditions.DistanceBelow(12),
+						new SpellConditions.VariableCheck("roll1", "<", .3),
+						new SpellConditions.AndCondition(List.of(far, new SpellConditions.NotCondition(fast)))))));
+		var earth = new SpellConditions.AndCondition(List.of(new SpellConditions.VariableCheck("earth", "==", 0),
+				new SpellConditions.OrCondition(List.of(r0, new SpellConditions.AndCondition(List.of(far, fast))))));
+
+		var first = new SpellActions.ConditionalAction(chase,
+				List.of(MarisaPatternAction.DASH_STAR, new SpellActions.SetVariable("cooldown", 140)),
+				List.of(new SpellActions.ConditionalAction(spark,
+						List.of(MarisaPatternAction.MASTER_SPARK, new SpellActions.SetVariable("cooldown", 100),
+								new SpellActions.SetVariable("earth", 0)),
+						List.of(new SpellActions.ConditionalAction(earth,
+								List.of(MarisaPatternAction.EARTH_LIGHT, new SpellActions.SetVariable("cooldown", 20),
+										new SpellActions.SetVariable("earth", 1)),
+								List.of(MarisaPatternAction.BLACK_HOLE, new SpellActions.SetVariable("cooldown", 150),
+										new SpellActions.SetVariable("earth", 0)))))));
+		// Phase two deliberately retains the extra long-range dash before the combo.
+		var second = List.<SpellAction>of(
+				new SpellActions.ConditionalAction(chase, List.of(MarisaPatternAction.DASH_STAR), List.of()),
+				new SpellActions.ConditionalAction(new SpellConditions.VariableCheck("roll2", "<", .4),
+						List.of(MarisaPatternAction.EARTH_LIGHT, MarisaPatternAction.MASTER_SPARK,
+								new SpellActions.SetVariable("cooldown", 100)),
+						List.of(MarisaPatternAction.DASH_STAR, MarisaPatternAction.BLACK_HOLE,
+								new SpellActions.SetVariable("cooldown", 150))));
+		var choose = List.<SpellAction>of(
+				new SpellActions.SetVariable("roll0", new NumberProviders.RandomRange(0, 1)),
+				new SpellActions.SetVariable("roll1", new NumberProviders.RandomRange(0, 1)),
+				new SpellActions.SetVariable("roll2", new NumberProviders.RandomRange(0, 1)),
+				new SpellActions.ConditionalAction(last,
+						List.of(MarisaPatternAction.BLACK_HOLE, MarisaPatternAction.MASTER_SPARK,
+								new SpellActions.SetVariable("cooldown", 200)),
+						List.of(new SpellActions.ConditionalAction(new SpellConditions.HealthAbove(.5f),
+								List.of(first), second))));
+		var tick = new SpellActions.ConditionalAction(new SpellConditions.DistanceBelow(Double.MAX_VALUE),
+				List.of(new SpellActions.ConditionalAction(new SpellConditions.AndCondition(List.of(last,
+						new SpellConditions.VariableCheck("entered_final", "==", 0))),
+						List.of(new SpellActions.SetVariable("entered_final", 1),
+								new SpellActions.SetVariable("cooldown", 50)),
+						List.of(new SpellActions.ConditionalAction(new SpellConditions.VariableCheck("cooldown", ">", 0),
+								List.of(new SpellActions.AddVariable("cooldown", -1)), choose)))),
+				List.of(new SpellActions.SetVariable("cooldown", 0)));
+		var phase = new PhaseDefinition(main, List.of(), List.of(MarisaPatternAction.ADVANCE, tick),
+				List.of(), List.of(), List.of());
+		var display = new SpellDisplay(id.toLanguageKey("spell") + ".name",
+				id.toLanguageKey("spell") + ".desc", Optional.empty(), Optional.of(id));
+		// Marisa's bands read her existing combat health. Initializing spell
+		// health on entry would refill the bar and erase the current band.
+		return new SpellDefinition(id, display, SpellItemForm.NONE, main, Map.of(main, phase), DifficultyProfile.DEFAULT);
+	}
+
 	// ============================
 	// YukariSpell — 传送+激光阵+蝴蝶螺旋+受伤反击
 	// ============================

@@ -11,6 +11,7 @@ import dev.xkmc.youkaishomecoming.content.spell.action.FireTextDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FreezeOnTickAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.RunCommandAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityNbtAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetInvulnerableAction;
@@ -474,7 +475,8 @@ public final class SpecialNodeCounter {
 		if (action instanceof ShowSpellTitleAction) return SpellCapability.SHOW_SPELL_TITLE;
 		if (action instanceof ShowSpellCardAction) return SpellCapability.SHOW_SPELL_CARD;
 		if (action instanceof YsmRenderAction) return SpellCapability.YSM_RENDER;
-		if (action instanceof LegacyTickerAction) return SpellCapability.LEGACY_TICKER;
+		if (action instanceof LegacyTickerAction || action instanceof MarisaPatternAction)
+			return SpellCapability.LEGACY_TICKER;
 		return null;
 	}
 

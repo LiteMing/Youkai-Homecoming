@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.entity.flight;
 
 import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlightGoal;
 import dev.xkmc.youkaishomecoming.content.entity.goal.YoukaiFlyCompanionGoal;
@@ -28,6 +29,10 @@ import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiTargetContainer;
 import dev.xkmc.youkaishomecoming.content.spell.SpellTestBootstrap;
 import dev.xkmc.youkaishomecoming.content.spell.game.MarisaSpell;
+import dev.xkmc.youkaishomecoming.content.spell.game.MigratedSpellCards;
+import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
+import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
+import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterData;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
@@ -64,6 +69,7 @@ import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.sensing.Sensing;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.PathNavigationRegion;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -108,6 +114,11 @@ public final class FlightGoalTest {
 		set(Level.class, level, "dimension", Level.OVERWORLD);
 		level.border = new WorldBorder();
 		level.loaded = true;
+		if (Boolean.getBoolean("yh.test.marisaMigrationOnly")) {
+			testMarisaMigration(level);
+			System.out.println("Marisa migration: " + checks + " checks passed");
+			return;
+		}
 		if (Boolean.getBoolean("yh.test.flightScenariosOnly")) {
 			testTerrainScenes(level);
 			System.out.println("NPC flight terrain scenarios: " + checks + " checks passed");
@@ -188,6 +199,7 @@ public final class FlightGoalTest {
 		testAuthoredRoutePacing(level);
 		testGroundedRouteTakeoff(level);
 		testMasterSparkMovement(level);
+		testMarisaMigration(level);
 		testMirrorSparkLifecycle(level);
 		testFacing(level);
 		testMovingPursuit(level);
@@ -429,6 +441,71 @@ public final class FlightGoalTest {
 		check("nonreciprocal vertical pursuit remains responsive", Math.abs(actor.getY() - actor.enemy.getY()
 				- YHModConfig.COMMON.flightCombatHeight.get()) < 2);
 		goal.stop();
+	}
+
+	private static void testMarisaMigration(TestLevel level) throws Exception {
+		var definition = MigratedSpellCards.marisa();
+		var encoded = SpellDefinition.CODEC.encodeStart(JsonOps.INSTANCE, definition).getOrThrow(false,
+				error -> { throw new AssertionError(error); });
+		definition = SpellDefinition.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow(false,
+				error -> { throw new AssertionError(error); });
+		check("migrated Marisa definition survives export and import", !definition.hasLegacyTicker()
+				&& definition.getPhase(definition.entryPhase).onTick.get(0).equals(MarisaPatternAction.ADVANCE));
+
+		// The last phase opens with a 50-tick cooldown. Its first attack is a
+		// Black Hole and an Ultimate Spark on the same tick.
+		TestActor legacyActor = actor(level, Vec3.ZERO);
+		TestActor migratedActor = actor(level, Vec3.ZERO);
+		legacyActor.enemy = actor(level, new Vec3(11, 4, -18));
+		migratedActor.enemy = actor(level, new Vec3(11, 4, -18));
+		legacyActor.health = migratedActor.health = 4;
+		legacyActor.captureAcceleration = migratedActor.captureAcceleration = true;
+		var legacy = new MarisaSpell();
+		var runtime = new SpellRuntime(definition);
+		for (int age = 0; age < 204; age++) {
+			Vec3 target = new Vec3(11 + age * 0.07, 4 - age * 0.02, -18 + age * 0.04);
+			position(legacyActor.enemy, target);
+			position(migratedActor.enemy, target);
+			if (age == 95) legacyActor.health = migratedActor.health = 2;
+			legacy.tick(legacyActor);
+			runtime.tick(migratedActor);
+			check("legacy and migrated emissions match at tick " + age,
+					legacyActor.bullets == migratedActor.bullets && legacyActor.lasers == migratedActor.lasers
+							&& legacyActor.emissionHash == migratedActor.emissionHash);
+			if (age == 51) check("the first active frames follow the final-phase charge",
+					migratedActor.bullets == 0 && migratedActor.lasers == 0);
+			if (age == 52) check("the opening tick emits 20 vortex bullets and one warning laser",
+					migratedActor.bullets == 20 && migratedActor.lasers == 1);
+			if (age == 94) {
+				var saved = runtime.saveToTag();
+				check("an in-progress migration stores its pending patterns", saved.contains("MarisaPatterns"));
+				runtime = new SpellRuntime(definition);
+				runtime.loadFromTag(saved);
+			}
+		}
+		check("the complete vortex and ultimate spark retain their counts",
+				migratedActor.bullets == 121 * 20 + 130 * 20 && migratedActor.lasers == 1);
+
+		// Compare an independently queued Earth Light to its legacy ticker
+		// against a ground height different from the caster and target heights.
+		var earth = new MarisaSpell.EarthLight();
+		legacyActor.emissionHash = migratedActor.emissionHash = 0;
+		legacyActor.lasers = migratedActor.lasers = 0;
+		runtime = new SpellRuntime(definition);
+		runtime.startMarisaPattern(migratedActor, MarisaPatternAction.Pattern.EARTH_LIGHT);
+		for (int age = 0; age < 103; age++) {
+			if (age <= 100) earth.tick(legacyActor, null);
+			runtime.advanceMarisaPatterns(migratedActor);
+			check("Earth Light terrain and directions match at tick " + age,
+					legacyActor.emissionHash == migratedActor.emissionHash && legacyActor.lasers == migratedActor.lasers);
+		}
+		check("Earth Light emits two lasers each tick for 101 ticks", migratedActor.lasers == 202);
+
+		runtime.startMarisaPattern(migratedActor, MarisaPatternAction.Pattern.BLACK_HOLE);
+		runtime.reset();
+		int bullets = migratedActor.bullets;
+		runtime.advanceMarisaPatterns(migratedActor);
+		check("reset discards queued attacks", migratedActor.bullets == bullets);
 	}
 
 	private static void testMasterSparkMovement(TestLevel level) throws Exception {
@@ -1764,6 +1841,7 @@ public final class FlightGoalTest {
 		private TestLevel() { super(null, null, null, null, null, null, null, false, 0, null, false, null); }
 		@Override public boolean hasChunk(int x, int z) { return loaded; }
 		@Override public long getGameTime() { return gameTime; }
+		@Override public int getHeight(Heightmap.Types type, int x, int z) { return 2; }
 		@Override public boolean hasChunkAt(BlockPos pos) { return loaded; }
 		@Override public Player getPlayerByUUID(UUID id) { return player != null && player.getUUID().equals(id) ? player : null; }
 		@Override public Entity getEntity(UUID id) { return mirror != null && mirror.getUUID().equals(id) ? mirror : null; }
@@ -1862,7 +1940,7 @@ public final class FlightGoalTest {
 		TestMirrorShooter mirrorShooter;
 		double followRange;
 		ActorChunkLease chunks;
-		boolean beaten, noAi, noGravity;
+		boolean beaten, noAi, noGravity, captureAcceleration;
 		private TestActor() { super(null, null); }
 		@Override public Level level() { return testLevel; }
 		@Override public ActorChunkLease actorChunkLeases() { return chunks; }
@@ -1882,7 +1960,13 @@ public final class FlightGoalTest {
 		@Override public void shoot(Entity projectile) {
 			if (projectile instanceof ItemLaserEntity) lasers++;
 			else if (projectile instanceof TestBullet bullet && bullet.recorder != this) mirrorBullets++;
-			else if (projectile instanceof ItemDanmakuEntity) bullets++;
+			else if (projectile instanceof ItemDanmakuEntity bullet) {
+				bullets++;
+				if (captureAcceleration && bullet.mover instanceof RectMover mover) {
+					Vec3 sample = mover.pos(17);
+					recordEmission(sample.x, sample.y, sample.z);
+				}
+			}
 			else if (projectile instanceof ShooterEntity) shooterSpawns++;
 		}
 		@Override public ShooterEntity prepareShooter(ShooterData data, SpellCard spell) {

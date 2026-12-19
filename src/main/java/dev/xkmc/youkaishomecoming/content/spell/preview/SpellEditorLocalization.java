@@ -659,6 +659,7 @@ public final class SpellEditorLocalization {
 			Map.entry("target_health_above", "目标生命高于"),
 			Map.entry("target_is_flying", "目标飞行"),
 			Map.entry("target_is_fallflying", "目标鞘翅飞行"),
+			Map.entry("caster_low_speed", "施法者低速/聚焦"),
 			Map.entry("hit_entity_is_player", "命中玩家"),
 			Map.entry("hit:player", "命中玩家"),
 			Map.entry("dynamic_tick_interval", "动态 tick 间隔"),

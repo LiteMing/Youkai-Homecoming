@@ -439,6 +439,25 @@ public class SpellContext {
 	}
 
 	/**
+	 * Returns true when a player caster is holding low-speed / focus mode.
+	 * In preview mode this is controlled by the State menu toggle.
+	 */
+	public boolean casterLowSpeed() {
+		var preview = previewHolder();
+		if (preview != null) return preview.isCasterLowSpeed();
+		CardHolder root = holder;
+		while (root instanceof dev.xkmc.youkaishomecoming.content.spell.action.TrailCardHolder trail) {
+			root = trail.delegate();
+		}
+		var caster = root instanceof SpellRuntimeHost spellHost && !spellHost.isBossHost()
+				? spellHost.owner()
+				: root instanceof dev.xkmc.youkaishomecoming.content.spell.spellcard.LivingCardHolder living
+				? living.shooter() : root == null ? null : root.self();
+		return caster instanceof net.minecraft.server.level.ServerPlayer player
+				&& dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService.isLowSpeed(player);
+	}
+
+	/**
 	 * Returns true if the target entity is elytra gliding.
 	 */
 	public boolean targetIsFallFlying() {

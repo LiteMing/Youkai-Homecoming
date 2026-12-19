@@ -502,6 +502,8 @@ public class VirtualSpellScene {
 
 	public void setTargetFlying(boolean v) { holder.setTargetFlying(v); }
 	public boolean isTargetFlying() { return holder.isTargetFlying(); }
+	public void setCasterLowSpeed(boolean v) { holder.setCasterLowSpeed(v); }
+	public boolean isCasterLowSpeed() { return holder.isCasterLowSpeed(); }
 
 	public void setTargetFallFlying(boolean v) { holder.setTargetFallFlying(v); }
 	public boolean isTargetFallFlying() { return holder.isTargetFallFlying(); }

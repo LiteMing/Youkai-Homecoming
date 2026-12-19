@@ -67,7 +67,7 @@ public class ActionEditorPanel {
 			"distance_above", "distance_below", "hit_count",
 			"target_on_ground", "target_speed", "random_chance",
 			"target_health_below", "target_health_above",
-			"target_is_flying", "target_is_fallflying",
+			"target_is_flying", "target_is_fallflying", "caster_low_speed",
 			"hit_entity_is_player",
 			"dynamic_tick_interval", "entity_trait", "entity_flag", "compare",
 			"difficulty_equals", "difficulty_above",
@@ -79,7 +79,7 @@ public class ActionEditorPanel {
 			"distance_above", "distance_below", "hit_count",
 			"target_on_ground", "target_speed", "random_chance",
 			"target_health_below", "target_health_above",
-			"target_is_flying", "target_is_fallflying",
+			"target_is_flying", "target_is_fallflying", "caster_low_speed",
 			"hit_entity_is_player",
 			"dynamic_tick_interval", "entity_trait", "entity_flag", "compare",
 			"difficulty_equals", "difficulty_above",
@@ -1684,6 +1684,8 @@ public class ActionEditorPanel {
 		} else if (cond instanceof SpellConditions.TargetIsFlying) {
 			// No parameters
 		} else if (cond instanceof SpellConditions.TargetIsFallFlying) {
+			// No parameters
+		} else if (cond instanceof SpellConditions.CasterLowSpeed) {
 			// No parameters
 		} else if (cond instanceof SpellConditions.HitEntityIsPlayer) {
 			// No parameters
@@ -5679,6 +5681,7 @@ public class ActionEditorPanel {
 			case "target_health_above" -> new SpellConditions.TargetHealthAbove(0.5f);
 			case "target_is_flying" -> new SpellConditions.TargetIsFlying();
 			case "target_is_fallflying" -> new SpellConditions.TargetIsFallFlying();
+			case "caster_low_speed" -> new SpellConditions.CasterLowSpeed();
 			case "hit_entity_is_player" -> new SpellConditions.HitEntityIsPlayer();
 			case "dynamic_tick_interval" -> new SpellConditions.DynamicTickInterval(
 					NumberProvider.constant(60), NumberProvider.constant(0));

@@ -172,6 +172,7 @@ public final class SpellCombatEntryTest {
 		if (Boolean.getBoolean("yh.test.spellKeyInputOnly")) {
 			ToggleKeyChordTest.main(new String[]{"loaded"});
 			testSpellKeyActions();
+			testFocusInput();
 			System.out.println("SpellKeyActionsTest: " + checks + " checks passed");
 			return;
 		}
@@ -481,6 +482,47 @@ public final class SpellCombatEntryTest {
 			GrazeCapability.HOLDER.get(player).setActiveNonSpellCard(GrazeHelper.spellCardKey(stack));
 			return true;
 		}
+	}
+
+	private static void testFocusInput() throws Exception {
+		var player = player();
+		var other = player();
+		var level = (TestSessionLevel) player.testLevel;
+		player.abilities.flying = true;
+		int press = ClassicControlRequestToServer.FOCUS_ON;
+		int release = ClassicControlRequestToServer.FOCUS_OFF;
+		ClassicControlService.handleInput(player, press);
+		check("focus ignored outside combat", !ClassicControlService.isLowSpeed(player));
+		set(player.graze, "forcedDanmakuCombat", true);
+		ClassicControlService.handleInput(player, press);
+		check("focus belongs to the active caster", ClassicControlService.isLowSpeed(player) && !ClassicControlService.isLowSpeed(other));
+		var holder = new dev.xkmc.youkaishomecoming.content.spell.item.PlayerHolder(player, Vec3.ZERO, null, null);
+		var callback = new dev.xkmc.youkaishomecoming.content.spell.action.TrailCardHolder(holder, Vec3.ZERO, Vec3.ZERO);
+		var ctx = new SpellContext(callback, null, null,
+				dev.xkmc.youkaishomecoming.content.spell.difficulty.DifficultyModifiers.DEFAULT);
+		check("callback reads the original caster's current focus", ctx.casterLowSpeed());
+		level.time += 20;
+		ClassicControlService.handleInput(player, press);
+		level.time += 20;
+		check("a held key renews focus before it expires", ctx.casterLowSpeed());
+		level.time += 10;
+		check("a dropped release does not leave stale focus", !ctx.casterLowSpeed());
+		ClassicControlService.handleInput(player, press);
+		ClassicControlService.handleInput(player, release);
+		check("release clears focus immediately", !ctx.casterLowSpeed());
+		ClassicControlService.handleInput(player, press);
+		player.beaten = true;
+		check("defeat clears focus before the next spell action", !ctx.casterLowSpeed());
+		player.beaten = false;
+		ClassicControlService.handleInput(player, press);
+		set(player.graze, "forcedDanmakuCombat", false);
+		check("leaving combat clears focus", !ctx.casterLowSpeed());
+		set(player.graze, "forcedDanmakuCombat", true);
+		ClassicControlService.handleInput(player, press);
+		other.setUUID(player.getUUID());
+		check("a replacement player cannot inherit focus", !ClassicControlService.isLowSpeed(other) && ctx.casterLowSpeed());
+		ClassicControlService.clearAll();
+		check("server shutdown clears held focus", !ctx.casterLowSpeed());
 	}
 
 	private static void testClassicSpellAimTarget() throws Exception {
@@ -1970,6 +2012,10 @@ public final class SpellCombatEntryTest {
 		@Override public boolean hasPermissions(int level) { return operator; }
 		@Override public boolean isAlive() { return !dead; }
 		@Override public boolean isSpectator() { return spectator; }
+		@Override public boolean isSleeping() { return false; }
+		@Override public boolean isFallFlying() { return false; }
+		@Override public boolean isInWaterOrBubble() { return false; }
+		@Override public boolean isInLava() { return false; }
 		@Override public boolean hasLineOfSight(Entity entity) { return entity == visibleTarget; }
 		@Override public boolean isShiftKeyDown() { return false; }
 		@Override public boolean hasEffect(MobEffect effect) { return beaten && effect == YHEffects.BEATEN.get(); }

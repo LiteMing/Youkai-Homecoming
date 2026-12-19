@@ -44,6 +44,8 @@ public final class ClassicControlClient {
 	);
 	private static boolean enabled;
 	private static boolean nonSpellHeldSent;
+	private static boolean lowSpeedSent;
+	private static int focusRefresh;
 	private static final ToggleKeyChord COMBAT_TOGGLE = new ToggleKeyChord();
 
 	private ClassicControlClient() {
@@ -135,11 +137,20 @@ public final class ClassicControlClient {
 		if (minecraft.player == null || minecraft.level == null) {
 			COMBAT_TOGGLE.reset();
 			nonSpellHeldSent = false;
+			lowSpeedSent = false;
+			focusRefresh = 0;
 			setEnabled(false, ClassicControlSyncToClient.NOTICE_NONE);
 			return;
 		}
 		if (minecraft.screen != null || !minecraft.isWindowActive()) COMBAT_TOGGLE.reset();
 		else COMBAT_TOGGLE.releaseIfUp(key -> InputConstants.isKeyDown(minecraft.getWindow().getWindow(), key));
+		boolean lowSpeed = isLowSpeedActive();
+		if (lowSpeed != lowSpeedSent || lowSpeed && --focusRefresh <= 0) {
+			lowSpeedSent = lowSpeed;
+			focusRefresh = ClassicControlRequestToServer.FOCUS_REFRESH_TICKS;
+			send(lowSpeed ? ClassicControlRequestToServer.FOCUS_ON
+					: ClassicControlRequestToServer.FOCUS_OFF);
+		}
 		boolean held = minecraft.screen == null && minecraft.isWindowActive()
 				&& (FIRE_NON_SPELL.isDown()
 				|| configuredSpellKeysEnabled() && ControlKey.CLASSIC_NON_SPELL.isDown(minecraft));
@@ -150,6 +161,16 @@ public final class ClassicControlClient {
 		}
 		send(held ? ClassicControlRequestToServer.NON_SPELL_ON
 				: ClassicControlRequestToServer.NON_SPELL_OFF);
+	}
+
+	private static boolean isLowSpeedActive() {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.player == null || minecraft.screen != null || !minecraft.isWindowActive()
+				|| !ClassicControlService.canUseFocus(minecraft.player, enabled)) return false;
+		if (CombatFlightClient.usesManualFlight(minecraft.player)) {
+			return CombatFlightClient.isLowSpeed(minecraft, minecraft.player);
+		}
+		return isFocusHeld();
 	}
 
 	public static void applyMovement(MovementInputUpdateEvent event) {

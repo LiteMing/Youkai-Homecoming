@@ -377,6 +377,10 @@ public class ControlsDockPanel implements DockPanel {
 				new MenuEntry(scene.isTargetFallFlying() ? "Elytra: Y" : "Elytra: N", () -> {
 					scene.setTargetFallFlying(!scene.isTargetFallFlying());
 					rebuildCallback.run();
+				}, true),
+				new MenuEntry(SpellEditorLocalization.text("youkaishomecoming.spell_editor.preview.focus." + (scene.isCasterLowSpeed() ? "on" : "off")), () -> {
+					scene.setCasterLowSpeed(!scene.isCasterLowSpeed());
+					rebuildCallback.run();
 				}, true)
 		));
 	}

@@ -1225,8 +1225,12 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 	public void setTargetHealthRatio(float ratio) { this.targetHealthRatio = ratio; }
 	public float getTargetHealthRatio() { return targetHealthRatio; }
 
+	private boolean casterLowSpeed = false;
+
 	public void setTargetFlying(boolean flying) { this.targetFlying = flying; }
 	public boolean isTargetFlying() { return targetFlying; }
+	public void setCasterLowSpeed(boolean lowSpeed) { this.casterLowSpeed = lowSpeed; }
+	public boolean isCasterLowSpeed() { return casterLowSpeed; }
 
 	public void setTargetFallFlying(boolean fallFlying) { this.targetFallFlying = fallFlying; }
 	public boolean isTargetFallFlying() { return targetFallFlying; }

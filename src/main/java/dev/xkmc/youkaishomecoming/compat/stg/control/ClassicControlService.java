@@ -5,6 +5,7 @@ import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.capability.PvpDuelService;
 import dev.xkmc.youkaishomecoming.content.item.danmaku.DynamicSpellItem;
+import dev.xkmc.youkaishomecoming.content.entity.flight.PlayerRouteMotion;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellPermissionService;
 import dev.xkmc.youkaishomecoming.content.spell.item.SpellContainer;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
@@ -28,6 +29,27 @@ import java.util.UUID;
 public final class ClassicControlService {
 
 	private static final Set<UUID> ENABLED = new HashSet<>();
+	private static final Map<UUID, FocusInput> FOCUS_INPUT = new HashMap<>();
+	private record FocusInput(ServerPlayer player, long expiresAt) {}
+
+	public static boolean isLowSpeed(@Nullable Player player) {
+		if (!(player instanceof ServerPlayer server)) return false;
+		FocusInput focus = FOCUS_INPUT.get(server.getUUID());
+		if (focus == null || focus.player() != server) return false;
+		if (server.level().getGameTime() >= focus.expiresAt() || !canUseFocus(server, isEnabled(server))) {
+			FOCUS_INPUT.remove(server.getUUID());
+			return false;
+		}
+		return true;
+	}
+
+	static boolean canUseFocus(Player player, boolean classic) {
+		return GrazeCapability.HOLDER.get(player).isInDanmakuCombat()
+				&& PlayerRouteMotion.eligible(player) && !PlayerRouteMotion.controls(player)
+				&& !PlayerRouteMotion.spellOwnsMovement(player)
+				&& (classic || player.getAbilities().flying && !player.onGround());
+	}
+
 	private static final Map<UUID, UUID> SPELL_AIM_TARGETS = new HashMap<>();
 	private static final Map<UUID, UUID> PLAYER_LOCK_TARGETS = new HashMap<>();
 	// Retain the last eligible held-card aim only while spell/non-spell output is running.
@@ -171,6 +193,7 @@ public final class ClassicControlService {
 	}
 
 	public static void tick(ServerPlayer player) {
+		isLowSpeed(player);
 		getSpellAimTarget(player);
 		if (isEnabled(player) && (!player.isAlive() || !YHStgApi.isInDanmakuSession(player))) {
 			setEnabled(player, false);
@@ -182,6 +205,7 @@ public final class ClassicControlService {
 		SPELL_AIM_TARGETS.remove(player.getUUID());
 		PLAYER_LOCK_TARGETS.remove(player.getUUID());
 		CARD_AIM_TARGETS.remove(player.getUUID());
+		FOCUS_INPUT.remove(player.getUUID());
 		boolean removed = ENABLED.remove(player.getUUID());
 		if (removed || GrazeCapability.HOLDER.get(player).getActiveNonSpellCardKey() != null) {
 			SpellContainer.clearActiveNonSpell(player);
@@ -194,10 +218,24 @@ public final class ClassicControlService {
 		SPELL_AIM_TARGETS.clear();
 		PLAYER_LOCK_TARGETS.clear();
 		CARD_AIM_TARGETS.clear();
+		FOCUS_INPUT.clear();
 		ENABLED.clear();
 	}
 
 	public static void handleInput(ServerPlayer player, int action) {
+		if (action == ClassicControlRequestToServer.FOCUS_ON) {
+			if (canUseFocus(player, isEnabled(player))) {
+				FOCUS_INPUT.put(player.getUUID(), new FocusInput(player, player.level().getGameTime()
+						+ ClassicControlRequestToServer.FOCUS_REFRESH_TICKS * 3L));
+			} else {
+				FOCUS_INPUT.remove(player.getUUID());
+			}
+			return;
+		}
+		if (action == ClassicControlRequestToServer.FOCUS_OFF) {
+			FOCUS_INPUT.remove(player.getUUID());
+			return;
+		}
 		if (action == ClassicControlRequestToServer.TOGGLE_COMBAT) {
 			if (!player.isAlive() || player.isSpectator()) return;
 			if (GrazeHelper.tryToggleManualCombat(player) && !YHStgApi.isInDanmakuSession(player)) {

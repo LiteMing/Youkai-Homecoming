@@ -14,6 +14,9 @@ public class ClassicControlRequestToServer extends SerialPacketBase {
 	public static final int NON_SPELL_OFF = 2;
 	public static final int CAST_NEXT_SPELL = 3;
 	public static final int TOGGLE_COMBAT = 4;
+	public static final int FOCUS_ON = 5;
+	public static final int FOCUS_OFF = 6;
+	static final int FOCUS_REFRESH_TICKS = 10;
 
 	@SerialClass.SerialField
 	public int action;

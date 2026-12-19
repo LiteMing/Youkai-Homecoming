@@ -44,6 +44,7 @@ public class SpellConditions {
 		register("target_health_above", TargetHealthAbove.CODEC, TargetHealthAbove.class);
 		register("target_is_flying", TargetIsFlying.CODEC, TargetIsFlying.class);
 		register("target_is_fallflying", TargetIsFallFlying.CODEC, TargetIsFallFlying.class);
+		register("caster_low_speed", CasterLowSpeed.CODEC, CasterLowSpeed.class);
 		register("difficulty_equals", DifficultyEquals.CODEC, DifficultyEquals.class);
 		register("difficulty_above", DifficultyAbove.CODEC, DifficultyAbove.class);
 		register("entity_flag", EntityFlagCondition.CODEC, EntityFlagCondition.class);
@@ -435,6 +436,20 @@ public class SpellConditions {
 		@Override
 		public boolean test(SpellContext ctx) {
 			return ctx.targetIsFallFlying();
+		}
+	}
+
+	/**
+	 * True when the player caster is currently in low-speed / focus mode (Shift/Focus key).
+	 * Enables classic Touhou high-speed spread vs low-speed focused non-spell shot switching.
+	 * JSON: {"type": "caster_low_speed"}
+	 */
+	public record CasterLowSpeed() implements SpellCondition {
+		public static final Codec<CasterLowSpeed> CODEC = Codec.unit(CasterLowSpeed::new);
+
+		@Override
+		public boolean test(SpellContext ctx) {
+			return ctx.casterLowSpeed();
 		}
 	}
 

@@ -569,9 +569,9 @@ public class VirtualSpellScene {
 	}
 
 	public void switchSpellDefinition(SpellDefinition definition, boolean clearScreen) {
+		runtime.clearMarisaPatterns();
 		if (clearScreen) {
 			releaseYsmPreview();
-		runtime.clearMarisaPatterns();
 			var signals = holder.getYsmSignals();
 			holder.clear();
 			holder.clearYsmRenderOverride();

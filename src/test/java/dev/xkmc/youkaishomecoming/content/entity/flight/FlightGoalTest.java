@@ -506,6 +506,25 @@ public final class FlightGoalTest {
 		int bullets = migratedActor.bullets;
 		runtime.advanceMarisaPatterns(migratedActor);
 		check("reset discards queued attacks", migratedActor.bullets == bullets);
+
+		// A preview spell switch can preserve the projectiles already on screen,
+		// but the previous runtime must still retire its independent mirror.
+		migratedActor.health = 20;
+		var outgoing = new SpellRuntime(definition);
+		outgoing.startMarisaPattern(migratedActor, MarisaPatternAction.Pattern.MASTER_SPARK);
+		outgoing.advanceMarisaPatterns(migratedActor);
+		var mirror = migratedActor.mirrorShooter;
+		check("outgoing spell owns an active mirror before switching", mirror != null && !mirror.isRemoved());
+		var scene = allocate(dev.xkmc.youkaishomecoming.content.spell.preview.VirtualSpellScene.class);
+		var holder = allocate(dev.xkmc.youkaishomecoming.content.spell.preview.PreviewCardHolder.class);
+		set(scene.getClass(), scene, "holder", holder);
+		set(scene.getClass(), scene, "runtime", outgoing);
+		set(scene.getClass(), scene, "liveShooterTrails", new java.util.IdentityHashMap<>());
+		scene.switchSpellDefinition(definition, false);
+		check("switching without clearing retires the old mirror",
+				mirror.isRemoved() && mirror.getDanmakuDeathMode() == DanmakuDeathMode.CLEAR);
+		check("switching installs a fresh runtime and clears the outgoing pattern state",
+				scene.getRuntime() != outgoing && !outgoing.saveToTag().contains("MarisaPatterns"));
 	}
 
 	private static void testMasterSparkMovement(TestLevel level) throws Exception {

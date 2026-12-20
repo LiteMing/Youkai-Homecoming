@@ -1688,7 +1688,7 @@ public class MigratedSpellCards {
 				Optional.of(List.of((SpellAction) farChase)),
 				Optional.empty(), 1);
 		var farShooter = new SpawnShooterAction(40, 4f, 40,
-				new OriginConfig(OriginConfig.OriginMode.ABSOLUTE,
+				new OriginConfig(OriginConfig.OriginMode.WORLD,
 						new NumberProviders.Add(new NumberProviders.TargetX(), new NumberProviders.GaussianRandom(0, 20)),
 						new NumberProviders.Add(new NumberProviders.TargetY(), NumberProvider.constant(20)),
 						new NumberProviders.Add(new NumberProviders.TargetZ(), new NumberProviders.GaussianRandom(0, 20)),
@@ -1954,7 +1954,7 @@ public class MigratedSpellCards {
 														new NumberProviders.Mul(new NumberProviders.Variable("mj"), NumberProvider.constant(30)),
 														new NumberProviders.RandomRange(0, 360))),
 										new AimMode.AimModes.FixedDirection(new Vec3(1, 0, 0)),
-										new OriginConfig(OriginConfig.OriginMode.ABSOLUTE,
+										new OriginConfig(OriginConfig.OriginMode.WORLD,
 												new NumberProviders.Add(new NumberProviders.Variable("maze_x"),
 														new NumberProviders.Mul(
 																new NumberProviders.CosDeg(new NumberProviders.Mul(new NumberProviders.Variable("mi"), NumberProvider.constant(45)), 1, 0),
@@ -1984,7 +1984,7 @@ public class MigratedSpellCards {
 								new NumberProviders.Mul(new NumberProviders.Variable("mt"), NumberProvider.constant(9))),
 						NumberProvider.constant(360), NumberProvider.constant(0),
 						PatternType.RING,
-						new OriginConfig(OriginConfig.OriginMode.ABSOLUTE,
+						new OriginConfig(OriginConfig.OriginMode.WORLD,
 								new NumberProviders.Add(new NumberProviders.Variable("maze_x"),
 										new NumberProviders.Mul(
 												new NumberProviders.CosDeg(new NumberProviders.Add(
@@ -2087,7 +2087,7 @@ public class MigratedSpellCards {
 		var ringRot = new NumberProviders.Add(
 				new NumberProviders.Mul(new NumberProviders.Variable("mro" + s), new NumberProviders.Variable("mdt_t")),
 				new NumberProviders.Variable("mr0" + s));
-		var origin = new OriginConfig(OriginConfig.OriginMode.ABSOLUTE, px, py, pz, NumberProvider.constant(0));
+		var origin = new OriginConfig(OriginConfig.OriginMode.WORLD, px, py, pz, NumberProvider.constant(0));
 
 		return new SpellActions.SequenceAction(List.of(
 				new FireDanmakuAction(YHDanmaku.Bullet.BALL, ColorProvider.constant(DyeColor.BLUE),
@@ -2140,7 +2140,7 @@ public class MigratedSpellCards {
 						laserSwing,
 						NumberProvider.constant(15),
 						new AimMode.AimModes.FixedDirection(new Vec3(0, 1, 0)),
-						new OriginConfig(OriginConfig.OriginMode.ABSOLUTE, lissX, lissY, lissZ, NumberProvider.constant(0)),
+						new OriginConfig(OriginConfig.OriginMode.WORLD, lissX, lissY, lissZ, NumberProvider.constant(0)),
 						Optional.empty(), 10, 4, 4, Optional.empty(), Optional.empty())
 		));
 

@@ -562,6 +562,14 @@ Aim modes:
 
 Use `direction_to_target` when origin offsets matter because it aims from the resolved emission point to the target.
 
+When a formula already includes all three caster or target coordinates, set
+`origin.mode` to `world`. For a relative offset, use `caster` or `target` and
+omit the anchor coordinates from the formula. Test with a nonzero caster.
+For example, Koishi's first beam at phase tick zero with a same-height target
+starts at caster + (32,-15,0). Translating both actors by (1000,80,-300)
+must move the beam by exactly (1000,80,-300). Adding the caster twice can
+look right at the preview origin while placing every beam outside the arena.
+
 ## Core Actions
 
 All actions require `type`.
@@ -616,6 +624,25 @@ Optional: `text_color` int ARGB default `0xFFFFFFFF`, `per_char`, `size`, `angle
 
 Text, title, and command strings support `{spell_id}`, `{caster_name}`, and
 `{variable_name}` placeholders. Unset runtime variables resolve to `0`.
+
+### Independent action tracks
+
+Declare `track` at phase `on_tick` top level with unique `name`, `duration`,
+`requires_target` and `body`. Use `start_track` outside the track with
+`name`, `min_cycles`, `max_cycles` and optional `overlap`. An instance
+starts on the next unfrozen tick. `end_track` stops it. Use `$track_tick`
+(zero based), `$cycles_left` and `$emitter_tick` for timing. Delayed
+callbacks do not inherit instance locals.
+
+Vector fields take bare names. Read `center`, `forward`, `target`, `to_target`,
+`facing`, `zero` or the initial aim snapshot `aim`. An undefined vector is zero.
+Use `vector_math` with `out`, `operation` (copy/add/offset/normalize/plane/rotate/approach/ground),
+`source`, `other`, `x/y/z` and `scale`. Use `set_velocity` with `direction` and `speed`.
+Inside a track, `fire_danmaku.launch_vectors` accepts e.g.
+`{"position":"center","velocity":"forward"}`. Position is a world point.
+Velocity is multiplied by `speed`. Count repeats the same launch and bypasses
+pattern spread. Set `mover.vector` on `acceleration` to read a vector in place
+of XYZ. Use ordinary patterned fire for an evenly spaced ring.
 
 ## Control Actions
 
@@ -783,9 +810,32 @@ reset its local time; other movers (`formula`, `orbital`, curves,
 resolved outgoing velocity as a speed-only projectile. `hold_source` preserves
 the pre-hit mover while held, then uses the same rebase rule when released.
 
+### Shape recipes
+
+- For ten distinct arms, use nonzero initial speed, `ring`, count 10, spread 360 and
+  `orbital` plane `cross` with angular speed 12, radial speed 0.04, axial speed 0.3.
+  At t=30 the radius is 1.2 and the center has advanced 9 blocks. Equal launch
+  directions give the same phase. Angular speed alone does not create a radius.
+- For a single expanding spiral sheet use one `spiral` fire with count 72,
+  speed 0.16, spread 1080, `group_rotation.rot_x` 90, and `layered` with
+  a zero-acceleration layer to preserve the initial speed gradient and a
+  `formula` layer with zero offsets, `aim:"target"` and speed 0.3.
+  To spin the sheet as well, repeat 12 times with index i and fire five
+  ring shots per iteration using `cross`, initial_angle `"$i * 12"`,
+  radial_speed `"0.012 * ($i + 1)"`, angular_speed 4 and axial_speed 0.3.
+- With level aim, `cross` spans right/up, `launch` spans forward/right,
+  and `horizontal` stays parallel to the world ground. For forward/up use
+  `{"type":"formula","space":"base","x":"2*sin_deg(9*tick)","y":"0","z":"2*(1-cos_deg(9*tick))"}`.
+- To author one N-segment curve, evaluate points P(n) offline for n=1..N,
+  starting at P(0)=(0,0,0). Write P(n)-P(n-1) to each segment's end fields.
+  The list length is structural. Automatic mode computes controls, and
+  `repeat` makes separate shots. Do not emit a fictitious segment index.
+  Positive `deceleration.factor` applies constant acceleration opposite the
+  initial velocity. Long-lived shots reverse after 1/factor ticks.
+
 ## Pattern Notes
 
-- `ring`: evenly around 360 degrees; `count` bullets.
+- `ring` distributes all shots around 360 degrees for a full ring. A narrower spread includes both arc endpoints.
 - `line`: fan spread using `spread`.
 - `random`: random yaw inside `spread`; random elevation if `elevation` is nonzero.
 - `aimed`: all bullets in the same direction.
@@ -1222,4 +1272,4 @@ These examples demonstrate content, not certification or visual approval.
 }
 ```
 
-<!-- Bundled authoring guide with repository-specific corrections checked against the YH runtime. -->
+<!-- Source: yh-danmakuspell-create; SHA-256: aaa7887f1528d1dbc9e90d9dc9b5a28f68139349d2763d548c260084f2f5552d -->

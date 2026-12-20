@@ -22,6 +22,17 @@ public final class CombatFlightMotion {
 		return forward.scale(depth).add(right.scale(-leftInput)).add(0, lift, 0);
 	}
 
+	/**
+	 * 3D omnidirectional flight input: W/S follows the 3D camera forward vector (including pitch),
+	 * A/D strafes horizontally along the camera's right axis, and Space/Shift moves along world Y.
+	 */
+	public static Vec3 keyboardInput3D(Vec3 forward3D, Vec3 rightHorizontal,
+			double forwardInput, double leftInput, int liftInput) {
+		return forward3D.scale(forwardInput)
+				.add(rightHorizontal.scale(-leftInput))
+				.add(0, liftInput, 0);
+	}
+
 	/** Combine unit inputs before applying one speed cap to all three axes. */
 	public static Vec3 displacement(Vec3 input, double flyingSpeed, double cruiseMultiplier, double speedTier) {
 		double scale = flyingSpeed * cruiseMultiplier * speedTier / Math.max(1.0, input.length());

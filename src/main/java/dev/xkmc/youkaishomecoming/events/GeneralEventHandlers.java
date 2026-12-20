@@ -91,6 +91,7 @@ public class GeneralEventHandlers {
 		var e = event.player;
 		if (e instanceof ServerPlayer player) {
 			ClassicControlService.tick(player);
+			dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightService.tick(player);
 		}
 		if (e.hasEffect(YHEffects.FAIRY.get()) && CuriosManager.hasAnyWings(e)) {
 			FlyingToken.tickFlying(e);
@@ -276,6 +277,7 @@ public class GeneralEventHandlers {
 
 	private static void clearPlayerSpells(LivingEntity entity) {
 		if (entity instanceof ServerPlayer player) {
+			dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightService.clear(player, false);
 			ClassicControlService.reset(player);
 			GrazeCapability.HOLDER.get(player).clearCombatState(true);
 			SpellContainer.clear(player);

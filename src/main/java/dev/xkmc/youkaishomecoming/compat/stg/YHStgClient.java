@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.compat.stg;
 
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightCameraClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
@@ -175,5 +176,67 @@ public final class YHStgClient {
 
 	public static void drawDiamondWheel(GuiGraphics graphics, float x, float y, float radius, @Nullable String highlightedSlot) {
 		DiamondWheel.draw(graphics, x, y, radius, DiamondWheel.Slot.parse(highlightedSlot));
+	}
+
+	/** True while YH's built-in dynamic third-person combat flight camera owns the view. */
+	public static boolean isBuiltInCombatFlightCameraActive() {
+		return CombatFlightCameraClient.isBuiltInCameraActive();
+	}
+
+	/** Current combat flight regime: "inactive", "hover", "boost", or "roll". */
+	public static String getCombatFlightRegime() {
+		return CombatFlightCameraClient.getRegime().id();
+	}
+
+	/** Allows external camera mods/scripts to make YH's built-in combat flight camera yield cleanly. */
+	public static void setCombatFlightCameraYield(String source, boolean yielded) {
+		CombatFlightCameraClient.setExternalYield(source, yielded);
+	}
+
+	public static boolean isCombatFlightCameraYielded() {
+		return CombatFlightCameraClient.isExternallyYielded();
+	}
+
+	public static float getCombatFlightCameraYaw() {
+		return CombatFlightCameraClient.getCameraYaw();
+	}
+
+	public static float getCombatFlightCameraPitch() {
+		return CombatFlightCameraClient.getCameraPitch();
+	}
+
+	public static String getCombatFlightCameraMode() {
+		return CombatFlightCameraClient.getMode().name().toLowerCase(java.util.Locale.ROOT);
+	}
+
+	public static boolean isAnyBuiltInCombatFlightCameraActive() {
+		return CombatFlightCameraClient.isAnyBuiltInCameraActive();
+	}
+
+	public static boolean isCombatFlightBoosting() {
+		return dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.isBoosting();
+	}
+
+	public static boolean isCombatFlightRolling() {
+		return dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.isRolling();
+	}
+
+	public static float getCombatFlightRollDegrees() {
+		return dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.getRollAngleDegrees();
+	}
+
+	public static boolean requestCombatFlightBoostStart() {
+		var player = Minecraft.getInstance().player;
+		return player != null && dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.requestBoostStart(player);
+	}
+
+	public static void requestCombatFlightBoostStop() {
+		var player = Minecraft.getInstance().player;
+		if (player != null) dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.requestBoostStop(player);
+	}
+
+	public static boolean requestCombatFlightRoll(int strafe, int forward, boolean returnToBoost) {
+		var player = Minecraft.getInstance().player;
+		return player != null && dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.requestRoll(player, strafe, forward, returnToBoost);
 	}
 }

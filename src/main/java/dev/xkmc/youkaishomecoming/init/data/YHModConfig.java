@@ -101,6 +101,23 @@ public class YHModConfig {
 		public final ForgeConfigSpec.BooleanValue combatMouseSphericalVertical;
 		public final ForgeConfigSpec.BooleanValue combatMouseMaintainLockDistance;
 
+		// Built-in 3D combat flight dynamic camera & decoupled facing
+		public final ForgeConfigSpec.BooleanValue combatFlightDynamicCameraEnabled;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraDistance;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraVerticalOffset;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraLateralStrength;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraLateralMax;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraVerticalStrength;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraVerticalMax;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraDepthStrength;
+		public final ForgeConfigSpec.DoubleValue combatFlightCameraDepthMax;
+		public final ForgeConfigSpec.BooleanValue combatFlightPitchMovementEnabled;
+		public final ForgeConfigSpec.BooleanValue combatFlightDecoupleFacing;
+		public final ForgeConfigSpec.DoubleValue combatFlightEntityTurnSpeed;
+		public final ForgeConfigSpec.DoubleValue combatFlightRollCameraTilt;
+		public final ForgeConfigSpec.BooleanValue combatFlightSpeedFovEnabled;
+		public final ForgeConfigSpec.DoubleValue combatFlightBoostFovBonus;
+
 		Client(ForgeConfigSpec.Builder builder) {
 			spellTargetHighlightEnabled = builder.comment("Highlight the aimed living target while a usable spell/non-spell is carried in either hand, inventory or Curios, or spell output is active. Client-only; does not change targeting or PvP consent.")
 					.translation("config.youkaishomecoming.client.spellTargetHighlightEnabled")
@@ -391,6 +408,56 @@ public class YHModConfig {
 						.define("combatMouseMaintainLockDistance", true);
 			}
 			builder.pop();
+
+			builder.translation("config.youkaishomecoming.client.combat_flight_camera").push("combat_flight_camera");
+			{
+				combatFlightDynamicCameraEnabled = builder.comment("Automatically enter YH's built-in dynamic third-person combat flight camera while flying in danmaku combat.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.enabled")
+						.define("enabled", true);
+				combatFlightCameraDistance = builder.comment("Base rear distance in blocks for the built-in dynamic combat flight camera.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.distance")
+						.defineInRange("distance", 4.0, 2.0, 10.0);
+				combatFlightCameraVerticalOffset = builder.comment("Camera-local upward focus offset in blocks so the player rests in the lower-center of the screen when stationary.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.verticalOffset")
+						.defineInRange("verticalOffset", 0.65, -1.0, 3.0);
+				combatFlightCameraLateralStrength = builder.comment("Velocity-proportional lateral camera lag multiplier during rapid side-to-side maneuvers.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.lateralStrength")
+						.defineInRange("lateralStrength", 1.35, 0.0, 4.0);
+				combatFlightCameraLateralMax = builder.comment("Maximum lateral dynamic camera lag offset in blocks.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.lateralMax")
+						.defineInRange("lateralMax", 1.15, 0.0, 3.0);
+				combatFlightCameraVerticalStrength = builder.comment("Velocity-proportional vertical camera lag multiplier during climbs and dives.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.verticalStrength")
+						.defineInRange("verticalStrength", 0.75, 0.0, 3.0);
+				combatFlightCameraVerticalMax = builder.comment("Maximum vertical dynamic camera lag offset in blocks.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.verticalMax")
+						.defineInRange("verticalMax", 0.65, 0.0, 2.0);
+				combatFlightCameraDepthStrength = builder.comment("Velocity-proportional forward/backward camera distance lag multiplier.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.depthStrength")
+						.defineInRange("depthStrength", 1.20, 0.0, 4.0);
+				combatFlightCameraDepthMax = builder.comment("Maximum dynamic rear camera distance extension in blocks.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.depthMax")
+						.defineInRange("depthMax", 1.10, 0.0, 3.0);
+				combatFlightPitchMovementEnabled = builder.comment("Allow W/S combat flight movement to follow camera pitch (changing Y altitude) in addition to Space/Shift.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.pitchMovementEnabled")
+						.define("pitchMovementEnabled", true);
+				combatFlightDecoupleFacing = builder.comment("Decouple player entity facing from the built-in combat flight camera during free flight; attacks and casts snap toward the camera aim.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.decoupleFacing")
+						.define("decoupleFacing", true);
+				combatFlightEntityTurnSpeed = builder.comment("Entity turning speed in degrees per second during decoupled free-flight maneuvering.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.entityTurnSpeed")
+						.defineInRange("entityTurnSpeed", 720.0, 90.0, 2160.0);
+				combatFlightRollCameraTilt = builder.comment("Maximum camera roll banking angle in degrees during combat barrel-roll maneuvers (0 disables tilt).")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.rollCameraTilt")
+						.defineInRange("rollCameraTilt", 14.0, 0.0, 45.0);
+				combatFlightSpeedFovEnabled = builder.comment("Enable omnidirectional sprint FOV feedback when flying at high speed in any direction and during boost.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.speedFovEnabled")
+						.define("speedFovEnabled", true);
+				combatFlightBoostFovBonus = builder.comment("Additional FOV multiplier bonus during Route 2 powered glide boost.")
+						.translation("config.youkaishomecoming.client.combat_flight_camera.boostFovBonus")
+						.defineInRange("boostFovBonus", 0.14, 0.0, 0.5);
+			}
+			builder.pop();
 		}
 
 	}
@@ -565,6 +632,15 @@ public class YHModConfig {
 		public final ForgeConfigSpec.IntValue beatenDurationTicks;
 		public final ForgeConfigSpec.BooleanValue manualDanmakuCombat;
 		public final ForgeConfigSpec.DoubleValue combatFlightSpeedMultiplier;
+		public final ForgeConfigSpec.BooleanValue combatFlightPoweredGlideEnabled;
+		public final ForgeConfigSpec.DoubleValue combatFlightBoostConstantVelocity;
+		public final ForgeConfigSpec.DoubleValue combatFlightBoostTargetSpeed;
+		public final ForgeConfigSpec.DoubleValue combatFlightBoostFriction;
+		public final ForgeConfigSpec.DoubleValue combatFlightBoostStrafeScale;
+		public final ForgeConfigSpec.DoubleValue combatFlightRollImpulse;
+		public final ForgeConfigSpec.IntValue combatFlightRollCooldownTicks;
+		public final ForgeConfigSpec.IntValue combatFlightRollProtectionTicks;
+		public final ForgeConfigSpec.IntValue combatFlightRollDurationTicks;
 		public final ForgeConfigSpec.DoubleValue pvpDuelInviteRange;
 		public final ForgeConfigSpec.IntValue pvpDuelInviteTicks;
 		public final ForgeConfigSpec.DoubleValue spellCirclePlayerFadeStartLife;
@@ -1024,6 +1100,34 @@ public class YHModConfig {
 				combatFlightSpeedMultiplier = builder.comment("Manual combat flight cruise speed relative to vanilla sprint flight. The low tier uses half the cruise speed.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightSpeedMultiplier")
 						.defineInRange("combatFlightSpeedMultiplier", 1.0, 0.1, 4.0);
+				combatFlightPoweredGlideEnabled = builder.comment("Enable built-in Route 2 powered glide boost and barrel-roll evade during danmaku combat flight (keeps isFallFlying() pose while replacing vanilla elytra physics).")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightPoweredGlideEnabled")
+						.define("combatFlightPoweredGlideEnabled", true);
+				combatFlightBoostConstantVelocity = builder.comment("Base per-tick forward thrust added during powered combat glide boost.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightBoostConstantVelocity")
+						.defineInRange("combatFlightBoostConstantVelocity", 0.1, 0.0, 1.0);
+				combatFlightBoostTargetSpeed = builder.comment("Target cruise velocity in blocks/tick interpolated into during powered combat glide boost.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightBoostTargetSpeed")
+						.defineInRange("combatFlightBoostTargetSpeed", 1.5, 0.2, 4.0);
+				combatFlightBoostFriction = builder.comment("Velocity blending factor per tick during powered combat glide boost (higher = crisper turns).")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightBoostFriction")
+						.defineInRange("combatFlightBoostFriction", 0.5, 0.05, 1.0);
+				combatFlightBoostStrafeScale = builder.comment("Lateral strafe and vertical trim thrust scale while holding A/D/Space/Shift during boost.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightBoostStrafeScale")
+						.defineInRange("combatFlightBoostStrafeScale", 0.65, 0.0, 3.0);
+				combatFlightRollImpulse = builder.comment("Default burst impulse in blocks/tick for combat barrel-roll evades.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightRollImpulse")
+						.defineInRange("combatFlightRollImpulse", 1.35, 0.1, 8.0);
+				combatFlightRollCooldownTicks = builder.comment("Default cooldown in ticks between combat barrel-roll evades.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightRollCooldownTicks")
+						.defineInRange("combatFlightRollCooldownTicks", 10, 1, 200);
+				combatFlightRollProtectionTicks = builder.comment("Default danmaku protection ticks granted on a combat barrel-roll evade.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightRollProtectionTicks")
+						.defineInRange("combatFlightRollProtectionTicks", 8, 0, 100);
+				combatFlightRollDurationTicks = builder.comment("Default duration in ticks of a combat barrel-roll animation/state.")
+						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightRollDurationTicks")
+						.defineInRange("combatFlightRollDurationTicks", 9, 2, 40);
+
 				pvpDuelInviteRange = builder.comment("Maximum distance between players while confirming a PvP danmaku duel")
 						.translation("config.youkaishomecoming.common.danmaku_battle.pvpDuelInviteRange")
 						.defineInRange("pvpDuelInviteRange", 64.0, 1.0, 64.0);

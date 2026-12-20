@@ -122,11 +122,13 @@ public final class ClassicControlClient {
 		if (event.getAction() != GLFW.GLFW_PRESS) return;
 		boolean standardCastSent = false;
 		while (CAST_NEXT_SPELL.consumeClick()) {
+			CombatFlightCameraClient.notifyCombatAim(minecraft.player);
 			SpellTargetLockClient.commitCastLock();
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 			standardCastSent = true;
 		}
 		if (configuredSpellKeysEnabled() && !standardCastSent && ControlKey.CLASSIC_NEXT_SPELL.matches(event)) {
+			CombatFlightCameraClient.notifyCombatAim(minecraft.player);
 			SpellTargetLockClient.commitCastLock();
 			send(ClassicControlRequestToServer.CAST_NEXT_SPELL);
 		}
@@ -157,6 +159,7 @@ public final class ClassicControlClient {
 		if (held == nonSpellHeldSent) return;
 		nonSpellHeldSent = held;
 		if (held) {
+			CombatFlightCameraClient.notifyCombatAim(minecraft.player);
 			SpellTargetLockClient.commitCastLock();
 		}
 		send(held ? ClassicControlRequestToServer.NON_SPELL_ON
@@ -237,6 +240,7 @@ public final class ClassicControlClient {
 	public static boolean shouldRenderFocusHitbox() {
 		Minecraft minecraft = Minecraft.getInstance();
 		if (minecraft.player == null || minecraft.screen != null || minecraft.options.hideGui) return false;
+		if (CombatFlightGlideClient.isBoosting()) return false;
 		// Camera mods can detach the actual view while leaving CameraType at first person.
 		var camera = minecraft.gameRenderer.getMainCamera();
 		if (!camera.isDetached() && camera.getEntity() == minecraft.player) return false;

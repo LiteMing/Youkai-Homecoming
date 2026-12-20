@@ -44,6 +44,10 @@ public abstract class LivingEntityRendererMixin {
 	@Inject(method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V", at = @At("TAIL"))
 	private void youkaishomecoming$applyBeatenPose(LivingEntity entity, PoseStack pose, float ageInTicks,
 			float rotationYaw, float partialTick, CallbackInfo ci) {
+		if (entity instanceof net.minecraft.client.player.LocalPlayer player && !YSMClientCompat.isGuiRenderContext()) {
+			dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.applyNativeRollPose(
+					player, pose, (Object) this instanceof net.minecraft.client.renderer.entity.player.PlayerRenderer);
+		}
 		if (!(entity instanceof YoukaiEntity youkai) || YSMClientCompat.isDelegatingRender()) return;
 		switch (youkai.getBeatenPhase()) {
 			case YoukaiEntity.BEATEN_DEFEAT -> applyDefeatRecoil(youkai, pose, partialTick);

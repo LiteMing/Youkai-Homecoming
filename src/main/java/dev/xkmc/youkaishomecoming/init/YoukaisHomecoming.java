@@ -140,6 +140,8 @@ public class YoukaisHomecoming {
 			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.ClassicSpellTargetToServer.class, NetworkDirection.PLAY_TO_SERVER),
 			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.PlayerTargetLockToServer.class, NetworkDirection.PLAY_TO_SERVER),
 			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.PlayerTargetLockToClient.class, NetworkDirection.PLAY_TO_CLIENT),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightActionToServer.class, NetworkDirection.PLAY_TO_SERVER),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightStateToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.preview.SpellDraftContextRequestToServer.class, NetworkDirection.PLAY_TO_SERVER),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.preview.SpellDraftContextToClient.class, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.certification.network.CertificationQuoteErrorToClient.class, NetworkDirection.PLAY_TO_CLIENT),

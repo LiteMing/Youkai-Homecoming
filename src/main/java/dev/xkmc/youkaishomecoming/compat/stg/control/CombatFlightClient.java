@@ -19,15 +19,28 @@ import org.jetbrains.annotations.Nullable;
 
 public final class CombatFlightClient {
 
+	public static final ResourceLocation FIRST_PERSON_PRESET = new ResourceLocation("youkaishomecoming", "first_person");
+
 	@Nullable private static Boolean classicLayoutOverride;
 	@Nullable private static ResourceLocation cameraPreset;
 	@Nullable private static ResourceLocation effectiveCameraPreset;
+	private static boolean omnidirectionalSprintActive;
 
 	private CombatFlightClient() {}
 
 	public static boolean isFlyingInCombat(@Nullable Player player) {
 		return player instanceof LocalPlayer && player.getAbilities().flying && !player.onGround()
 				&& PlayerRouteMotion.eligible(player) && GrazeCapability.HOLDER.get(player).isInDanmakuCombat();
+	}
+
+	/** True during HOVER, BOOST, or ROLL inside danmaku combat (camera & F5 wheel stay seamless). */
+	public static boolean isActiveInCombat(@Nullable Player player) {
+		return (isFlyingInCombat(player) || CombatFlightGlideClient.isPoweredGlideActive(player))
+				&& !PlayerRouteMotion.controls(player) && !PlayerRouteMotion.spellOwnsMovement(player);
+	}
+
+	public static boolean isOmnidirectionalSprintActive(@Nullable Player player) {
+		return omnidirectionalSprintActive && isActiveInCombat(player);
 	}
 
 	public static boolean usesManualFlight(@Nullable Player player) {
@@ -66,7 +79,7 @@ public final class CombatFlightClient {
 
 	@Nullable
 	public static ResourceLocation cameraPreset() {
-		return isFlyingInCombat(Minecraft.getInstance().player) ? cameraPreset : null;
+		return isActiveInCombat(Minecraft.getInstance().player) ? cameraPreset : null;
 	}
 
 	public static void setCameraPreset(@Nullable ResourceLocation preset) {
@@ -82,13 +95,21 @@ public final class CombatFlightClient {
 	}
 
 	public static void tick() {
+		CombatFlightGlideClient.tick();
 		publishCameraPreset();
+		CombatFlightCameraClient.tick();
+		if (!isActiveInCombat(Minecraft.getInstance().player)) {
+			omnidirectionalSprintActive = false;
+		}
 	}
 
 	public static void reset() {
 		classicLayoutOverride = null;
 		cameraPreset = null;
+		omnidirectionalSprintActive = false;
+		CombatFlightGlideClient.reset();
 		publishCameraPreset();
+		CombatFlightCameraClient.reset();
 	}
 
 	private static void publishCameraPreset() {
@@ -103,23 +124,53 @@ public final class CombatFlightClient {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.screen != null || !mc.isWindowActive()) {
 			CombatMouseMovementClient.clearAccumulatedInput();
+			CombatFlightCameraClient.recordFlightVelocity(Vec3.ZERO);
 			return Vec3.ZERO;
 		}
 		boolean classic = isClassicLayout(mc, player.input);
 		double tier = speedTier(mc, classic);
 		int vertical = (player.input.jumping ? 1 : 0) - (player.input.shiftKeyDown ? 1 : 0);
-		Vec3 forward = CombatMouseMovementClient.getCameraHorizontalForward(mc, player);
-		boolean verticalArrows = classic && CombatMouseMovementClient.getFlightMode() == MouseMovementMode.VERTICAL;
-		Vec3 keyboard = CombatFlightMotion.keyboardInput(forward, player.input.forwardImpulse, player.input.leftImpulse,
-				vertical, verticalArrows);
+		boolean use3DPitchFlight = !classic
+				&& CombatMouseMovementClient.getFlightMode() == MouseMovementMode.OFF
+				&& YHModConfig.CLIENT.combatFlightPitchMovementEnabled.get();
+		Vec3 keyboard;
+		if (use3DPitchFlight) {
+			Vec3 forward3D;
+			Vec3 rightHoriz;
+			if (CombatFlightCameraClient.isBuiltInCameraActive()) {
+				forward3D = CombatFlightCameraClient.getCameraForward3D();
+				rightHoriz = CombatFlightCameraClient.getCameraRightHorizontal();
+			} else {
+				forward3D = CombatFlightCameraMath.forward3D(player.getYRot(), player.getXRot());
+				rightHoriz = CombatFlightCameraMath.rightHorizontal(player.getYRot());
+			}
+			keyboard = CombatFlightMotion.keyboardInput3D(forward3D, rightHoriz,
+					player.input.forwardImpulse, player.input.leftImpulse, vertical);
+		} else {
+			Vec3 forward = CombatMouseMovementClient.getCameraHorizontalForward(mc, player);
+			boolean verticalArrows = classic && CombatMouseMovementClient.getFlightMode() == MouseMovementMode.VERTICAL;
+			keyboard = CombatFlightMotion.keyboardInput(forward, player.input.forwardImpulse, player.input.leftImpulse,
+					vertical, verticalArrows);
+		}
 		Vec3 mouse = Vec3.ZERO;
 		if (CombatControlWheelOverlay.isOpen() || CombatControlWheelOverlay.isSelecting(player)) {
 			CombatMouseMovementClient.clearAccumulatedInput();
 		} else {
 			mouse = CombatMouseMovementClient.consumeFlightInput(mc, player);
 		}
-		return CombatFlightMotion.displacement(keyboard.add(mouse), player.getAbilities().getFlyingSpeed(),
+		Vec3 combined = keyboard.add(mouse);
+		boolean highSpeedMoving = tier >= 1.0 && combined.lengthSqr() > 1.0E-4;
+		omnidirectionalSprintActive = highSpeedMoving;
+		if (highSpeedMoving && !player.isSprinting()) {
+			player.setSprinting(true);
+		} else if (!highSpeedMoving && player.isSprinting() && !CombatFlightGlideClient.isBoosting()) {
+			player.setSprinting(false);
+		}
+		Vec3 step = CombatFlightMotion.displacement(combined, player.getAbilities().getFlyingSpeed(),
 				YHModConfig.COMMON.combatFlightSpeedMultiplier.get(), tier);
+		step = CombatFlightGlideClient.computeMovementStep(mc, player, step);
+		CombatFlightCameraClient.recordFlightVelocity(step);
+		return step;
 	}
 
 	static boolean isLowSpeed(Minecraft mc, LocalPlayer player) {

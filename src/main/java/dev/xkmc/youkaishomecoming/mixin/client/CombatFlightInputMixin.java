@@ -36,4 +36,12 @@ public abstract class CombatFlightInputMixin {
 			cir.setReturnValue(Mth.lerp(partialTick, mc.player.xRotO, cir.getReturnValueF()));
 		}
 	}
+
+	@Inject(method = "aiStep", at = @At("TAIL"))
+	private void youkaishomecoming$keepOmnidirectionalSprint(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		LocalPlayer self = (LocalPlayer) (Object) this;
+		if (CombatFlightClient.isOmnidirectionalSprintActive(self) && !self.isSprinting()) {
+			self.setSprinting(true);
+		}
+	}
 }

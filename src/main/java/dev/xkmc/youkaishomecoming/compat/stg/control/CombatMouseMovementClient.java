@@ -50,7 +50,7 @@ public final class CombatMouseMovementClient {
 			"key.youkaishomecoming.mouse_move_cycle",
 			KeyConflictContext.IN_GAME,
 			InputConstants.Type.KEYSYM,
-			GLFW.GLFW_KEY_SEMICOLON,
+			GLFW.GLFW_KEY_UNKNOWN,
 			KEY_CATEGORY
 	);
 
@@ -80,7 +80,7 @@ public final class CombatMouseMovementClient {
 	}
 
 	public static MouseMovementMode getRequestedMode() {
-		return CombatFlightClient.isFlyingInCombat(Minecraft.getInstance().player) ? getFlightMode() : requestedMode;
+		return CombatFlightClient.isActiveInCombat(Minecraft.getInstance().player) ? getFlightMode() : requestedMode;
 	}
 
 	public static MouseMovementMode getFlightMode() {
@@ -89,7 +89,7 @@ public final class CombatMouseMovementClient {
 
 	public static void setFlightMode(MouseMovementMode mode) {
 		Player player = Minecraft.getInstance().player;
-		if (!CombatFlightClient.isFlyingInCombat(player)) {
+		if (!CombatFlightClient.isActiveInCombat(player)) {
 			flightMode = mode;
 			return;
 		}

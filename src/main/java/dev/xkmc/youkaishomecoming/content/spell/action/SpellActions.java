@@ -50,7 +50,6 @@ public class SpellActions {
 		register("end_track", TrackActions.End.CODEC, TrackActions.End.class);
 		register("vector_math", TrackActions.Vector.CODEC, TrackActions.Vector.class);
 		register("set_velocity", TrackActions.Velocity.CODEC, TrackActions.Velocity.class);
-		register("vector_bullet", TrackActions.Bullet.CODEC, TrackActions.Bullet.class);
 		register("vector_laser", TrackActions.Laser.CODEC, TrackActions.Laser.class);
 		register("orbit_emitter", TrackActions.Orbit.CODEC, TrackActions.Orbit.class);
 		register("marisa_pattern", MarisaPatternAction.CODEC, MarisaPatternAction.class);

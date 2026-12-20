@@ -4,14 +4,9 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.datafixers.util.Pair;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.spell.mover.DanmakuMover;
-import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import net.minecraft.world.phys.Vec3;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Codec-serializable wrapper that produces a DanmakuMover instance at runtime.
@@ -19,15 +14,67 @@ import java.util.Map;
  */
 public interface MoverConfig {
 
+	/** Optional orientation is independent of the path's type and parameters. */
+	default MoverConfig motion() {
+		return this instanceof MoverConfigs.FacingConfig facing ? facing.path() : this;
+	}
+
+	default MoverConfig withMotion(MoverConfig path) {
+		return this instanceof MoverConfigs.FacingConfig facing ? new MoverConfigs.FacingConfig(path.motion(), facing.rate()) : path;
+	}
+
+	default MoverConfig childAt(int index) {
+		if (motion() != this) return motion().childAt(index);
+		if (this instanceof MoverConfigs.CompositeMoverConfig group) return group.segments().get(index).mover();
+		if (this instanceof MoverConfigs.LayeredMoverConfig group) return group.layers().get(index);
+		throw new IndexOutOfBoundsException(index);
+	}
+
+	default MoverConfig withChild(int index, MoverConfig value) {
+		if (motion() != this) return withMotion(motion().withChild(index, value));
+		if (this instanceof MoverConfigs.CompositeMoverConfig group) {
+			var segments = new java.util.ArrayList<>(group.segments());
+			segments.set(index, new MoverConfigs.CompositeMoverConfig.Segment(segments.get(index).duration(), value));
+			return new MoverConfigs.CompositeMoverConfig(segments);
+		}
+		if (this instanceof MoverConfigs.LayeredMoverConfig group) {
+			var layers = new java.util.ArrayList<>(group.layers());
+			layers.set(index, value);
+			return new MoverConfigs.LayeredMoverConfig(layers);
+		}
+		throw new IndexOutOfBoundsException(index);
+	}
+
+	/** Includes nested accelerations in layered, segmented and fixed-direction paths. */
+	default boolean usesTrackVector(java.util.function.Predicate<String> matches) {
+		if (this instanceof MoverConfigs.AccelerationConfig acc) return acc.vector().filter(matches).isPresent();
+		if (motion() != this) return motion().usesTrackVector(matches);
+		if (this instanceof MoverConfigs.LayeredMoverConfig group)
+			return group.layers().stream().anyMatch(layer -> layer.usesTrackVector(matches));
+		if (this instanceof MoverConfigs.CompositeMoverConfig group)
+			return group.segments().stream().anyMatch(segment -> segment.mover().usesTrackVector(matches));
+		return false;
+	}
+
 	Codec<MoverConfig> CODEC = new Codec<>() {
 		@Override
 		public <T> DataResult<Pair<MoverConfig, T>> decode(DynamicOps<T> ops, T input) {
-			return MoverConfigs.DISPATCH_CODEC.decode(ops, input);
+			var type = ops.get(input, "type").flatMap(ops::getStringValue).result();
+			if (type.isPresent() && !MoverConfigs.knownType(type.get()))
+				return DataResult.error(() -> "Unknown mover: " + type.get());
+			var decoded = MoverConfigs.DISPATCH_CODEC.decode(ops, input);
+			var rate = ops.get(input, "facing_rate").result();
+			if (rate.isEmpty()) return decoded;
+			return decoded.flatMap(pair -> NumberProvider.CODEC.parse(ops, rate.get()).map(value ->
+					Pair.of(new MoverConfigs.FacingConfig(pair.getFirst(), value), pair.getSecond())));
 		}
 
 		@Override
 		public <T> DataResult<T> encode(MoverConfig input, DynamicOps<T> ops, T prefix) {
-			return MoverConfigs.DISPATCH_CODEC.encode(input, ops, prefix);
+			var encoded = MoverConfigs.DISPATCH_CODEC.encode(input.motion(), ops, prefix);
+			if (!(input instanceof MoverConfigs.FacingConfig facing)) return encoded;
+			return encoded.flatMap(map -> NumberProvider.CODEC.encodeStart(ops, facing.rate()).flatMap(rate ->
+					ops.mergeToMap(map, ops.createString("facing_rate"), rate)));
 		}
 	};
 
@@ -48,7 +95,7 @@ public interface MoverConfig {
 
 	/**
 	 * Create a DanmakuMover with target and caster position context.
-	 * Used by movers that need to reference entity positions in expressions (e.g., translate mover).
+	 * Used by movers that need to reference entity positions in expressions (e.g., formula mover).
 	 * Target/caster positions are snapshotted at creation time.
 	 * Default implementation delegates to the 3-arg version (ignores target/caster).
 	 */

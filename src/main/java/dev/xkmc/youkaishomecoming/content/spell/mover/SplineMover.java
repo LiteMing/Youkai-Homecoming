@@ -6,14 +6,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Catmull-Rom spline mover. The projectile smoothly passes through all waypoints
- * in order over the specified duration. Uses centripetal Catmull-Rom interpolation
- * for natural-looking curves without cusps.
- *
- * If closed=true, the path loops back to the first waypoint (useful for circular orbits).
- * After completing the path, the projectile continues in a straight line at the final velocity.
- */
+/** Catmull-Rom through the specified points, traversed by approximate arc length. */
 @SerialClass
 public final class SplineMover extends TargetPosMover {
 
@@ -36,7 +29,12 @@ public final class SplineMover extends TargetPosMover {
 	 * @param closed   if true, the spline loops (last point connects back to first)
 	 */
 	public SplineMover(List<Vec3> points, int duration, boolean closed) {
-		this.points.addAll(points);
+		// Repeated points, including a duplicate closing point, have no arc length.
+		for (var point : points) {
+			if (this.points.isEmpty() || !point.equals(this.points.get(this.points.size() - 1))) this.points.add(point);
+		}
+		int last = this.points.size() - 1;
+		if (closed && last > 0 && this.points.get(0).equals(this.points.get(last))) this.points.remove(last);
 		this.duration = Math.max(1, duration);
 		this.closed = closed;
 	}
@@ -46,28 +44,40 @@ public final class SplineMover extends TargetPosMover {
 		return pos(info.tick());
 	}
 
+	private static final int SAMPLES_PER_SEGMENT = 24;
+	private transient double[] lengths;
+	private transient Vec3 exitVelocity;
+
 	public Vec3 pos(double tick) {
-		if (points.size() < 2) {
-			return points.isEmpty() ? Vec3.ZERO : points.get(0);
+		if (points.size() < 2) return points.isEmpty() ? Vec3.ZERO : points.get(0);
+		if (!closed && points.size() == 2) return points.get(0).lerp(points.get(1), Math.max(0, tick) / duration);
+		if (lengths == null) measure();
+		if (!closed && tick >= duration)
+			return points.get(points.size() - 1).add(exitVelocity.scale(tick - duration));
+		double fraction = tick / duration;
+		if (closed) fraction -= Math.floor(fraction);
+		if (fraction <= 0) return points.get(0);
+		double distance = fraction * lengths[lengths.length - 1];
+		if (distance <= 0) return points.get(0);
+		int upper = java.util.Arrays.binarySearch(lengths, distance);
+		if (upper >= 0) return evalSpline((double) upper / (lengths.length - 1));
+		upper = -upper - 1;
+		double local = (distance - lengths[upper - 1]) / (lengths[upper] - lengths[upper - 1]);
+		return evalSpline((upper - 1 + local) / (lengths.length - 1));
+	}
+
+	private void measure() {
+		int count = (closed ? points.size() : points.size() - 1) * SAMPLES_PER_SEGMENT;
+		double[] distances = new double[count + 1];
+		Vec3 previous = points.get(0);
+		for (int i = 1; i <= count; i++) {
+			Vec3 next = evalSpline((double) i / count);
+			distances[i] = distances[i - 1] + next.distanceTo(previous);
+			previous = next;
 		}
-
-		int segmentCount = closed ? points.size() : points.size() - 1;
-		double totalT = tick / duration; // 0..1 over the full path
-
-		if (!closed && totalT >= 1.0) {
-			// Past the end: continue linearly
-			Vec3 endPos = evalSpline(1.0);
-			Vec3 endVel = evalSplineDerivative(1.0);
-			return endPos.add(endVel.scale((tick - duration)));
-		}
-
-		if (closed) {
-			// Loop: wrap t
-			totalT = totalT % 1.0;
-			if (totalT < 0) totalT += 1.0;
-		}
-
-		return evalSpline(totalT);
+		int last = points.size() - 1;
+		exitVelocity = points.get(last).subtract(points.get(last - 1)).normalize().scale(distances[count] / duration);
+		lengths = distances;
 	}
 
 	/**
@@ -108,26 +118,18 @@ public final class SplineMover extends TargetPosMover {
 	}
 
 	/**
-	 * Evaluate the derivative of the spline at parameter t.
-	 */
-	private Vec3 evalSplineDerivative(double t) {
-		double dt = 0.001;
-		Vec3 a = evalSpline(Math.max(0, t - dt));
-		Vec3 b = evalSpline(Math.min(1, t + dt));
-		// Scale to per-tick velocity
-		return b.subtract(a).scale(0.5 / dt / duration);
-	}
-
-	/**
 	 * Get a point by index, handling wrapping for closed splines
-	 * and clamping for open splines.
+	 * and reflection for open splines.
 	 */
 	private Vec3 getPoint(int index) {
 		int n = points.size();
 		if (closed) {
 			return points.get(((index % n) + n) % n);
 		} else {
-			return points.get(Math.max(0, Math.min(index, n - 1)));
+			// Reflect endpoints so the tangent stays at full speed at both ends.
+			if (index < 0) return points.get(0).scale(2).subtract(points.get(1));
+			if (index >= n) return points.get(n - 1).scale(2).subtract(points.get(n - 2));
+			return points.get(index);
 		}
 	}
 
@@ -139,7 +141,7 @@ public final class SplineMover extends TargetPosMover {
 		double t2 = t * t;
 		double t3 = t2 * t;
 
-		// Catmull-Rom matrix coefficients (uniform, alpha=0.5)
+		// Catmull-Rom matrix coefficients (uniform)
 		double c0 = -0.5 * t3 + t2 - 0.5 * t;
 		double c1 = 1.5 * t3 - 2.5 * t2 + 1.0;
 		double c2 = -1.5 * t3 + 2.0 * t2 + 0.5 * t;

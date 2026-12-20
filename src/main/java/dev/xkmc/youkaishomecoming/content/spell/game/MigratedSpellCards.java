@@ -1968,7 +1968,7 @@ public class MigratedSpellCards {
 																new NumberProviders.SinDeg(new NumberProviders.Mul(new NumberProviders.Variable("mi"), NumberProvider.constant(45)), 1, 0),
 																NumberProvider.constant(6))),
 												NumberProvider.constant(0)),
-										Optional.of(new MoverConfigs.RotateConfig(3)),
+										Optional.of(new MoverConfigs.FacingConfig(new MoverConfigs.ZeroMoverConfig(), NumberProvider.constant(3))),
 										0, 0, 20, Optional.empty(), Optional.empty())
 						))
 				))
@@ -2635,7 +2635,7 @@ public class MigratedSpellCards {
 		// The orbit plane is PER-BULLET: FormulaMover's local frame (forward=launch dir a1,
 		// right=a1×vn, up=vn) is the same basis legacy PolarMover.ofPlane(pos, a1, vn) rotates in,
 		// so the closed-form piecewise trajectory below reproduces the 3D swirling shell —
-		// NOT the flat shared-plane ring that PolarMoverConfig produces.
+		// each shot keeps its own launch plane.
 		String bfRho = "$br*(min(t,40)*0.05-min(t,40)*min(t,40)*0.000625)";
 		String bfTh = "(0.0033333333*min(max(t-50,0),10)*min(max(t-50,0),10)+0.0666666667*min(max(t-60,0),30))";
 		String bfX = bfRho + "*cos_rad(" + bfTh + ")-$br*0.0666666667*sin_rad(" + bfTh + ")*max(t-90,0)";
@@ -2647,11 +2647,11 @@ public class MigratedSpellCards {
 				NumberProvider.constant(1), NumberProvider.constant(1), butterflyLife,
 				butterflyAzimuth, NumberProvider.constant(0), new NumberProviders.RandomRange(-45, 45),
 				PatternType.AIMED, OriginConfig.caster(), new AimMode.AimModes.CasterFacing(),
-				Optional.of(new MoverConfigs.FormulaMoverConfig(bfX, bfY, "0")),
+				Optional.of(MoverConfigs.FormulaMoverConfig.local(bfX, bfY, "0", 0)),
 				Optional.empty(), Optional.empty(), Optional.empty(), 1);
 		var butterflyMagenta = butterflyCyan
 				.withColor(ColorProvider.constant(DyeColor.MAGENTA))
-				.withMover(Optional.of(new MoverConfigs.FormulaMoverConfig(bfX, "-(" + bfY + ")", "0")));
+				.withMover(Optional.of(MoverConfigs.FormulaMoverConfig.local(bfX, "-(" + bfY + ")", "0", 0)));
 		var butterflyAction = new SpellActions.ConditionalAction(
 				new SpellConditions.AndCondition(List.of(
 						new SpellConditions.DistanceBelow(20),

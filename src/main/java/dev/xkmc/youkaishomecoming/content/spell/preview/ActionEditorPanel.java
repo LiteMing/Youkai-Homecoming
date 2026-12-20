@@ -9,6 +9,8 @@ import dev.xkmc.youkaishomecoming.content.spell.action.*;
 import dev.xkmc.youkaishomecoming.content.spell.client.SpellTitleRenderer;
 import dev.xkmc.youkaishomecoming.content.spell.condition.*;
 import dev.xkmc.youkaishomecoming.content.spell.definition.*;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs.BezierMoverConfig;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs.BezierMoverConfig.BezierSegment;
 import dev.xkmc.youkaishomecoming.content.spell.mover.FormulaExpr;
 import dev.xkmc.youkaishomecoming.content.spell.mover.TracingMover;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellMovementDirective;
@@ -120,10 +122,6 @@ public class ActionEditorPanel {
 
 	// Depth tracking for nested mover editors
 	private int currentDepth = 0;
-	// While editing fixed_dir, nested mover callbacks must resolve the inner config
-	// instead of the outer action mover. This remains active until the selected
-	// action changes; the resolver only unwraps an actual fixed_dir mover.
-	private boolean editingFixedDirInner = false;
 	// Collapsed sections: key = section label at specific row index.
 	// Session-scoped (static) so folding survives the screen rebuilds triggered by
 	// mode/language/layout changes — the panel itself is re-instantiated each time.
@@ -167,7 +165,6 @@ public class ActionEditorPanel {
 		if (currentActionPath != null) {
 			scrollStateMap.put(currentActionPath, scrollOffset);
 		}
-		editingFixedDirInner = false;
 		this.currentAction = action;
 		this.currentActionPath = path;
 		this.actionIndex = index;
@@ -177,7 +174,6 @@ public class ActionEditorPanel {
 	}
 
 	public void clearAction() {
-		editingFixedDirInner = false;
 		currentAction = null;
 		currentActionPath = null;
 		actionIndex = -1;
@@ -195,7 +191,6 @@ public class ActionEditorPanel {
 	}
 
 	public void showTypeSelector(Consumer<SpellAction> onCreated) {
-		editingFixedDirInner = false;
 		currentAction = null;
 		currentActionPath = null;
 		actionIndex = -1;
@@ -254,7 +249,6 @@ public class ActionEditorPanel {
 
 	private void rebuildCurrentView() {
 		clearWidgets();
-		editingFixedDirInner = false;
 		if (typeSelectorMode) {
 			buildTypeSelectorRows();
 		} else if (currentAction != null) {
@@ -451,48 +445,6 @@ public class ActionEditorPanel {
 						var a = (TrackActions.Velocity) old;
 						return new TrackActions.Velocity(a.direction(), value);
 					}));
-		} else if (action instanceof TrackActions.Bullet node) {
-			addChoiceRow(trackLabel("bullet"), List.of(YHDanmaku.Bullet.values()), node.bullet(),
-					value -> value.name().toLowerCase(java.util.Locale.ROOT), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(value, a.palette(), a.selection(), a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
-					}));
-			addStringRow(trackLabel("palette"), node.palette(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), value, a.selection(), a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
-					}));
-			addChoiceRow(trackLabel("selection"), List.of(TrackActions.Selection.values()), node.selection(), value -> trackLabel(value.getSerializedName()), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), value, a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
-					}));
-			addNumberRow(trackLabel("index"), node.index(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), value, a.life(), a.position(), a.velocity(), a.acceleration());
-					}));
-			addNumberRow(trackLabel("life"), node.life(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), value, a.position(), a.velocity(), a.acceleration());
-					}));
-			addStringRow(trackLabel("position"), node.position(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), value, a.velocity(), a.acceleration());
-					}));
-			addStringRow(trackLabel("velocity"), node.velocity(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), a.position(), value, a.acceleration());
-					}));
-			addStringRow(trackLabel("acceleration"), node.acceleration(), value ->
-					notifySimple(old -> {
-						var a = (TrackActions.Bullet) old;
-						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), a.position(), a.velocity(), value);
-					}));
 		} else if (action instanceof TrackActions.Laser node) {
 			addStringRow(trackLabel("palette"), node.palette(), value ->
 					notifySimple(old -> {
@@ -657,7 +609,7 @@ public class ActionEditorPanel {
 	}
 
 	private static final List<TypeGroup> TYPE_GROUPS = List.of(
-			group("Fire", "vector_bullet", "vector_laser", "fire_danmaku", "fire_laser", "fire_text_danmaku", "spawn_shooter"),
+			group("Fire", "fire_danmaku", "fire_laser", "vector_laser", "fire_text_danmaku", "spawn_shooter"),
 			group("Flow", "track", "start_track", "end_track", "conditional", "repeat", "delay", "sequence", "burst"),
 			group("Variables", "vector_math", "set_variable", "add_variable"),
 			group("Field", "clear_screen", "erase_enemy_danmaku"),
@@ -815,7 +767,6 @@ public class ActionEditorPanel {
 			case "end_track" -> new TrackActions.End();
 			case "vector_math" -> new TrackActions.Vector("v", TrackActions.Operation.COPY, "forward", "zero", NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(1));
 			case "set_velocity" -> new TrackActions.Velocity("aim", NumberProvider.constant(1));
-			case "vector_bullet" -> new TrackActions.Bullet(YHDanmaku.Bullet.STAR, "white", TrackActions.Selection.INDEX, NumberProvider.constant(0), NumberProvider.constant(40), "center", "forward", "zero");
 			case "vector_laser" -> new TrackActions.Laser("yellow", TrackActions.Selection.INDEX, NumberProvider.constant(0), NumberProvider.constant(60), NumberProvider.constant(80), "center", "aim", TrackActions.Attachment.NONE, NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0));
 			case "orbit_emitter" -> new TrackActions.Orbit("aim", new NumberProviders.Variable("mirror_radius"), new NumberProviders.Variable("mirror_speed"), new NumberProviders.Variable("mirror_turn"), NumberProvider.constant(20), NumberProvider.constant(100), true, List.of());
 			case "marisa_pattern" -> MarisaPatternAction.BLACK_HOLE;
@@ -994,10 +945,23 @@ public class ActionEditorPanel {
 		addColorProviderRows(a);
 		addColorAnimationRows(a);
 
+		addBoolRow(trackLabel("launch_vectors"), a.launchVectors().isPresent(), enabled ->
+				notifyDanmaku(old -> old.withLaunchVectors(enabled
+						? Optional.of(new FireDanmakuAction.LaunchVectors("center", "forward"))
+						: Optional.empty()), true));
+		a.launchVectors().ifPresent(launch -> {
+			addStringRow(trackLabel("position"), launch.position(), value ->
+					notifyDanmaku(old -> old.withLaunchVectors(old.launchVectors().map(current ->
+							new FireDanmakuAction.LaunchVectors(value, current.velocity())))));
+			addStringRow(trackLabel("velocity"), launch.velocity(), value ->
+					notifyDanmaku(old -> old.withLaunchVectors(old.launchVectors().map(current ->
+							new FireDanmakuAction.LaunchVectors(current.position(), value)))));
+		});
+
 		addNumberRow("Count", a.count(), v ->
 				notifyDanmaku(old -> old.withCount(v), false), EvaluationTiming.SNAPSHOT);
 
-		addNumberRow("Speed", a.speed(), v ->
+		addNumberRow(a.launchVectors().isPresent() ? trackLabel("speed_multiplier") : "Speed", a.speed(), v ->
 				notifyDanmaku(old -> old.withSpeed(v), false), MoverOverrideResolver.isLabelOverridden("Speed", overrides), EvaluationTiming.SNAPSHOT);
 
 		addNumberRow("Lifetime", a.lifetime(), v ->
@@ -1008,6 +972,52 @@ public class ActionEditorPanel {
 
 		buildYsmProjectileRows(a);
 
+		if (a.launchVectors().isEmpty()) buildDanmakuPatternRows(a);
+
+		// === Mover group ===
+		addSectionHeader("Mover");
+		if (!isSectionCollapsed("Mover")) {
+			currentDepth++;
+			buildMoverRows(a.mover(),
+					newMover -> notifyDanmaku(old -> old.withMover(newMover), true),
+					newMover -> notifyDanmaku(old -> old.withMover(newMover), false));
+			currentDepth--;
+		}
+
+		// === Advanced group ===
+		addSectionHeader("Advanced");
+		if (!isSectionCollapsed("Advanced")) {
+			currentDepth++;
+			// Trail interval (only show if onTrail is used)
+			if (a.onTrail().isPresent()) {
+				addIntRow("Trail Intv", a.trailInterval(), v ->
+						notifyDanmaku(old -> old.withTrailInterval(v), false));
+			}
+
+			// Hit behavior: separate entity/block controls
+			addEnumRow("Hit Entity", HitBehavior.values(), a.hitBehaviorEntity(), v ->
+					notifyDanmaku(old -> old.withHitBehaviorEntity(v)));
+			addEnumRow("Hit Block", HitBehavior.values(), a.hitBehaviorBlock(), v ->
+					notifyDanmaku(old -> old.withHitBehaviorBlock(v)));
+
+			// Damage type override
+			if (a.damageType().isPresent()) {
+				addEnumRow("Dmg Type", dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuDamageType.values(),
+						a.damageType().get(), v ->
+						notifyDanmaku(old -> old.withDamageType(Optional.of(v))));
+				addFullWidthButton("[- Remove Dmg Type]", () ->
+						notifyDanmaku(old -> old.withDamageType(Optional.empty())));
+			} else {
+				addFullWidthButton("[+ Damage Type]", () ->
+						notifyDanmaku(old -> old.withDamageType(Optional.of(
+								dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuDamageType.ABYSSAL))));
+			}
+			currentDepth--;
+		}
+	}
+
+	private void buildDanmakuPatternRows(FireDanmakuAction a) {
+		var overrides = MoverOverrideResolver.resolve(a.mover());
 		// === Pattern group ===
 		addSectionHeader("Pattern");
 		if (!isSectionCollapsed("Pattern")) {
@@ -1103,47 +1113,6 @@ public class ActionEditorPanel {
 				});
 			});
 			buildOriginOffsetRows(a.origin(), newOrigin -> notifyDanmaku(old -> old.withOrigin(newOrigin), false), overrides);
-			currentDepth--;
-		}
-
-		// === Mover group ===
-		addSectionHeader("Mover");
-		if (!isSectionCollapsed("Mover")) {
-			currentDepth++;
-			buildMoverRows(a.mover(),
-					newMover -> notifyDanmaku(old -> old.withMover(newMover)),
-					newMover -> notifyDanmaku(old -> old.withMover(newMover), false));
-			currentDepth--;
-		}
-
-		// === Advanced group ===
-		addSectionHeader("Advanced");
-		if (!isSectionCollapsed("Advanced")) {
-			currentDepth++;
-			// Trail interval (only show if onTrail is used)
-			if (a.onTrail().isPresent()) {
-				addIntRow("Trail Intv", a.trailInterval(), v ->
-						notifyDanmaku(old -> old.withTrailInterval(v), false));
-			}
-
-			// Hit behavior: separate entity/block controls
-			addEnumRow("Hit Entity", HitBehavior.values(), a.hitBehaviorEntity(), v ->
-					notifyDanmaku(old -> old.withHitBehaviorEntity(v)));
-			addEnumRow("Hit Block", HitBehavior.values(), a.hitBehaviorBlock(), v ->
-					notifyDanmaku(old -> old.withHitBehaviorBlock(v)));
-
-			// Damage type override
-			if (a.damageType().isPresent()) {
-				addEnumRow("Dmg Type", dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuDamageType.values(),
-						a.damageType().get(), v ->
-						notifyDanmaku(old -> old.withDamageType(Optional.of(v))));
-				addFullWidthButton("[- Remove Dmg Type]", () ->
-						notifyDanmaku(old -> old.withDamageType(Optional.empty())));
-			} else {
-				addFullWidthButton("[+ Damage Type]", () ->
-						notifyDanmaku(old -> old.withDamageType(Optional.of(
-								dev.xkmc.youkaishomecoming.content.spell.definition.DanmakuDamageType.ABYSSAL))));
-			}
 			currentDepth--;
 		}
 	}
@@ -1654,7 +1623,7 @@ public class ActionEditorPanel {
 
 		// Mover
 		buildMoverRows(a.mover(),
-				newMover -> notifyLaser(old -> old.withMover(newMover)),
+				newMover -> notifyLaser(old -> old.withMover(newMover), true),
 				newMover -> notifyLaser(old -> old.withMover(newMover), false));
 
 		// Delayed mover fields
@@ -1763,7 +1732,7 @@ public class ActionEditorPanel {
 
 		// Mover
 		buildMoverRows(a.mover(),
-				newMover -> notifyTextDanmaku(old -> old.withMover(newMover)),
+				newMover -> notifyTextDanmaku(old -> old.withMover(newMover), true),
 				newMover -> notifyTextDanmaku(old -> old.withMover(newMover), false));
 
 		// Damage type override
@@ -2977,20 +2946,13 @@ public class ActionEditorPanel {
 
 	// --- Shared Origin/Mover row builders ---
 
-	// Top-level mover types (includes "none" for removal and special types like attached)
-	private static final String[] MOVER_TYPES = {"none", "acceleration", "deceleration", "rotate", "polar", "composite", "layered", "zero", "bezier", "multi_bezier", "spline", "formula", "orbital", "translate", "homing", "tracing", "attached", "attached_free_rot", "fixed_dir"};
-	private static final String[] TRANSLATE_AIM_MODES = {"none", "target", "caster_to_target", "forward", "velocity", "fixed"};
-	private static final String[] TRANSLATE_SPACE_MODES = {"world", "local"};
-
-	/**
-	 * Sub-mover types available inside composite segments, layered layers, and fixed_dir inner.
-	 * This is the single source of truth — when adding a new mover type, add it here too.
-	 * Excludes "none" (sub-movers must exist) and special types (attached/space) that don't
-	 * make sense as sub-movers.
-	 */
-	private static final String[] SUB_MOVER_TYPES = {"acceleration", "deceleration", "rotate", "polar", "composite", "layered", "zero", "bezier", "multi_bezier", "spline", "formula", "orbital", "translate"};
+	private static final String[] SUB_MOVER_TYPES = {"acceleration", "deceleration", "orbital", "bezier",
+			"spline", "formula", "composite", "layered", "zero"};
 	private static final String[] COMPOSITE_MOVER_TYPES = java.util.stream.Stream
 			.concat(java.util.Arrays.stream(SUB_MOVER_TYPES), java.util.stream.Stream.of("tracing"))
+			.toArray(String[]::new);
+	private static final String[] MOVER_TYPES = java.util.stream.Stream.concat(java.util.stream.Stream.of("none"),
+			java.util.stream.Stream.concat(java.util.Arrays.stream(COMPOSITE_MOVER_TYPES), java.util.stream.Stream.of("attached")))
 			.toArray(String[]::new);
 
 	/**
@@ -3004,10 +2966,6 @@ public class ActionEditorPanel {
 		else if (action instanceof FireTextDanmakuAction ftda) mover = ftda.mover();
 		else if (action instanceof SpawnShooterAction ssa) mover = ssa.mover();
 		else mover = Optional.empty();
-		if (editingFixedDirInner && mover.isPresent()
-				&& mover.get() instanceof MoverConfigs.FixedDirMoverConfig fixed) {
-			return Optional.of(fixed.inner());
-		}
 		return mover;
 	}
 
@@ -3054,19 +3012,9 @@ public class ActionEditorPanel {
 	private void buildMoverRows(Optional<MoverConfig> moverOpt,
 								Consumer<Optional<MoverConfig>> onTypeChanged,
 								Consumer<Optional<MoverConfig>> onParamChanged) {
-		buildMoverRows(moverOpt, onTypeChanged, onParamChanged, true);
-	}
-
-	private void buildAccelerationRows(
-			String prefix,
-			MoverConfigs.AccelerationConfig acc,
-			Consumer<Optional<MoverConfigs.AccelerationConfig>> updater,
-			Runnable onStructureChanged
-	) {
-		buildAccelerationRows(prefix, acc, () -> {
-			MoverConfig current = getCurrentMover().orElse(null);
-			return current instanceof MoverConfigs.AccelerationConfig live ? live : acc;
-		}, updater, onStructureChanged);
+		addStringCycleRow("Mover", MOVER_TYPES, getMoverType(moverOpt),
+				type -> onTypeChanged.accept(createDefaultMover(type).map(next -> getCurrentMover().map(m -> m.withMotion(next)).orElse(next))));
+		buildMoverParams(this::getCurrentMover, onTypeChanged, onParamChanged);
 	}
 
 	private void buildAccelerationRows(
@@ -3076,13 +3024,19 @@ public class ActionEditorPanel {
 			Consumer<Optional<MoverConfigs.AccelerationConfig>> updater,
 			Runnable onStructureChanged
 	) {
+		addBoolRow(prefix + trackLabel("acceleration"), acc.vector().isPresent(), enabled -> {
+			updater.accept(Optional.of(currentSupplier.get().withVector(enabled ? "acc" : "")));
+			if (onStructureChanged != null) onStructureChanged.run();
+		});
+		acc.vector().ifPresent(name -> addStringRow(prefix + trackLabel("source"), name, value ->
+				updater.accept(Optional.of(currentSupplier.get().withVector(value.isBlank() ? "zero" : value)))));
 		String space = acc.space().orElse("world");
 		boolean isLocal = "local".equalsIgnoreCase(space);
 
 		addStringOptionRow(prefix + "Space", new String[]{"world", "local"}, new String[]{"World", "Local"}, space, s -> {
 			var current = currentSupplier.get();
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-					current.x(), current.y(), current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), Optional.of(s))));
+					current.x(), current.y(), current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), Optional.of(s), current.vector())));
 			if (onStructureChanged != null) onStructureChanged.run();
 		});
 
@@ -3091,32 +3045,32 @@ public class ActionEditorPanel {
 		String zLabel = isLocal ? "Up" : "Z";
 
 		// Axis X
-		addNumberRow(prefix + "Acc " + xLabel, acc.x(), v -> {
+		if (acc.vector().isEmpty()) addNumberRow(prefix + "Acc " + xLabel, acc.x(), v -> {
 			var current = currentSupplier.get();
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-					v, current.y(), current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space())));
+					v, current.y(), current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space(), current.vector())));
 		}, EvaluationTiming.SNAPSHOT);
 		addBooleanRow(prefix + "Limit " + xLabel, acc.terminalVx().isPresent(), enable -> {
 			var current = currentSupplier.get();
 			double defaultVal = current.x() instanceof NumberProviders.Constant c && c.value() < 0 ? -0.8 : 0.8;
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
 					current.x(), current.y(), current.z(), enable ? Optional.of(NumberProvider.constant(defaultVal)) : Optional.empty(),
-					current.terminalVy(), current.terminalVz(), current.space())));
+					current.terminalVy(), current.terminalVz(), current.space(), current.vector())));
 			if (onStructureChanged != null) onStructureChanged.run();
 		});
 		if (acc.terminalVx().isPresent()) {
 			addNumberRow(prefix + "  Term " + xLabel, acc.terminalVx().get(), v -> {
 				var current = currentSupplier.get();
 				updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-						current.x(), current.y(), current.z(), Optional.of(v), current.terminalVy(), current.terminalVz(), current.space())));
+						current.x(), current.y(), current.z(), Optional.of(v), current.terminalVy(), current.terminalVz(), current.space(), current.vector())));
 			}, EvaluationTiming.SNAPSHOT);
 		}
 
 		// Axis Y
-		addNumberRow(prefix + "Acc " + yLabel, acc.y(), v -> {
+		if (acc.vector().isEmpty()) addNumberRow(prefix + "Acc " + yLabel, acc.y(), v -> {
 			var current = currentSupplier.get();
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-					current.x(), v, current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space())));
+					current.x(), v, current.z(), current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space(), current.vector())));
 		}, EvaluationTiming.SNAPSHOT);
 		addBooleanRow(prefix + "Limit " + yLabel, acc.terminalVy().isPresent(), enable -> {
 			var current = currentSupplier.get();
@@ -3124,22 +3078,22 @@ public class ActionEditorPanel {
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
 					current.x(), current.y(), current.z(), current.terminalVx(),
 					enable ? Optional.of(NumberProvider.constant(defaultVal)) : Optional.empty(),
-					current.terminalVz(), current.space())));
+					current.terminalVz(), current.space(), current.vector())));
 			if (onStructureChanged != null) onStructureChanged.run();
 		});
 		if (acc.terminalVy().isPresent()) {
 			addNumberRow(prefix + "  Term " + yLabel, acc.terminalVy().get(), v -> {
 				var current = currentSupplier.get();
 				updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-						current.x(), current.y(), current.z(), current.terminalVx(), Optional.of(v), current.terminalVz(), current.space())));
+						current.x(), current.y(), current.z(), current.terminalVx(), Optional.of(v), current.terminalVz(), current.space(), current.vector())));
 			}, EvaluationTiming.SNAPSHOT);
 		}
 
 		// Axis Z
-		addNumberRow(prefix + "Acc " + zLabel, acc.z(), v -> {
+		if (acc.vector().isEmpty()) addNumberRow(prefix + "Acc " + zLabel, acc.z(), v -> {
 			var current = currentSupplier.get();
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-					current.x(), current.y(), v, current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space())));
+					current.x(), current.y(), v, current.terminalVx(), current.terminalVy(), current.terminalVz(), current.space(), current.vector())));
 		}, EvaluationTiming.SNAPSHOT);
 		addBooleanRow(prefix + "Limit " + zLabel, acc.terminalVz().isPresent(), enable -> {
 			var current = currentSupplier.get();
@@ -3147,88 +3101,55 @@ public class ActionEditorPanel {
 			updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
 					current.x(), current.y(), current.z(), current.terminalVx(), current.terminalVy(),
 					enable ? Optional.of(NumberProvider.constant(defaultVal)) : Optional.empty(),
-					current.space())));
+					current.space(), current.vector())));
 			if (onStructureChanged != null) onStructureChanged.run();
 		});
 		if (acc.terminalVz().isPresent()) {
 			addNumberRow(prefix + "  Term " + zLabel, acc.terminalVz().get(), v -> {
 				var current = currentSupplier.get();
 				updater.accept(Optional.of(new MoverConfigs.AccelerationConfig(
-						current.x(), current.y(), current.z(), current.terminalVx(), current.terminalVy(), Optional.of(v), current.space())));
+						current.x(), current.y(), current.z(), current.terminalVx(), current.terminalVy(), Optional.of(v), current.space(), current.vector())));
 			}, EvaluationTiming.SNAPSHOT);
 		}
 	}
 
-	/**
-	 * Render mover controls. The type row can be omitted when the method is used
-	 * to render the controls for a fixed_dir inner mover.
-	 */
-	private void buildMoverRows(Optional<MoverConfig> moverOpt,
-								Consumer<Optional<MoverConfig>> onTypeChanged,
-								Consumer<Optional<MoverConfig>> onParamChanged,
-								boolean includeTypeSelector) {
-		String currentType = getMoverType(moverOpt);
-		if (includeTypeSelector) {
-			addStringCycleRow("Mover", MOVER_TYPES, currentType, newType -> {
-				onTypeChanged.accept(createDefaultMover(newType));
-			});
+	/** Re-read the selected branch for every edit, including nested combinations with a facing override. */
+	private void buildChildMoverRows(Supplier<Optional<MoverConfig>> parent, int index, String label, String[] types,
+			Consumer<Optional<MoverConfig>> rebuild, Consumer<Optional<MoverConfig>> change) {
+		Supplier<Optional<MoverConfig>> child = () -> parent.get().map(group -> group.childAt(index));
+		Consumer<Optional<MoverConfig>> replace = next -> next.ifPresent(value ->
+				rebuild.accept(parent.get().map(group -> group.withChild(index, value))));
+		addStringCycleRow(label, types, getMoverType(child.get()), type -> replace.accept(createDefaultMover(type).map(next -> child.get().orElseThrow().withMotion(next))));
+		if (currentDepth <= 4) {
+			buildMoverParams(child, replace, next -> next.ifPresent(value ->
+					change.accept(parent.get().map(group -> group.withChild(index, value)))));
 		}
+	}
 
-		if (moverOpt.isPresent()) {
-			MoverConfig cfg = moverOpt.get();
-			if (cfg instanceof MoverConfigs.AccelerationConfig acc) {
-				buildAccelerationRows("", acc,
-						updated -> onParamChanged.accept(updated.map(a -> a)),
-						() -> onTypeChanged.accept(getCurrentMover()));
-			} else if (cfg instanceof MoverConfigs.DecelerationConfig dc) {
-				addNumberRow("Factor", dc.factor(), v ->
-						onParamChanged.accept(Optional.of(new MoverConfigs.DecelerationConfig(v))), EvaluationTiming.SNAPSHOT);
-			} else if (cfg instanceof MoverConfigs.RotateConfig rot) {
-				addNumberRow("Deg/tick", rot.degreesPerTick(), v ->
-						onParamChanged.accept(Optional.of(new MoverConfigs.RotateConfig(v))), EvaluationTiming.SNAPSHOT);
-			} else if (cfg instanceof MoverConfigs.PolarMoverConfig polar) {
-				addNumberRow("Radius", polar.radius(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-								v, p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel())));
-					}
-				}, EvaluationTiming.SNAPSHOT);
-				addNumberRow("Rad Spd", polar.radialSpeed(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-								p.radius(), v, p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel())));
-					}
-				}, EvaluationTiming.SNAPSHOT);
-				addNumberRow("Ang Spd", polar.angularSpeed(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-								p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), v, p.angularAccel())));
-					}
-				}, EvaluationTiming.SNAPSHOT);
-			addNumberRow("Init Ang", polar.initialAngle(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), v, p.angularSpeed(), p.angularAccel())));
-				}
-			}, EvaluationTiming.SNAPSHOT);
-			addNumberRow("Rad Acc", polar.radialAccel(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), v, p.initialAngle(), p.angularSpeed(), p.angularAccel())));
-				}
-			}, EvaluationTiming.SNAPSHOT);
-			addNumberRow("Ang Acc", polar.angularAccel(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.PolarMoverConfig p) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), v)));
-				}
-			}, EvaluationTiming.SNAPSHOT);
+	private void buildMoverParams(Supplier<Optional<MoverConfig>> current,
+			Consumer<Optional<MoverConfig>> rebuild, Consumer<Optional<MoverConfig>> change) {
+		var selected = current.get();
+		if (selected.isEmpty()) return;
+		var mover = selected.get();
+		addBoolRow(moverLabel("override_facing"), mover instanceof MoverConfigs.FacingConfig, enabled ->
+				rebuild.accept(current.get().map(active -> enabled
+						? new MoverConfigs.FacingConfig(active.motion(), NumberProvider.constant(0)) : active.motion())));
+		if (mover instanceof MoverConfigs.FacingConfig facing) {
+			addNumberRow(moverLabel("facing_rate"), facing.rate(), rate ->
+					change.accept(current.get().map(active -> new MoverConfigs.FacingConfig(active.motion(), rate))),
+					EvaluationTiming.SNAPSHOT);
+		}
+		Supplier<Optional<MoverConfig>> source = () -> current.get().map(MoverConfig::motion);
+		Consumer<Optional<MoverConfig>> onTypeChanged = next -> rebuild.accept(next.map(current.get().orElseThrow()::withMotion));
+		Consumer<Optional<MoverConfig>> onParamChanged = next -> change.accept(next.map(current.get().orElseThrow()::withMotion));
+		MoverConfig cfg = mover.motion();
+		if (cfg instanceof MoverConfigs.AccelerationConfig acc) {
+			buildAccelerationRows("", acc, () -> (MoverConfigs.AccelerationConfig) source.get().orElseThrow(),
+					updated -> onParamChanged.accept(updated.map(a -> a)),
+					() -> onTypeChanged.accept(source.get()));
+		} else if (cfg instanceof MoverConfigs.DecelerationConfig dc) {
+			addNumberRow("Factor", dc.factor(), v ->
+					onParamChanged.accept(Optional.of(new MoverConfigs.DecelerationConfig(v))), EvaluationTiming.SNAPSHOT);
 		} else if (cfg instanceof MoverConfigs.CompositeMoverConfig comp) {
 			// Display segment count and per-segment editors
 			addStringRow("Segments", String.valueOf(comp.segments().size()), v -> {});
@@ -3240,7 +3161,7 @@ public class ActionEditorPanel {
 				if (!isSectionCollapsed(segLabel)) {
 					currentDepth++;
 					addNumberRow("Seg " + (si + 1) + " Dur", seg.duration(), v -> {
-						var cur = getCurrentMover();
+						var cur = source.get();
 						if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
 							var segs = new java.util.ArrayList<>(c.segments());
 							if (segIdx < segs.size()) {
@@ -3249,29 +3170,14 @@ public class ActionEditorPanel {
 							}
 						}
 					});
-				// Show sub-mover type as cycle selector
-				String subType = getMoverType(Optional.of(seg.mover()));
-				addStringCycleRow("  Type", COMPOSITE_MOVER_TYPES, subType, newSubType -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
-						var segs = new java.util.ArrayList<>(c.segments());
-						if (segIdx < segs.size()) {
-							var newMover = createDefaultMover(newSubType);
-							if (newMover.isPresent()) {
-								segs.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(segs.get(segIdx).duration(), newMover.get()));
-								onTypeChanged.accept(Optional.of(new MoverConfigs.CompositeMoverConfig(segs)));
-							}
-						}
-					}
-				});
-				// Inline sub-mover parameters
-				buildCompositeSegmentParams(seg.mover(), segIdx, onTypeChanged, onParamChanged);
-				currentDepth--;
+					buildChildMoverRows(source, segIdx, "  Type", COMPOSITE_MOVER_TYPES,
+							onTypeChanged, onParamChanged);
+					currentDepth--;
 				} // end if (!isSectionCollapsed)
 			}
 			// Add/Remove segment buttons
 			addFullWidthButton("[+] Add Segment", () -> {
-				var cur = getCurrentMover();
+				var cur = source.get();
 				if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
 					var segs = new java.util.ArrayList<>(c.segments());
 					segs.add(new MoverConfigs.CompositeMoverConfig.Segment(20, new MoverConfigs.ZeroMoverConfig()));
@@ -3280,7 +3186,7 @@ public class ActionEditorPanel {
 			});
 			if (comp.segments().size() > 1) {
 				addFullWidthButton("[-] Remove Last Segment", () -> {
-					var cur = getCurrentMover();
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
 						var segs = new java.util.ArrayList<>(c.segments());
 						if (segs.size() > 1) {
@@ -3300,31 +3206,14 @@ public class ActionEditorPanel {
 				addSectionHeader(layerLabel);
 				if (!isSectionCollapsed(layerLabel)) {
 					currentDepth++;
-					// Show sub-mover type as cycle selector
-					String subType = getMoverType(Optional.of(layerCfg));
-					// Allow nesting: composite and layered can contain each other
-					String[] layerTypes = SUB_MOVER_TYPES;
-					addStringCycleRow("  L" + (li + 1) + " Type", layerTypes, subType, newSubType -> {
-						var cur = getCurrentMover();
-						if (cur.isPresent() && cur.get() instanceof MoverConfigs.LayeredMoverConfig lm) {
-							var layers = new java.util.ArrayList<>(lm.layers());
-							if (layerIdx < layers.size()) {
-								var newMover = createDefaultMover(newSubType);
-								if (newMover.isPresent()) {
-									layers.set(layerIdx, newMover.get());
-									onTypeChanged.accept(Optional.of(new MoverConfigs.LayeredMoverConfig(layers)));
-								}
-							}
-						}
-					});
-					// Inline sub-mover parameters
-					buildLayeredLayerParams(layerCfg, layerIdx, onTypeChanged, onParamChanged);
+					buildChildMoverRows(source, layerIdx, "  L" + (li + 1) + " Type", SUB_MOVER_TYPES,
+							onTypeChanged, onParamChanged);
 					currentDepth--;
 				} // end if (!isSectionCollapsed)
 			}
 			// Add/Remove layer buttons
 			addFullWidthButton("[+] Add Layer", () -> {
-				var cur = getCurrentMover();
+				var cur = source.get();
 				if (cur.isPresent() && cur.get() instanceof MoverConfigs.LayeredMoverConfig lm) {
 					var layers = new java.util.ArrayList<>(lm.layers());
 					layers.add(new MoverConfigs.ZeroMoverConfig());
@@ -3333,7 +3222,7 @@ public class ActionEditorPanel {
 			});
 			if (layered.layers().size() > 1) {
 				addFullWidthButton("[-] Remove Last Layer", () -> {
-					var cur = getCurrentMover();
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.LayeredMoverConfig lm) {
 						var layers = new java.util.ArrayList<>(lm.layers());
 						if (layers.size() > 1) {
@@ -3343,161 +3232,44 @@ public class ActionEditorPanel {
 					}
 				});
 			}
-		} else if (cfg instanceof MoverConfigs.BezierMoverConfig bez) {
-				addNumberRow("CP1 Fwd", bez.cp1Forward(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								v, b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("CP1 Right", bez.cp1Right(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), v, b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("CP1 Up", bez.cp1Up(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), v, b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("CP2 Fwd", bez.cp2Forward(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), v, b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("CP2 Right", bez.cp2Right(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), v, b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("CP2 Up", bez.cp2Up(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), v,
-								b.endForward(), b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("End Fwd", bez.endForward(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								v, b.endRight(), b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("End Right", bez.endRight(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), v, b.endUp(), b.duration())));
-					}
-				});
-				addNumberRow("End Up", bez.endUp(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), v, b.duration())));
-					}
-				});
-				addNumberRow("Duration", bez.duration(), v -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.BezierMoverConfig b) {
-						onParamChanged.accept(Optional.of(new MoverConfigs.BezierMoverConfig(
-								b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(),
-								b.endForward(), b.endRight(), b.endUp(), v)));
-					}
-				});
-		} else if (cfg instanceof MoverConfigs.MultiBezierMoverConfig mb) {
-			// Multi-segment bezier: show per-segment editors with add/remove
-			addStringRow("Segments", String.valueOf(mb.segments().size()), v -> {});
-			for (int si = 0; si < mb.segments().size(); si++) {
-				var seg = mb.segments().get(si);
-				final int segIdx = si;
-				addStringRow("--- Seg " + (si + 1), "---", v -> {});
-				addNumberRow("  CP1 Fwd", seg.cp1Forward(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(v, s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  CP1 Rt", seg.cp1Right(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), v, s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  CP1 Up", seg.cp1Up(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), v, s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  CP2 Fwd", seg.cp2Forward(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), v, s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  CP2 Rt", seg.cp2Right(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), v, s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  CP2 Up", seg.cp2Up(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), v, s.endForward(), s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  End Fwd", seg.endForward(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), v, s.endRight(), s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  End Rt", seg.endRight(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), v, s.endUp(), s.duration()), onParamChanged); });
-				addNumberRow("  End Up", seg.endUp(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), v, s.duration()), onParamChanged); });
-				addNumberRow("  Duration", seg.duration(), v -> { var s = getMultiBezierSegment(segIdx); if (s != null) updateMultiBezierSegment(segIdx, new MoverConfigs.MultiBezierMoverConfig.BezierSegment(s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(), s.endForward(), s.endRight(), s.endUp(), v), onParamChanged); });
-			}
-			addFullWidthButton("[+] Add Bezier Segment", () -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.MultiBezierMoverConfig m) {
-					var segs = new java.util.ArrayList<>(m.segments());
-					segs.add(new MoverConfigs.MultiBezierMoverConfig.BezierSegment(5, 3, 0, 10, -3, 0, 15, 0, 0, 40));
-					onTypeChanged.accept(Optional.of(new MoverConfigs.MultiBezierMoverConfig(segs)));
-				}
-			});
-			if (mb.segments().size() > 1) {
-				addFullWidthButton("[-] Remove Last Segment", () -> {
-					var cur = getCurrentMover();
-					if (cur.isPresent() && cur.get() instanceof MoverConfigs.MultiBezierMoverConfig m) {
-						var segs = new java.util.ArrayList<>(m.segments());
-						if (segs.size() > 1) {
-							segs.remove(segs.size() - 1);
-							onTypeChanged.accept(Optional.of(new MoverConfigs.MultiBezierMoverConfig(segs)));
-						}
-					}
-				});
-			}
+		} else if (cfg instanceof BezierMoverConfig) {
+			buildBezierRows(cfg, () -> source.get().orElseThrow(),
+					path -> onTypeChanged.accept(Optional.of(path)), path -> onParamChanged.accept(Optional.of(path)));
 		} else if (cfg instanceof MoverConfigs.SplineMoverConfig sp) {
 			// Spline: waypoints list + duration + closed toggle
 			addNumberRow("Duration", sp.duration(), v -> {
-				var cur = getCurrentMover();
+				var cur = source.get();
 				if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 					onParamChanged.accept(Optional.of(new MoverConfigs.SplineMoverConfig(s.waypoints(), v, s.closed())));
 				}
 			});
-			addBoolRow("Closed", sp.closed(), v -> {
-				var cur = getCurrentMover();
+			addBoolRow(moverLabel("closed"), sp.closed(), v -> {
+				var cur = source.get();
 				if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 					onTypeChanged.accept(Optional.of(new MoverConfigs.SplineMoverConfig(s.waypoints(), s.duration(), v)));
 				}
 			});
-			addStringRow("Points", String.valueOf(sp.waypoints().size()), v -> {});
 			for (int wi = 0; wi < sp.waypoints().size(); wi++) {
 				var wp = sp.waypoints().get(wi);
 				final int wpIdx = wi;
-				addDoubleRow("P" + (wi + 1) + " Fwd", wp[0], v -> {
-					var cur = getCurrentMover();
+				addDoubleRow((wi + 1) + " · " + moverLabel("local_x"), wp[0], v -> {
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 						var wps = new java.util.ArrayList<>(s.waypoints());
 						if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{v, wps.get(wpIdx)[1], wps.get(wpIdx)[2]}); }
 						onParamChanged.accept(Optional.of(new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed())));
 					}
 				});
-				addDoubleRow("P" + (wi + 1) + " Rt", wp[1], v -> {
-					var cur = getCurrentMover();
+				addDoubleRow((wi + 1) + " · " + moverLabel("local_y"), wp[1], v -> {
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 						var wps = new java.util.ArrayList<>(s.waypoints());
 						if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{wps.get(wpIdx)[0], v, wps.get(wpIdx)[2]}); }
 						onParamChanged.accept(Optional.of(new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed())));
 					}
 				});
-				addDoubleRow("P" + (wi + 1) + " Up", wp[2], v -> {
-					var cur = getCurrentMover();
+				addDoubleRow((wi + 1) + " · " + moverLabel("local_z"), wp[2], v -> {
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 						var wps = new java.util.ArrayList<>(s.waypoints());
 						if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{wps.get(wpIdx)[0], wps.get(wpIdx)[1], v}); }
@@ -3506,16 +3278,17 @@ public class ActionEditorPanel {
 				});
 			}
 			addFullWidthButton("[+] Add Waypoint", () -> {
-				var cur = getCurrentMover();
+				var cur = source.get();
 				if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 					var wps = new java.util.ArrayList<>(s.waypoints());
-					wps.add(new double[]{5, 0, 0});
+					var last = wps.get(wps.size() - 1);
+					wps.add(new double[]{last[0] + 5, last[1], last[2]});
 					onTypeChanged.accept(Optional.of(new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed())));
 				}
 			});
 			if (sp.waypoints().size() > 2) {
 				addFullWidthButton("[-] Remove Last Waypoint", () -> {
-					var cur = getCurrentMover();
+					var cur = source.get();
 					if (cur.isPresent() && cur.get() instanceof MoverConfigs.SplineMoverConfig s) {
 						var wps = new java.util.ArrayList<>(s.waypoints());
 						if (wps.size() > 2) { wps.remove(wps.size() - 1); }
@@ -3523,367 +3296,139 @@ public class ActionEditorPanel {
 					}
 				});
 			}
-		} else if (cfg instanceof MoverConfigs.FormulaMoverConfig fm) {
-			// Formula mover: three expression strings for x/y/z + base speed
-			addNumberRow("Speed", fm.speed(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.FormulaMoverConfig f) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(f.x(), f.y(), f.z(), v)));
-				}
-			}, EvaluationTiming.SNAPSHOT);
-			addStringRow("X (fwd)", fm.x(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.FormulaMoverConfig f) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(v, f.y(), f.z(), f.speed())));
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow("Y (right)", fm.y(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.FormulaMoverConfig f) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(f.x(), v, f.z(), f.speed())));
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow("Z (up)", fm.z(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.FormulaMoverConfig f) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(f.x(), f.y(), v, f.speed())));
-				}
-			}, EvaluationTiming.MIXED);
 		} else if (cfg instanceof MoverConfigs.OrbitalMoverConfig orb) {
-			// Orbital mover: angular_speed, radius formula, drift formula
-			addNumberRow("Ang Spd (°/t)", orb.angularSpeed(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.OrbitalMoverConfig o) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(v, o.radius(), o.drift())));
-				}
+			addMoverChoice("plane", orb.plane(), new String[]{"cross", "launch", "horizontal"}, v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onTypeChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						v, live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						live.radius(), live.radialSpeed(), live.radialAccel(), live.axialSpeed(), live.drift())));
 			});
-			addStringRow("Radius", orb.radius(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.OrbitalMoverConfig o) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), v, o.drift())));
-				}
-			});
-			addStringRow("Drift", orb.drift(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.OrbitalMoverConfig o) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), o.radius(), v)));
-				}
-			});
-		} else if (cfg instanceof MoverConfigs.TranslateMoverConfig tr) {
-			// Translate mover: launch-time aim plus formula offsets. Local offsets use
-			// the post-group-rotation forward/right/up frame captured at emission.
-			addStringCycleRow("Space", TRANSLATE_SPACE_MODES, tr.space(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onTypeChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), t.aim(), v)));
-				}
-			});
-			addStringCycleRow("Aim", TRANSLATE_AIM_MODES, tr.aim(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onTypeChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), v, t.space())));
-				}
-			});
-			addNumberRow("Speed", tr.speed(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), v, t.aim(), t.space())));
-				}
-			});
-			String xLabel = "local".equalsIgnoreCase(tr.space()) ? "X (fwd)" : "X (east)";
-			String yLabel = "local".equalsIgnoreCase(tr.space()) ? "Y (right)" : "Y (up)";
-			String zLabel = "local".equalsIgnoreCase(tr.space()) ? "Z (up)" : "Z (south)";
-			addStringRow(xLabel, tr.x(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(v, t.y(), t.z(), t.speed(), t.aim(), t.space())));
-				}
+			addNumberRow(moverLabel("orbit_speed"), orb.angularSpeed(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), v, live.angularAccel(), live.initialAngle(),
+						live.radius(), live.radialSpeed(), live.radialAccel(), live.axialSpeed(), live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addNumberRow(moverLabel("angular_accel"), orb.angularAccel(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), v, live.initialAngle(),
+						live.radius(), live.radialSpeed(), live.radialAccel(), live.axialSpeed(), live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addNumberRow(moverLabel("phase"), orb.initialAngle(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), v,
+						live.radius(), live.radialSpeed(), live.radialAccel(), live.axialSpeed(), live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addStringRow(moverLabel("radius"), orb.radius(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						v, live.radialSpeed(), live.radialAccel(), live.axialSpeed(), live.drift())));
 			}, EvaluationTiming.MIXED);
-			addStringRow(yLabel, tr.y(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), v, t.z(), t.speed(), t.aim(), t.space())));
-				}
+			addNumberRow(moverLabel("radial_speed"), orb.radialSpeed(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						live.radius(), v, live.radialAccel(), live.axialSpeed(), live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addNumberRow(moverLabel("radial_accel"), orb.radialAccel(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						live.radius(), live.radialSpeed(), v, live.axialSpeed(), live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addNumberRow(moverLabel("axial_speed"), orb.axialSpeed(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						live.radius(), live.radialSpeed(), live.radialAccel(), v, live.drift())));
+			}, EvaluationTiming.SNAPSHOT);
+			addStringRow(moverLabel("orbit_distance"), orb.drift(), v -> {
+				var live = (MoverConfigs.OrbitalMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.OrbitalMoverConfig(
+						live.plane(), live.angularSpeed(), live.angularAccel(), live.initialAngle(),
+						live.radius(), live.radialSpeed(), live.radialAccel(), live.axialSpeed(), v)));
 			}, EvaluationTiming.MIXED);
-			addStringRow(zLabel, tr.z(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.TranslateMoverConfig t) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), v, t.speed(), t.aim(), t.space())));
-				}
-			}, EvaluationTiming.MIXED);
+		} else if (cfg instanceof MoverConfigs.FormulaMoverConfig fm) {
+			addMoverChoice("space", fm.space(), new String[]{"world", "local", "base"}, v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onTypeChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						live.x(), live.y(), live.z(), live.speed(), live.aim(), v)));
+			});
+			addMoverChoice("aim", fm.aim(), new String[]{"none", "forward", "velocity", "target", "caster_to_target", "fixed"}, v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onTypeChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						live.x(), live.y(), live.z(), live.speed(), v, live.space())));
+			});
+			if (!"none".equals(fm.aim())) addNumberRow(moverLabel("drift_speed"), fm.speed(), v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						live.x(), live.y(), live.z(), v, live.aim(), live.space())));
+			}, EvaluationTiming.SNAPSHOT);
+			boolean world = "world".equals(fm.space());
+			var timing = "fixed".equals(fm.aim()) ? EvaluationTiming.SNAPSHOT : EvaluationTiming.MIXED;
+			addStringRow(moverLabel(world ? "world_x" : "local_x"), fm.x(), v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						v, live.y(), live.z(), live.speed(), live.aim(), live.space())));
+			}, timing);
+			addStringRow(moverLabel(world ? "world_y" : "local_y"), fm.y(), v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						live.x(), v, live.z(), live.speed(), live.aim(), live.space())));
+			}, timing);
+			addStringRow(moverLabel(world ? "world_z" : "local_z"), fm.z(), v -> {
+				var live = (MoverConfigs.FormulaMoverConfig) source.get().orElseThrow();
+				onParamChanged.accept(Optional.of(new MoverConfigs.FormulaMoverConfig(
+						live.x(), live.y(), v, live.speed(), live.aim(), live.space())));
+			}, timing);
 		} else if (cfg instanceof MoverConfigs.TracingConfig tracing) {
-			buildTracingRows("", tracing, () -> getCurrentMover().orElse(null),
+			buildTracingRows("", tracing, () -> source.get().orElseThrow(),
 					updated -> onParamChanged.accept(Optional.of(updated)),
 					updated -> onTypeChanged.accept(Optional.of(updated)));
-		} else if (cfg instanceof MoverConfigs.HomingMoverConfig homing) {
-			addNumberRow("Speed", homing.speed(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.HomingMoverConfig h) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.HomingMoverConfig(v, h.turnRate(), h.delay())));
-				}
-			});
-			addNumberRow("Turn °/t", homing.turnRate(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.HomingMoverConfig h) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.HomingMoverConfig(h.speed(), v, h.delay())));
-				}
-			});
-			addNumberRow("Delay", homing.delay(), v -> {
-				var cur = getCurrentMover();
-				if (cur.isPresent() && cur.get() instanceof MoverConfigs.HomingMoverConfig h) {
-					onParamChanged.accept(Optional.of(new MoverConfigs.HomingMoverConfig(h.speed(), h.turnRate(), v)));
-				}
-			});
-		} else if (cfg instanceof MoverConfigs.AttachedMoverConfig) {
-			// No parameters; show a hint
-			addStringRow("Mode", "Locks pos to owner", v -> {});
-		} else if (cfg instanceof MoverConfigs.AttachedFreeRotMoverConfig) {
-			addStringRow("Mode", "Locks pos+facing to owner", v -> {});
-		} else if (cfg instanceof MoverConfigs.FixedDirMoverConfig fdm) {
-			// fixed_dir wraps an inner mover. Render both its type and the full inner
-			// parameter editor so the wrapper is usable without hand-editing JSON.
-			String innerType = getMoverType(Optional.of(fdm.inner()));
-			String[] innerTypes = SUB_MOVER_TYPES;
-			addStringCycleRow("Inner", innerTypes, innerType, newType -> {
-				var newInner = createDefaultMover(newType);
-				if (newInner.isPresent()) {
-					onTypeChanged.accept(Optional.of(new MoverConfigs.FixedDirMoverConfig(newInner.get())));
-				}
-			});
-			editingFixedDirInner = true;
-			currentDepth++;
-			buildMoverRows(Optional.of(fdm.inner()),
-					inner -> onTypeChanged.accept(inner.map(value -> new MoverConfigs.FixedDirMoverConfig(value))),
-					inner -> onParamChanged.accept(inner.map(value -> new MoverConfigs.FixedDirMoverConfig(value))),
-					false);
-			currentDepth--;
-		}
+		} else if (cfg instanceof MoverConfigs.AttachedMoverConfig attached && !(mover instanceof MoverConfigs.FacingConfig)) {
+			addBoolRow(moverLabel("follow_facing"), attached.followFacing(), enabled ->
+					onTypeChanged.accept(Optional.of(new MoverConfigs.AttachedMoverConfig(enabled))));
 		}
 	}
 
+	private void addMoverChoice(String label, String selected, String[] options, Consumer<String> change) {
+		String[] names = java.util.Arrays.stream(options).map(id -> moverLabel(label + "." + id)).toArray(String[]::new);
+		addStringOptionRow(moverLabel(label), options, names, selected, change);
+	}
+
 	private static String getMoverType(Optional<MoverConfig> mover) {
-		if (mover.isEmpty()) return "none";
-		MoverConfig cfg = mover.get();
-		if (cfg instanceof MoverConfigs.AccelerationConfig) return "acceleration";
-		if (cfg instanceof MoverConfigs.DecelerationConfig) return "deceleration";
-		if (cfg instanceof MoverConfigs.RotateConfig) return "rotate";
-		if (cfg instanceof MoverConfigs.PolarMoverConfig) return "polar";
-		if (cfg instanceof MoverConfigs.CompositeMoverConfig) return "composite";
-		if (cfg instanceof MoverConfigs.LayeredMoverConfig) return "layered";
-		if (cfg instanceof MoverConfigs.ZeroMoverConfig) return "zero";
-		if (cfg instanceof MoverConfigs.BezierMoverConfig) return "bezier";
-		if (cfg instanceof MoverConfigs.MultiBezierMoverConfig) return "multi_bezier";
-		if (cfg instanceof MoverConfigs.SplineMoverConfig) return "spline";
-		if (cfg instanceof MoverConfigs.FormulaMoverConfig) return "formula";
-		if (cfg instanceof MoverConfigs.OrbitalMoverConfig) return "orbital";
-		if (cfg instanceof MoverConfigs.TranslateMoverConfig) return "translate";
-		if (cfg instanceof MoverConfigs.TracingConfig) return "tracing";
-		if (cfg instanceof MoverConfigs.HomingMoverConfig) return "homing";
-		if (cfg instanceof MoverConfigs.AttachedMoverConfig) return "attached";
-		if (cfg instanceof MoverConfigs.AttachedFreeRotMoverConfig) return "attached_free_rot";
-		if (cfg instanceof MoverConfigs.FixedDirMoverConfig) return "fixed_dir";
-		return "none";
+		return mover.map(MoverConfigs::getTypeId).orElse("none");
 	}
 
 	private static Optional<MoverConfig> createDefaultMover(String type) {
 		return switch (type) {
 			case "acceleration" -> Optional.of(new MoverConfigs.AccelerationConfig(new net.minecraft.world.phys.Vec3(0, -0.05, 0)));
 			case "deceleration" -> Optional.of(new MoverConfigs.DecelerationConfig(0.06));
-			case "rotate" -> Optional.of(new MoverConfigs.RotateConfig(5.0));
-			case "polar" -> Optional.of(new MoverConfigs.PolarMoverConfig(5.0, 0, 0, 0, 10.0, 0));
 			case "composite" -> Optional.of(new MoverConfigs.CompositeMoverConfig(List.of(
 					new MoverConfigs.CompositeMoverConfig.Segment(20, new MoverConfigs.AccelerationConfig(new net.minecraft.world.phys.Vec3(0, 0, 0))),
 					new MoverConfigs.CompositeMoverConfig.Segment(20, new MoverConfigs.ZeroMoverConfig())
 			)));
 			case "layered" -> Optional.of(new MoverConfigs.LayeredMoverConfig(List.of(
 					new MoverConfigs.AccelerationConfig(new net.minecraft.world.phys.Vec3(0, 0, 0)),
-					new MoverConfigs.PolarMoverConfig(0, 0.3, -0.01, 0, 8.0, 0)
+					MoverConfigs.OrbitalMoverConfig.spiral()
 			)));
 			case "zero" -> Optional.of(new MoverConfigs.ZeroMoverConfig());
-			case "bezier" -> Optional.of(new MoverConfigs.BezierMoverConfig(5, 3, 0, 10, -3, 0, 15, 0, 0, 40));
-			case "multi_bezier" -> Optional.of(new MoverConfigs.MultiBezierMoverConfig(List.of(
-					new MoverConfigs.MultiBezierMoverConfig.BezierSegment(5, 3, 0, 10, -3, 0, 15, 0, 0, 40)
-			)));
+			case "bezier" -> Optional.of(new BezierMoverConfig(List.of(defaultBezierSegment()), true,
+					NumberProvider.constant(0), NumberProvider.constant(2)));
 			case "spline" -> Optional.of(new MoverConfigs.SplineMoverConfig(List.of(
-					new double[]{5, 5, 0},
-					new double[]{5, -5, 0},
-					new double[]{-5, -5, 0},
-					new double[]{-5, 5, 0}
-			), 60, true));
-			case "formula" -> Optional.of(new MoverConfigs.FormulaMoverConfig(
+					new double[]{0, 0, 0}, new double[]{5, 2, 1},
+					new double[]{10, -2, 1}, new double[]{15, 0, 0}
+			), 60, false));
+			case "formula" -> Optional.of(MoverConfigs.FormulaMoverConfig.local(
 					"0", "3 * sin_rad(tick * 0.15)", "3 * cos_rad(tick * 0.15)", 0.3));
-			case "orbital" -> Optional.of(new MoverConfigs.OrbitalMoverConfig(5.0, "3 * sin_rad(tick * 0.05)", "0"));
-			case "translate" -> Optional.of(new MoverConfigs.TranslateMoverConfig("0", "0", "0", 0.3, "target"));
-			case "tracing" -> Optional.of(new MoverConfigs.TracingConfig(NumberProvider.constant(0.45)));
-			case "homing" -> Optional.of(new MoverConfigs.HomingMoverConfig(0.45, 6.0, 8));
-			case "attached" -> Optional.of(new MoverConfigs.AttachedMoverConfig());
-			case "attached_free_rot" -> Optional.of(new MoverConfigs.AttachedFreeRotMoverConfig());
-			case "fixed_dir" -> Optional.of(new MoverConfigs.FixedDirMoverConfig(new MoverConfigs.ZeroMoverConfig()));
+			case "orbital" -> Optional.of(MoverConfigs.OrbitalMoverConfig.spiral());
+			case "tracing" -> Optional.of(new MoverConfigs.TracingConfig(NumberProvider.constant(.45)));
+			case "attached" -> Optional.of(new MoverConfigs.AttachedMoverConfig(false));
 			default -> Optional.empty();
 		};
-	}
-
-	/**
-	 * Render inline parameter rows for a sub-mover within a CompositeMover segment.
-	 */
-	private void buildCompositeSegmentParams(MoverConfig subCfg, int segIdx,
-											Consumer<Optional<MoverConfig>> onTypeChanged,
-											Consumer<Optional<MoverConfig>> onParamChanged) {
-		if (subCfg instanceof MoverConfigs.TracingConfig tracing) {
-			buildTracingRows("  ", tracing, () -> getCompositeSegmentMover(segIdx),
-					updated -> updateCompositeSegment(segIdx, updated, onParamChanged),
-					updated -> updateCompositeSegment(segIdx, updated, onTypeChanged));
-		} else if (subCfg instanceof MoverConfigs.AccelerationConfig acc) {
-			buildAccelerationRows("  ", acc,
-					() -> {
-						MoverConfig current = getCompositeSegmentMover(segIdx);
-						return current instanceof MoverConfigs.AccelerationConfig live ? live : acc;
-					},
-					updated -> updateCompositeSegment(segIdx, updated.get(), onParamChanged),
-					() -> onTypeChanged.accept(getCurrentMover()));
-		} else if (subCfg instanceof MoverConfigs.DecelerationConfig dc) {
-			addNumberRow("  Factor", dc.factor(), v -> updateCompositeSegment(segIdx,
-					new MoverConfigs.DecelerationConfig(v), onParamChanged));
-		} else if (subCfg instanceof MoverConfigs.RotateConfig rot) {
-			addNumberRow("  Deg/t", rot.degreesPerTick(), v -> updateCompositeSegment(segIdx,
-					new MoverConfigs.RotateConfig(v), onParamChanged));
-		} else if (subCfg instanceof MoverConfigs.PolarMoverConfig polar) {
-			addNumberRow("  Radius", polar.radius(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							v, p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Rad Spd", polar.radialSpeed(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), v, p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Ang Spd", polar.angularSpeed(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), v, p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Init Ang", polar.initialAngle(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), v, p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Rad Acc", polar.radialAccel(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), v, p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Ang Acc", polar.angularAccel(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateCompositeSegment(segIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), v), onParamChanged);
-				}
-			});
-		} else if (subCfg instanceof MoverConfigs.BezierMoverConfig bez) {
-			buildNestedBezierParams(bez, segIdx, true, onParamChanged);
-		} else if (subCfg instanceof MoverConfigs.FormulaMoverConfig fm) {
-			buildNestedFormulaParams(fm, segIdx, true, onParamChanged);
-		} else if (subCfg instanceof MoverConfigs.SplineMoverConfig sp) {
-			buildNestedSplineParams(sp, segIdx, true, onTypeChanged, onParamChanged);
-		} else if (subCfg instanceof MoverConfigs.CompositeMoverConfig || subCfg instanceof MoverConfigs.LayeredMoverConfig) {
-			// Recursive: render nested mover using the full mover editor at increased depth
-			buildNestedMoverRows(Optional.of(subCfg), segIdx, true, onTypeChanged, onParamChanged);
-		} else if (subCfg instanceof MoverConfigs.OrbitalMoverConfig orb) {
-			addNumberRow("  Ang Spd", orb.angularSpeed(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateCompositeSegment(segIdx, new MoverConfigs.OrbitalMoverConfig(v, o.radius(), o.drift()), onParamChanged);
-				}
-			});
-			addStringRow("  Radius", orb.radius(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateCompositeSegment(segIdx, new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), v, o.drift()), onParamChanged);
-				}
-			});
-			addStringRow("  Drift", orb.drift(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateCompositeSegment(segIdx, new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), o.radius(), v), onParamChanged);
-				}
-			});
-		} else if (subCfg instanceof MoverConfigs.TranslateMoverConfig tr) {
-			addStringCycleRow("  Space", TRANSLATE_SPACE_MODES, tr.space(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), t.aim(), v), onTypeChanged);
-				}
-			});
-			addStringCycleRow("  Aim", TRANSLATE_AIM_MODES, tr.aim(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), v, t.space()), onTypeChanged);
-				}
-			});
-			addNumberRow("  Speed", tr.speed(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), v, t.aim(), t.space()), onParamChanged);
-				}
-			});
-			String xLabel = "local".equalsIgnoreCase(tr.space()) ? "  X (fwd)" : "  X (east)";
-			String yLabel = "local".equalsIgnoreCase(tr.space()) ? "  Y (right)" : "  Y (up)";
-			String zLabel = "local".equalsIgnoreCase(tr.space()) ? "  Z (up)" : "  Z (south)";
-			addStringRow(xLabel, tr.x(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(v, t.y(), t.z(), t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow(yLabel, tr.y(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(t.x(), v, t.z(), t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow(zLabel, tr.z(), v -> {
-				MoverConfig current = getCompositeSegmentMover(segIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateCompositeSegment(segIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), v, t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-		}
-		// ZeroMoverConfig has no params
-	}
-
-	/**
-	 * Read the current sub-mover for a specific segment from the live currentAction state.
-	 * Returns null if the segment doesn't exist or the mover is not composite.
-	 */
-	private MoverConfig getCompositeSegmentMover(int segIdx) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
-			if (segIdx < c.segments().size()) {
-				return c.segments().get(segIdx).mover();
-			}
-		}
-		return null;
-	}
-
-	private void updateNestedCompositeSegment(int parentIdx, boolean parentIsComposite, int segIdx, MoverConfig mover,
-											  Consumer<Optional<MoverConfig>> change) {
-		MoverConfig parent = parentIsComposite ? getCompositeSegmentMover(parentIdx) : getLayeredLayerMover(parentIdx);
-		if (parent instanceof MoverConfigs.CompositeMoverConfig composite && segIdx < composite.segments().size()) {
-			var segments = new ArrayList<>(composite.segments());
-			segments.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(segments.get(segIdx).duration(), mover));
-			updateNested(parentIdx, parentIsComposite, new MoverConfigs.CompositeMoverConfig(segments), change);
-		}
 	}
 
 	private void buildTracingRows(String prefix, MoverConfigs.TracingConfig config, Supplier<MoverConfig> current,
@@ -3923,7 +3468,7 @@ public class ActionEditorPanel {
 	}
 
 	private static String tracingLabel(String key) {
-		return Component.translatable("youkaishomecoming.spell_editor.action.tracing." + key).getString();
+		return SpellEditorLocalization.text("youkaishomecoming.spell_editor.action.tracing." + key);
 	}
 
 	private static void updateTracing(Supplier<MoverConfig> current, Consumer<MoverConfig> change,
@@ -3931,422 +3476,66 @@ public class ActionEditorPanel {
 		if (current.get() instanceof MoverConfigs.TracingConfig tracing) change.accept(update.apply(tracing));
 	}
 
-	private void updateCompositeSegment(int segIdx, MoverConfig newSubMover,
-										Consumer<Optional<MoverConfig>> onParamChanged) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.CompositeMoverConfig c) {
-			var segs = new java.util.ArrayList<>(c.segments());
-			if (segIdx < segs.size()) {
-				segs.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(segs.get(segIdx).duration(), newSubMover));
-				onParamChanged.accept(Optional.of(new MoverConfigs.CompositeMoverConfig(segs)));
-			}
-		}
+	private static String moverLabel(String key) {
+		return SpellEditorLocalization.text("youkaishomecoming.spell_editor.action.mover." + key);
 	}
 
-	// --- Layered mover helpers ---
-
-	/**
-	 * Render inline parameter rows for a layer within a LayeredMover.
-	 * Uses the same pattern as buildCompositeSegmentParams but reads from layered layers.
-	 */
-	private void buildLayeredLayerParams(MoverConfig layerCfg, int layerIdx,
-										 Consumer<Optional<MoverConfig>> onTypeChanged,
-										 Consumer<Optional<MoverConfig>> onParamChanged) {
-		if (layerCfg instanceof MoverConfigs.AccelerationConfig acc) {
-			buildAccelerationRows("  ", acc,
-					() -> {
-						MoverConfig current = getLayeredLayerMover(layerIdx);
-						return current instanceof MoverConfigs.AccelerationConfig live ? live : acc;
-					},
-					updated -> updateLayeredLayer(layerIdx, updated.get(), onParamChanged),
-					() -> onTypeChanged.accept(getCurrentMover()));
-		} else if (layerCfg instanceof MoverConfigs.DecelerationConfig dc) {
-			addNumberRow("  Factor", dc.factor(), v -> updateLayeredLayer(layerIdx,
-					new MoverConfigs.DecelerationConfig(v), onParamChanged));
-		} else if (layerCfg instanceof MoverConfigs.RotateConfig rot) {
-			addNumberRow("  Deg/t", rot.degreesPerTick(), v -> updateLayeredLayer(layerIdx,
-					new MoverConfigs.RotateConfig(v), onParamChanged));
-		} else if (layerCfg instanceof MoverConfigs.PolarMoverConfig polar) {
-			addNumberRow("  Radius", polar.radius(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							v, p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Rad Spd", polar.radialSpeed(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), v, p.radialAccel(), p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Rad Acc", polar.radialAccel(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), v, p.initialAngle(), p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Init Ang", polar.initialAngle(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), v, p.angularSpeed(), p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Ang Spd", polar.angularSpeed(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), v, p.angularAccel()), onParamChanged);
-				}
-			});
-			addNumberRow("  Ang Acc", polar.angularAccel(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.PolarMoverConfig p) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.PolarMoverConfig(
-							p.radius(), p.radialSpeed(), p.radialAccel(), p.initialAngle(), p.angularSpeed(), v), onParamChanged);
-				}
-			});
-		} else if (layerCfg instanceof MoverConfigs.BezierMoverConfig bez) {
-			buildNestedBezierParams(bez, layerIdx, false, onParamChanged);
-		} else if (layerCfg instanceof MoverConfigs.FormulaMoverConfig fm) {
-			buildNestedFormulaParams(fm, layerIdx, false, onParamChanged);
-		} else if (layerCfg instanceof MoverConfigs.SplineMoverConfig sp) {
-			buildNestedSplineParams(sp, layerIdx, false, onTypeChanged, onParamChanged);
-		} else if (layerCfg instanceof MoverConfigs.CompositeMoverConfig || layerCfg instanceof MoverConfigs.LayeredMoverConfig) {
-			// Recursive: render nested mover using the full mover editor at increased depth
-			buildNestedMoverRows(Optional.of(layerCfg), layerIdx, false, onTypeChanged, onParamChanged);
-		} else if (layerCfg instanceof MoverConfigs.OrbitalMoverConfig orb) {
-			addNumberRow("  Ang Spd", orb.angularSpeed(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.OrbitalMoverConfig(v, o.radius(), o.drift()), onParamChanged);
-				}
-			});
-			addStringRow("  Radius", orb.radius(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), v, o.drift()), onParamChanged);
-				}
-			});
-			addStringRow("  Drift", orb.drift(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.OrbitalMoverConfig o) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.OrbitalMoverConfig(o.angularSpeed(), o.radius(), v), onParamChanged);
-				}
-			});
-		} else if (layerCfg instanceof MoverConfigs.TranslateMoverConfig tr) {
-			addStringCycleRow("  Space", TRANSLATE_SPACE_MODES, tr.space(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), t.aim(), v), onTypeChanged);
-				}
-			});
-			addStringCycleRow("  Aim", TRANSLATE_AIM_MODES, tr.aim(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), t.speed(), v, t.space()), onTypeChanged);
-				}
-			});
-			addNumberRow("  Speed", tr.speed(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), t.z(), v, t.aim(), t.space()), onParamChanged);
-				}
-			});
-			String xLabel = "local".equalsIgnoreCase(tr.space()) ? "  X (fwd)" : "  X (east)";
-			String yLabel = "local".equalsIgnoreCase(tr.space()) ? "  Y (right)" : "  Y (up)";
-			String zLabel = "local".equalsIgnoreCase(tr.space()) ? "  Z (up)" : "  Z (south)";
-			addStringRow(xLabel, tr.x(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(v, t.y(), t.z(), t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow(yLabel, tr.y(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(t.x(), v, t.z(), t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-			addStringRow(zLabel, tr.z(), v -> {
-				MoverConfig current = getLayeredLayerMover(layerIdx);
-				if (current instanceof MoverConfigs.TranslateMoverConfig t) {
-					updateLayeredLayer(layerIdx, new MoverConfigs.TranslateMoverConfig(t.x(), t.y(), v, t.speed(), t.aim(), t.space()), onParamChanged);
-				}
-			}, EvaluationTiming.MIXED);
-		}
-		// ZeroMoverConfig has no params
+	private static BezierSegment defaultBezierSegment() {
+		return new BezierSegment(5, 3, 0, 10, -3, 0, 15, 0, 0, 40);
 	}
 
-	/**
-	 * Read the current layer mover from the live currentAction state.
-	 */
-	private MoverConfig getLayeredLayerMover(int layerIdx) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.LayeredMoverConfig lm) {
-			if (layerIdx < lm.layers().size()) {
-				return lm.layers().get(layerIdx);
-			}
-		}
-		return null;
+	private static NumberProvider[] bezierFields(BezierSegment s) {
+		return new NumberProvider[]{s.cp1Forward(), s.cp1Right(), s.cp1Up(), s.cp2Forward(), s.cp2Right(), s.cp2Up(),
+				s.endForward(), s.endRight(), s.endUp(), s.duration()};
 	}
 
-	private void updateLayeredLayer(int layerIdx, MoverConfig newLayerMover,
-									Consumer<Optional<MoverConfig>> onParamChanged) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.LayeredMoverConfig lm) {
-			var layers = new java.util.ArrayList<>(lm.layers());
-			if (layerIdx < layers.size()) {
-				layers.set(layerIdx, newLayerMover);
-				onParamChanged.accept(Optional.of(new MoverConfigs.LayeredMoverConfig(layers)));
-			}
-		}
-	}
-
-	/**
-	 * Shared bezier parameter editor for nested contexts (composite segments or layered layers).
-	 * @param isComposite true = update via composite segment, false = update via layered layer
-	 */
-	private void buildNestedBezierParams(MoverConfigs.BezierMoverConfig bez, int idx,
-										 boolean isComposite, Consumer<Optional<MoverConfig>> onParamChanged) {
-		addNumberRow("  CP1 Fwd", bez.cp1Forward(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(v, b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  CP1 Rt", bez.cp1Right(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), v, b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  CP1 Up", bez.cp1Up(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), v, b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  CP2 Fwd", bez.cp2Forward(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), v, b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  CP2 Rt", bez.cp2Right(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), v, b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  CP2 Up", bez.cp2Up(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), v, b.endForward(), b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  End Fwd", bez.endForward(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), v, b.endRight(), b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  End Rt", bez.endRight(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), v, b.endUp(), b.duration()), onParamChanged); });
-		addNumberRow("  End Up", bez.endUp(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), v, b.duration()), onParamChanged); });
-		addNumberRow("  Duration", bez.duration(), v -> { var b = getNestedBezier(idx, isComposite); if (b != null) updateNested(idx, isComposite, new MoverConfigs.BezierMoverConfig(b.cp1Forward(), b.cp1Right(), b.cp1Up(), b.cp2Forward(), b.cp2Right(), b.cp2Up(), b.endForward(), b.endRight(), b.endUp(), v), onParamChanged); });
-	}
-
-	private MoverConfigs.BezierMoverConfig getNestedBezier(int idx, boolean isComposite) {
-		MoverConfig cfg = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-		return cfg instanceof MoverConfigs.BezierMoverConfig b ? b : null;
-	}
-
-	private void updateNested(int idx, boolean isComposite, MoverConfig newMover,
-							  Consumer<Optional<MoverConfig>> onParamChanged) {
-		if (isComposite) {
-			updateCompositeSegment(idx, newMover, onParamChanged);
-		} else {
-			updateLayeredLayer(idx, newMover, onParamChanged);
-		}
-	}
-
-	/** Nested formula mover params editor. */
-	private void buildNestedFormulaParams(MoverConfigs.FormulaMoverConfig fm, int idx, boolean isComposite,
-										  Consumer<Optional<MoverConfig>> onParamChanged) {
-		addNumberRow("  Speed", fm.speed(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.FormulaMoverConfig f) {
-				updateNested(idx, isComposite, new MoverConfigs.FormulaMoverConfig(f.x(), f.y(), f.z(), v), onParamChanged);
-			}
+	/** Top-level, composite and layered curves share one editor. Always edit the latest path. */
+	private void buildBezierRows(MoverConfig config, Supplier<MoverConfig> source,
+			Consumer<BezierMoverConfig> rebuild, Consumer<BezierMoverConfig> change) {
+		var path = (BezierMoverConfig) config;
+		Supplier<BezierMoverConfig> current = () -> (BezierMoverConfig) source.get();
+		addBoolRow(moverLabel("automatic"), path.automatic(), enabled -> {
+			var live = current.get();
+			rebuild.accept(new BezierMoverConfig(live.segments(), enabled, live.bendRight(), live.bendUp()));
 		});
-		addStringRow("  X (fwd)", fm.x(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.FormulaMoverConfig f) {
-				updateNested(idx, isComposite, new MoverConfigs.FormulaMoverConfig(v, f.y(), f.z(), f.speed()), onParamChanged);
-			}
-		});
-		addStringRow("  Y (right)", fm.y(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.FormulaMoverConfig f) {
-				updateNested(idx, isComposite, new MoverConfigs.FormulaMoverConfig(f.x(), v, f.z(), f.speed()), onParamChanged);
-			}
-		});
-		addStringRow("  Z (up)", fm.z(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.FormulaMoverConfig f) {
-				updateNested(idx, isComposite, new MoverConfigs.FormulaMoverConfig(f.x(), f.y(), v, f.speed()), onParamChanged);
-			}
-		});
-	}
-
-	/** Nested spline mover params editor. */
-	private void buildNestedSplineParams(MoverConfigs.SplineMoverConfig sp, int idx, boolean isComposite,
-										 Consumer<Optional<MoverConfig>> onTypeChanged,
-										 Consumer<Optional<MoverConfig>> onParamChanged) {
-		addNumberRow("  Duration", sp.duration(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.SplineMoverConfig s) {
-				updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(s.waypoints(), v, s.closed()), onParamChanged);
-			}
-		});
-		addBoolRow("  Closed", sp.closed(), v -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.SplineMoverConfig s) {
-				updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(s.waypoints(), s.duration(), v), onTypeChanged);
-			}
-		});
-		for (int wi = 0; wi < sp.waypoints().size(); wi++) {
-			var wp = sp.waypoints().get(wi);
-			final int wpIdx = wi;
-			addDoubleRow("  P" + (wi + 1) + " Fwd", wp[0], v -> {
-				MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-				if (current instanceof MoverConfigs.SplineMoverConfig s) {
-					var wps = new java.util.ArrayList<>(s.waypoints());
-					if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{v, wps.get(wpIdx)[1], wps.get(wpIdx)[2]}); }
-					updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed()), onParamChanged);
-				}
-			});
-			addDoubleRow("  P" + (wi + 1) + " Rt", wp[1], v -> {
-				MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-				if (current instanceof MoverConfigs.SplineMoverConfig s) {
-					var wps = new java.util.ArrayList<>(s.waypoints());
-					if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{wps.get(wpIdx)[0], v, wps.get(wpIdx)[2]}); }
-					updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed()), onParamChanged);
-				}
-			});
-			addDoubleRow("  P" + (wi + 1) + " Up", wp[2], v -> {
-				MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-				if (current instanceof MoverConfigs.SplineMoverConfig s) {
-					var wps = new java.util.ArrayList<>(s.waypoints());
-					if (wpIdx < wps.size()) { wps.set(wpIdx, new double[]{wps.get(wpIdx)[0], wps.get(wpIdx)[1], v}); }
-					updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed()), onParamChanged);
-				}
-			});
+		if (path.automatic() && path.segments().size() == 1) {
+			addNumberRow(moverLabel("bend_right"), path.bendRight(), v -> {
+				var live = current.get();
+				change.accept(new BezierMoverConfig(live.segments(), true, v, live.bendUp()));
+			}, EvaluationTiming.SNAPSHOT);
+			addNumberRow(moverLabel("bend_up"), path.bendUp(), v -> {
+				var live = current.get();
+				change.accept(new BezierMoverConfig(live.segments(), true, live.bendRight(), v));
+			}, EvaluationTiming.SNAPSHOT);
 		}
-		addFullWidthButton("[+] Add Waypoint", () -> {
-			MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-			if (current instanceof MoverConfigs.SplineMoverConfig s) {
-				var wps = new java.util.ArrayList<>(s.waypoints());
-				wps.add(new double[]{5, 0, 0});
-				updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed()), onTypeChanged);
-			}
-		});
-		if (sp.waypoints().size() > 2) {
-			addFullWidthButton("[-] Remove Last Waypoint", () -> {
-				MoverConfig current = isComposite ? getCompositeSegmentMover(idx) : getLayeredLayerMover(idx);
-				if (current instanceof MoverConfigs.SplineMoverConfig s) {
-					var wps = new java.util.ArrayList<>(s.waypoints());
-					if (wps.size() > 2) { wps.remove(wps.size() - 1); }
-					updateNested(idx, isComposite, new MoverConfigs.SplineMoverConfig(wps, s.duration(), s.closed()), onTypeChanged);
-				}
-			});
-		}
-	}
 
-	/**
-	 * Recursively render a nested mover's internal parameters (for composite/layered inside composite/layered).
-	 * Uses the parent's update callbacks to propagate changes up the tree.
-	 */
-	private void buildNestedMoverRows(Optional<MoverConfig> nestedMoverOpt, int parentIdx, boolean parentIsComposite,
-									  Consumer<Optional<MoverConfig>> onTypeChanged,
-									  Consumer<Optional<MoverConfig>> onParamChanged) {
-		if (nestedMoverOpt.isEmpty()) return;
-		MoverConfig nestedCfg = nestedMoverOpt.get();
-
-		if (nestedCfg instanceof MoverConfigs.CompositeMoverConfig comp) {
-			addStringRow("  Segments", String.valueOf(comp.segments().size()), v -> {});
-			for (int si = 0; si < comp.segments().size(); si++) {
-				var seg = comp.segments().get(si);
-				final int segIdx = si;
-				final int pIdx = parentIdx;
-				String segLabel = "Nested Seg " + (si + 1) + " [" + getMoverType(Optional.of(seg.mover())) + "]";
-				addSectionHeader(segLabel);
-				if (!isSectionCollapsed(segLabel)) {
-					currentDepth++;
-					addNumberRow("  Duration", seg.duration(), v -> {
-						MoverConfig parentMover = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
-						if (parentMover instanceof MoverConfigs.CompositeMoverConfig c) {
-							var segs = new java.util.ArrayList<>(c.segments());
-							if (segIdx < segs.size()) {
-								segs.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(v, segs.get(segIdx).mover()));
-								updateNested(pIdx, parentIsComposite, new MoverConfigs.CompositeMoverConfig(segs), onParamChanged);
-							}
-						}
-					});
-					String subType = getMoverType(Optional.of(seg.mover()));
-					addStringCycleRow("  Type", COMPOSITE_MOVER_TYPES, subType, newSubType -> {
-						MoverConfig parentMover = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
-						if (parentMover instanceof MoverConfigs.CompositeMoverConfig c) {
-							var segs = new java.util.ArrayList<>(c.segments());
-							if (segIdx < segs.size()) {
-								var newMover = createDefaultMover(newSubType);
-								if (newMover.isPresent()) {
-									segs.set(segIdx, new MoverConfigs.CompositeMoverConfig.Segment(segs.get(segIdx).duration(), newMover.get()));
-									updateNested(pIdx, parentIsComposite, new MoverConfigs.CompositeMoverConfig(segs), onTypeChanged);
-								}
-							}
-						}
-					});
-					// Render sub-mover params (non-recursive for now to prevent infinite depth)
-					if (currentDepth < 4 && seg.mover() instanceof MoverConfigs.TracingConfig tracing) {
-						Supplier<MoverConfig> current = () -> {
-							MoverConfig parent = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
-							return parent instanceof MoverConfigs.CompositeMoverConfig c && segIdx < c.segments().size()
-									? c.segments().get(segIdx).mover() : null;
-						};
-						buildTracingRows("  ", tracing, current,
-								updated -> updateNestedCompositeSegment(pIdx, parentIsComposite, segIdx, updated, onParamChanged),
-								updated -> updateNestedCompositeSegment(pIdx, parentIsComposite, segIdx, updated, onTypeChanged));
-					} else if (currentDepth < 4) {
-						buildCompositeSegmentParams(seg.mover(), parentIdx, onTypeChanged, onParamChanged);
-					}
-					currentDepth--;
-				}
-			}
-		} else if (nestedCfg instanceof MoverConfigs.LayeredMoverConfig layered) {
-			addStringRow("  Layers", String.valueOf(layered.layers().size()), v -> {});
-			for (int li = 0; li < layered.layers().size(); li++) {
-				var layerCfg = layered.layers().get(li);
-				final int layerIdx = li;
-				final int pIdx = parentIdx;
-				String layerLabel = "Nested L" + (li + 1) + " [" + getMoverType(Optional.of(layerCfg)) + "]";
-				addSectionHeader(layerLabel);
-				if (!isSectionCollapsed(layerLabel)) {
-					currentDepth++;
-					String subType = getMoverType(Optional.of(layerCfg));
-					addStringCycleRow("  Type", SUB_MOVER_TYPES, subType, newSubType -> {
-						MoverConfig parentMover = parentIsComposite ? getCompositeSegmentMover(pIdx) : getLayeredLayerMover(pIdx);
-						if (parentMover instanceof MoverConfigs.LayeredMoverConfig lm) {
-							var layers = new java.util.ArrayList<>(lm.layers());
-							if (layerIdx < layers.size()) {
-								var newMover = createDefaultMover(newSubType);
-								if (newMover.isPresent()) {
-									layers.set(layerIdx, newMover.get());
-									updateNested(pIdx, parentIsComposite, new MoverConfigs.LayeredMoverConfig(layers), onTypeChanged);
-								}
-							}
-						}
-					});
-					// Render sub-layer params (non-recursive for now to prevent infinite depth)
-					if (currentDepth < 4) {
-						buildLayeredLayerParams(layerCfg, parentIdx, onTypeChanged, onParamChanged);
-					}
-					currentDepth--;
-				}
+		String[] labels = {"cp1_forward", "cp1_right", "cp1_up", "cp2_forward", "cp2_right", "cp2_up",
+				"end_forward", "end_right", "end_up", "duration"};
+		for (int i = 0; i < path.segments().size(); i++) {
+			final int index = i;
+			var fields = bezierFields(path.segments().get(i));
+			for (int j = path.automatic() ? 6 : 0; j < fields.length; j++) {
+				final int field = j;
+				addNumberRow((i + 1) + " · " + moverLabel(labels[j]), fields[j], v -> {
+					var live = current.get();
+					var segments = new java.util.ArrayList<>(live.segments());
+					var f = bezierFields(segments.get(index));
+					f[field] = v;
+					segments.set(index, new BezierSegment(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]));
+					change.accept(live.withSegments(segments));
+				}, EvaluationTiming.SNAPSHOT);
 			}
 		}
-	}
-
-	// --- Multi-bezier helpers ---
-
-	private MoverConfigs.MultiBezierMoverConfig.BezierSegment getMultiBezierSegment(int segIdx) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.MultiBezierMoverConfig m) {
-			if (segIdx < m.segments().size()) {
-				return m.segments().get(segIdx);
-			}
-		}
-		return null;
-	}
-
-	private void updateMultiBezierSegment(int segIdx, MoverConfigs.MultiBezierMoverConfig.BezierSegment newSeg,
-										  Consumer<Optional<MoverConfig>> onParamChanged) {
-		var cur = getCurrentMover();
-		if (cur.isPresent() && cur.get() instanceof MoverConfigs.MultiBezierMoverConfig m) {
-			var segs = new java.util.ArrayList<>(m.segments());
-			if (segIdx < segs.size()) {
-				segs.set(segIdx, newSeg);
-				onParamChanged.accept(Optional.of(new MoverConfigs.MultiBezierMoverConfig(segs)));
-			}
-		}
+		addFullWidthButton("[+] Add Bezier Segment", () -> {
+			var live = current.get();
+			var segments = new java.util.ArrayList<>(live.segments());
+			segments.add(defaultBezierSegment());
+			rebuild.accept(live.withSegments(segments));
+		});
+		if (path.segments().size() > 1) addFullWidthButton("[-] Remove Last Segment", () -> {
+			var live = current.get();
+			rebuild.accept(live.withSegments(live.segments().subList(0, live.segments().size() - 1)));
+		});
 	}
 
 	// --- Notification helpers ---

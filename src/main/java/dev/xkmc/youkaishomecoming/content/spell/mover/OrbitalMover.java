@@ -5,18 +5,8 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Orbital mover: projectile orbits around a fixed axis (typically baseDirection)
- * with a radius that can vary over time via a formula expression.
- * <p>
- * The orbit plane is perpendicular to the axis. The projectile's position at tick t is:
- * <pre>
- *   pos = center + drift*t + radius(t) * (normal*cos(theta) + side*sin(theta))
- * </pre>
- * where theta = initialAngle + angularSpeed * t.
- * <p>
- * The initial angle is derived from the projectile's initial velocity direction
- * projected onto the orbit plane, so each projectile in a CONE/RING pattern
- * naturally gets a different starting angle.
+ * Rotation in a launch-time frame. Radius and axial displacement are absolute
+ * offsets at each tick, with numeric motion added to the expression values.
  */
 @SerialClass
 public final class OrbitalMover extends TargetPosMover {
@@ -40,6 +30,15 @@ public final class OrbitalMover extends TargetPosMover {
 	@SerialClass.SerialField
 	private Vec3 driftDir = Vec3.ZERO;
 
+	@SerialClass.SerialField
+	private double angularAccel;
+	@SerialClass.SerialField
+	private double radialSpeed;
+	@SerialClass.SerialField
+	private double radialAccel;
+	@SerialClass.SerialField
+	private double axialSpeed;
+
 	private transient FormulaExpr.Evaluable radiusExpr;
 	private transient FormulaExpr.Evaluable driftExpr;
 
@@ -57,65 +56,38 @@ public final class OrbitalMover extends TargetPosMover {
 	 */
 	public OrbitalMover(Vec3 center, Vec3 axis, Vec3 velocity, double angularSpeed,
 						String radiusFormula, String driftFormula) {
+		this(center, axis, velocity, angularSpeed, radiusFormula, driftFormula, "cross", 0, 0, 0, 0, 0);
+	}
+
+	public OrbitalMover(Vec3 center, Vec3 base, Vec3 velocity, double speed, String radius, String drift,
+			String plane, double angle, double angularAccel, double radialSpeed, double radialAccel, double axialSpeed) {
 		this.center = center;
-		this.axis = axis.normalize();
-		this.angularSpeed = Math.toRadians(angularSpeed);
-		this.radiusFormula = radiusFormula;
-		this.driftFormula = driftFormula;
-		this.driftDir = this.axis;
-
-		// Build orthonormal basis for the orbit plane (perpendicular to axis)
-		var ori = DanmakuHelper.getOrientation(this.axis);
-		this.normal = ori.normal();
-		this.side = ori.side();
-
-		// Compute initial angle so each bullet in a RING/CONE pattern gets a unique orbit position.
-		//
-		// For RING pattern: velocity = side*sin(a) + axis*cos(a), where a is the ring angle.
-		// The orbit plane is spanned by (normal, side). The velocity's projection onto this plane
-		// is just side*sin(a), which degenerates (only ±side direction).
-		//
-		// Solution: use the FULL velocity direction to compute a unique azimuth angle around the axis.
-		// We compute atan2 of velocity's components in a coordinate system where:
-		//   - one axis is 'side' (orbit plane)
-		//   - other axis is 'normal' (orbit plane)  
-		//   - third axis is 'axis' (ignored for angle, but velocity has component here)
-		//
-		// For RING: velDir·side = sin(a), velDir·normal = 0, velDir·axis = cos(a)
-		// Direct orbit plane projection gives only (0, sin(a)) → degenerate.
-		//
-		// Instead, we use the velocity's angle in the (axis, side) plane as a proxy:
-		// initialAngle = atan2(velDir·side, velDir·normal)  — but normal component is 0 for RING.
-		//
-		// Final approach: compute the angle that the velocity makes when projected onto
-		// ANY plane containing the axis. Use atan2(velDir·side, velDir·axis) to get a unique
-		// angle per bullet, then map it to orbit position.
-		// For RING: atan2(sin(a), cos(a)) = a. Perfect!
-		Vec3 velDir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : this.normal;
-		double compAlongSide = velDir.dot(this.side);
-		double compAlongAxis = velDir.dot(this.axis);
-		double compAlongNormal = velDir.dot(this.normal);
-
-		// Compute a unique initial angle for each bullet based on its velocity direction.
-		// We need an angle that varies per-bullet for any pattern (RING, CONE, SPHERE, etc.).
-		//
-		// For RING: velocity = side*sin(a) + axis*cos(a)
-		//   → atan2(sin(a), cos(a)) = a ✓
-		// For CONE (elevation=θ): velocity = axis*sin(θ) + (normal*cos(a) + side*sin(a))*cos(θ)
-		//   → atan2(sin(a)*cos(θ), sin(θ)) — unique per bullet ✓
-		// For SPHERE: velocity has all three components
-		//   → atan2(side_comp, axis_comp) — unique per bullet ✓
-		//
-		// Using atan2(compAlongSide, compAlongAxis) works universally because:
-		// - It uses the velocity's projection onto the (axis, side) plane
-		// - For any pattern that distributes bullets around the axis, this gives unique angles
-		// - Only degenerates when velocity is exactly along 'normal' (extremely rare)
-		if (Math.abs(compAlongSide) > 1e-8 || Math.abs(compAlongAxis) > 1e-8) {
-			this.initialAngle = Math.atan2(compAlongSide, compAlongAxis);
+		this.angularSpeed = Math.toRadians(speed);
+		this.angularAccel = Math.toRadians(angularAccel);
+		this.initialAngle = Math.toRadians(angle);
+		this.radialSpeed = radialSpeed;
+		this.radialAccel = radialAccel;
+		this.axialSpeed = axialSpeed;
+		this.radiusFormula = radius;
+		this.driftFormula = drift;
+		Vec3 forward = base.lengthSqr() > 1e-8 ? base.normalize() : new Vec3(0, 0, 1);
+		var frame = DanmakuHelper.getOrientation(forward);
+		if ("cross".equals(plane)) {
+			axis = forward;
+			normal = frame.normal();
+			side = frame.side();
+			// Ring shots share the same axis. Their launch azimuth sets each arm's phase.
+			Vec3 dir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : forward;
+			double right = dir.dot(side), along = dir.dot(axis);
+			initialAngle += Math.atan2(right, Math.abs(right) + Math.abs(along) > 1e-8 ? along : dir.dot(normal));
 		} else {
-			// Velocity is exactly along normal — use normal component vs side as fallback
-			this.initialAngle = Math.atan2(compAlongSide, compAlongNormal);
+			axis = "horizontal".equals(plane) ? new Vec3(0, 1, 0) : frame.normal();
+			Vec3 projected = velocity.subtract(axis.scale(velocity.dot(axis)));
+			if (projected.lengthSqr() < 1e-8) projected = forward.subtract(axis.scale(forward.dot(axis)));
+			normal = projected.lengthSqr() > 1e-8 ? projected.normalize() : new Vec3(0, 0, 1);
+			side = normal.cross(axis).normalize();
 		}
+		driftDir = axis;
 	}
 
 	@Override
@@ -125,9 +97,9 @@ public final class OrbitalMover extends TargetPosMover {
 
 	public Vec3 pos(double tick) {
 		ensureCompiled();
-		double radius = radiusExpr.eval(tick);
-		double driftDist = driftExpr.eval(tick);
-		double theta = initialAngle + angularSpeed * tick;
+		double radius = radiusExpr.eval(tick) + radialSpeed * tick + radialAccel * tick * tick * .5;
+		double driftDist = driftExpr.eval(tick) + axialSpeed * tick;
+		double theta = initialAngle + angularSpeed * tick + angularAccel * tick * tick * .5;
 		Vec3 driftedCenter = center.add(driftDir.scale(driftDist));
 		return driftedCenter.add(normal.scale(radius * Math.cos(theta)))
 				.add(side.scale(radius * Math.sin(theta)));
@@ -136,7 +108,7 @@ public final class OrbitalMover extends TargetPosMover {
 	private void ensureCompiled() {
 		if (radiusExpr == null) {
 			radiusExpr = FormulaExpr.parse(radiusFormula);
-			if (radiusExpr == null) radiusExpr = t -> 1;
+			if (radiusExpr == null) radiusExpr = t -> 0;
 		}
 		if (driftExpr == null) {
 			driftExpr = FormulaExpr.parse(driftFormula);

@@ -310,8 +310,11 @@ YH 保存的是报价的费用单位，付款时选择支付器，结算时读�
 
 ## 10. 魔理沙内置符卡迁移
 
-在自定义符卡编辑器复制魔理沙的内置定义，展开 `on_tick` 即可修改选招、冷却、四条轨道和镜像发射器。导出只使用可编辑的通用节点。旧 `marisa_pattern` 仍可读取。
+在自定义符卡编辑器复制魔理沙的内置定义，展开 `on_tick` 即可修改选招、冷却、四条轨道和镜像发射器。弹幕统一使用 `fire_danmaku`，轨道向量提供起点和初速度，黑洞加速由 `acceleration` Mover 读取 `acc`。旧 `marisa_pattern` 仍可读取。
+
+单段与多段曲线共用算法贝塞尔，旋转轨道可选平面。朝向直接在运动参数中设置。示例和迁移范围见 [弹道与朝向](marisa-action-tracks.md#让弹体向前绕圈并向外扩张)。
+
 
 YH 保留 `touhou_little_maid:kirisame_marisa` 和 `/main`。入场沿用现有血量。旧存档中的 `MarisaPatterns` 继续用原计时器走完在途招式，后续选招走新轨道。`useLegacySpellCards` 仍可切换到旧 Java 版本。
 
-参见[魔理沙轨道的编辑与验收](marisa-action-tracks.md)，包括节点参数、认证限制、旧存档恢复和逐 tick 对照方法。
+参见[魔理沙轨道的编辑与验收](marisa-action-tracks.md)，包括前进螺旋、单段与多段自动贝塞尔的填写示例，以及认证限制、旧存档恢复和逐 tick 对照方法。

@@ -123,17 +123,15 @@ Select movers from the source spell's actual trajectory. They are not limited to
 `FormulaMover`, and migration quality drops when every bullet is reduced to a
 constant speed line.
 
-- Use `polar`/`orbital` for rotating or radial rings, `bezier`/`multi_bezier`/
-  `spline` for authored curves, `composite` for time segments, `layered` for
-  additive roles, `translate` for world-space offsets or creation-time aim,
-  `homing` for live-target steering, and `formula` for measured per-tick curves.
-- FormulaExpr trajectory strings (`formula`, `orbital`, `translate`) are
-  evaluated every projectile flight tick. NumberProvider mover parameters are
-  normally resolved when the mover is created; do not describe them as live
-  unless the runtime code says so.
+- Use `orbital` for rotating rings or spirals, `bezier` for one or more
+  timed segments and `spline` for a path with one total duration.
+  Use `composite` for a sequence, `layered` for additive paths, `formula`
+  for offsets plus drift, and `tracing` for live steering.
+- Flight expressions run on projectile time. NumberProvider inputs are
+  sampled when the mover is created.
 - When a mover is present, `fire_danmaku.speed` supplies initial velocity or the
   mover's base direction and may be only a required compatibility input. Put the
-  visible motion budget in the mover (`translate.speed`, curve duration,
+  visible motion budget in the mover (`formula.speed`, curve duration,
   acceleration, angular speed, or formulas) and keep the visible motion consistent with the requested tuning.
 - Combine mover-driven and speed-only bullets when the source pattern does. Do
   not add a mover merely for decoration, but do not omit one when it carries the
@@ -142,12 +140,10 @@ constant speed line.
   and `space: "local"` (forward/right/up axes) in addition to the default
   world axes. It is the current mover that can be rebased after a block bounce;
   other movers fall back to the resolved outgoing velocity after a bounce.
-- `homing` is live-target steering: `speed` is blocks/tick, `turn_rate` is
-  degrees/tick, and `delay` postpones steering. It differs from `translate`'s
-  creation-time aim snapshot.
-- Angular values in `rotate`, `polar`, and `orbital` (`degrees_per_tick`,
-  `initial_angle`, `angular_speed`, and `angular_accel`) are degrees (the
-  speed/acceleration fields are per tick). The runtime converts them to radians
+- `tracing` uses `speed` in blocks/tick, `turn_rate` in degrees/tick and
+  `delay` in ticks. `formula` snapshots its target at launch.
+- `facing_rate`, `initial_angle`, `angular_speed` and `angular_accel` use
+  degrees, ticks and ticks squared. Angles are converted to radians
   internally; do not pre-convert JSON values.
 
 ## Timing and Expressions (Hard Rules)
@@ -180,17 +176,10 @@ field; the Java record type and Codec decide the value type.
   `add_variable.delta`, and `bounce_source` fields (`max_bounces`, factors,
   tangent offsets, `output_speed`, `retarget`). Do not put an expression string
   in these fields.
-- **FormulaExpr fields** are strings only: `formula.x/y/z`, `orbital.radius/drift`,
-  and `translate.x/y/z`. They describe the projectile trajectory and are
-  evaluated every flight tick. `$variables`, `phase_tick`, and `total_tick` are
-  substituted into the formula at mover creation, not read live afterwards.
-  In `translate` formula mode, target and origin coordinates are snapshotted;
-  caster coordinates can follow the live owner position when owner data exists.
-  For `formula`, `x/y/z` are forward/right/up offsets and the conceptual path is
-  `origin + baseDirection * formula.speed * tick + forward*x(tick) + right*y(tick) + up*z(tick)`.
-  `translate.speed` + `aim` resolves a fixed direction at creation; `homing` is
-  the mover for live-target steering. FormulaExpr and NumberProvider are
-  separate parsers, even though both are entered through an edit box.
+- **FormulaExpr fields** include `formula.x/y/z`, `orbital.radius/drift` and
+  `tracing.offset_x/y/z`. Write trajectory expressions as strings.
+  `$variables`, `phase_tick` and `total_tick` are substituted at launch.
+  FormulaExpr and NumberProvider are separate parsers.
   In a normal action/condition NumberProvider, `tick` is the current phase tick;
   in the projectile entity's mixed visual-scale evaluator, `tick` is the
   projectile age. In FormulaExpr mover strings, `tick`/`t`/`bullet_tick` are
@@ -398,7 +387,7 @@ count, speed and angle fields; origin offsets, aim angles, group rotation and
 color-animation parameters; `delay.delay_ticks`; `set_variable.value`;
 `set_spell_health.health`/`duration`; `caster_moves.x/y/z`;
 `compare.left/right`, `dynamic_tick_interval.period/offset`; and the numeric
-fields of acceleration, polar, Bezier, composite, layered, and homing movers.
+fields of acceleration, orbital, Bezier, composite, layered, and tracing movers.
 `repeat.count` and `fire_spell.duration` are NumberProviders too. A repeat count
 is resolved when the repeat action executes, and each nested action then reads
 its own current context.
@@ -427,26 +416,13 @@ Important plain-value fields include `tick_interval.interval/offset`,
 `play_sound.volume/pitch`, difficulty/flag fields, and `add_variable.delta`.
 An expression string in these fields is not a formula; it fails the Codec.
 
-FormulaExpr fields are the string fields of `formula` (`x/y/z`), `orbital`
-(`radius/drift`), and `translate` (`x/y/z`). They describe motion during flight,
-not merely launch setup. `formula` and `orbital` re-evaluate the trajectory
-formula each projectile tick. `translate` formula axes also re-evaluate each
-tick; its `speed` + `aim` shorthand instead resolves a fixed direction at
-creation. In all three movers, `$variables`, `phase_tick`, and `total_tick` are
-bound from the spell context when the mover is created, so those names are not
-live phase variables afterwards. In translate formula mode, target and origin
-coordinates are snapshotted at creation; caster coordinates may track the live
-owner position when owner data is available. `homing` is the explicit live-target
-mover. In FormulaExpr, `tick`, `t`, and `bullet_tick` always mean projectile
-flight ticks, not the phase clock.
-
-For `formula`, the local axes are `x=forward`, `y=right`, and `z=up` relative to
-the projectile's launch direction. Conceptually its position is
-`origin + baseDirection * speed * tick + forward*x(tick) + right*y(tick) + up*z(tick)`;
-the mover returns the displacement from the previous position. Thus a formula
-such as `"(0.4 + tick * 0.01) * tick"` describes the entire flight curve, not
-just the velocity at birth. `formula.speed` is an additional drift along the
-pattern base direction.
+Trajectory expressions use projectile flight time (`tick`, `t`, `bullet_tick`).
+In `formula`, world offsets default to east/up/south. To use forward/right/up
+set `space` to `local` (per projectile) or `base` (whole pattern).
+For additional drift choose an explicit `aim` and `speed`. For instance,
+`space:"local", aim:"forward"` adds local offsets to pattern-wide drift.
+Target and origin coordinates are snapshotted at creation. Caster coordinates
+can follow the owner. Use `tracing` to track a moving target.
 
 `FormulaExpr` and `NumberExprParser` are separate languages. A NumberProvider
 expression cannot be placed in a FormulaExpr object field, and a FormulaExpr
@@ -760,11 +736,11 @@ Useful movers:
 { "type": "acceleration", "x": 0.02, "y": 0, "z": 0, "space": "local", "terminal_vx": 1.2 }
 { "type": "acceleration", "x": "$i * 0.02", "y": 0, "z": "sin_rad(tick) * 0.01" }
 { "type": "deceleration", "factor": 0.06 }
-{ "type": "rotate", "degrees_per_tick": 5 }
-{ "type": "polar", "radius": 2, "angular_speed": 8 }
+{ "type": "zero", "facing_rate": 5 }
+{ "type": "orbital", "plane": "cross", "angular_speed": 12, "radial_speed": 0.04, "axial_speed": 0.3 }
 { "type": "zero" }
-{ "type": "translate", "speed": 0.2, "aim": "target" }
-{ "type": "bezier", "cp1_forward": 5, "cp1_right": 3, "cp2_forward": 10, "cp2_right": -3, "end_forward": 15, "duration": 40 }
+{ "type": "formula", "speed": 0.2, "aim": "target" }
+{ "type": "bezier", "segments": [{ "end_forward": 15, "duration": 40 }], "bend_up": 2 }
 ```
 
 Complete mover types and fields:
@@ -777,44 +753,33 @@ Complete mover types and fields:
   shape. Acceleration is implemented by `BoundedAccelerationMover`, so it can
   be rebased after a bounce while preserving its acceleration/terminal limits.
 - `deceleration`: `factor` NumberProvider.
-- `rotate`: `degrees_per_tick` NumberProvider (degrees/tick; converted to
-  radians by the runtime).
-- `polar`: `radius`, `radial_speed`, `radial_accel`, `initial_angle`,
-  `angular_speed`, `angular_accel` NumberProvider fields. `initial_angle` is
-  in degrees; angular speed/acceleration are degrees per tick (and per
-  tick-squared respectively), converted to radians internally.
+- Any path accepts `facing_rate` in degrees/tick. Omit to preserve native
+  facing, set to 0 to lock the launch direction, or use a nonzero rate to turn.
+- `orbital`: `plane` is `cross` (perpendicular to aim), `launch` or `horizontal`.
+  Use NumberProviders for `initial_angle`, `angular_speed`, `angular_accel`,
+  `radial_speed`, `radial_accel` and `axial_speed`. Optional `radius` and
+  `drift` add numeric or formula offsets to radius and axial displacement.
 - `composite`: `segments` of `{ "duration": NumberProvider, "mover": mover }`.
 - `layered`: `layers` array of movers.
 - `zero`: no fields.
-- `bezier`: `cp1_forward`, `cp1_right`, `cp1_up`, `cp2_forward`, `cp2_right`, `cp2_up`, `end_forward`, `end_right`, `end_up`, `duration` NumberProvider fields.
-- `multi_bezier`: `segments` with the same Bezier segment fields.
-- `spline`: `waypoints` as numeric arrays `[forward, right, up]`, optional `duration` NumberProvider, `closed`.
-- `formula`: string formulas `x`, `y`, `z`, optional `speed` NumberProvider.
-- `attached`, `attached_free_rot`: no fields.
-- `fixed_dir`: `inner` mover.
-- `orbital`: `angular_speed` NumberProvider in degrees/tick (converted to
-  radians internally), string formulas `radius`, `drift`.
-- `translate`: string formulas `x`, `y`, `z`, optional `speed` NumberProvider, `aim` (`none`, `target`, `caster_to_target`, `forward`, `velocity`, `fixed`). With `speed` and `aim="fixed"`, `x/y/z` are interpreted as a fixed direction vector.
+- `bezier`: nonempty `segments` with `end_forward`, `end_right`, `end_up` relative to each segment start and `duration` in ticks. `automatic` defaults to true. For a single segment use `bend_right` and `bend_up` as midpoint offsets. Multiple segments join smoothly. Set `automatic:false` to specify `cp1_forward/right/up` and `cp2_forward/right/up` in each segment.
+- `spline`: at least two `waypoints` as numeric arrays [forward,right,up] relative to spawn, total `duration`, optional `closed`. Approximately uniform speed with tangent continuation for open paths.
+- `formula`: expression strings `x/y/z`, `space` (world/local/base), optional `speed` NumberProvider and `aim` (none/forward/velocity/target/caster_to_target/fixed). Default none disables drift. Only fixed uses XYZ at tick zero as a direction vector instead of offsets.
+- `attached`: optional `follow_facing` (default false).
 - `tracing`: obstacle-avoiding live-target steering. Omit both `turn_rate` and `delay` to preserve legacy motion. Supplying either NumberProvider selects custom steering, with `speed` capped at 4 blocks/tick, `turn_rate` in degrees/tick (default 12), and `delay` in straight-flight ticks (default 0). Optional `retarget` defaults to true. `offset_space` accepts `world`, `target_facing`, or `caster_facing`. `offset_x/y/z` use FormulaExpr.
-- `homing`: `speed` NumberProvider (blocks/tick), optional `turn_rate` (degrees/tick) and `delay` (ticks). Steering follows the holder's live target.
-
-Formula mover strings use `FormulaExpr`, not NumberProvider JSON. `FormulaExpr` trig functions also require explicit units: `sin_rad`, `cos_rad`, `sin_deg`, `cos_deg`; the `pi` constant is available. Common variables include `tick`, `t`, `bullet_tick`, `pi`, `e`, and functions `abs`, `sqrt`, `floor`, `ceil`, `round`, `log`/`ln`, `exp`, `min`, `max`, `pow`, `root`. `formula`, `orbital`, and `translate` string fields also bind `$variable`, `phase_tick`, and `total_tick` from the `SpellContext` at spawn time. `translate` rich formulas additionally expose `targetX/Y/Z` (`tx/ty/tz`), `casterX/Y/Z` (`cx/cy/cz`), `originX/Y/Z` (`ox/oy/oz`), `dist`, `dx`, `dy`, and `dz`.
+Formula mover strings use `FormulaExpr`, not NumberProvider JSON. `FormulaExpr` trig functions also require explicit units: `sin_rad`, `cos_rad`, `sin_deg`, `cos_deg`; the `pi` constant is available. Common variables include `tick`, `t`, `bullet_tick`, `pi`, `e`, and functions `abs`, `sqrt`, `floor`, `ceil`, `round`, `log`/`ln`, `exp`, `min`, `max`, `pow`, `root`. `formula`, `orbital`, and `tracing` string fields also bind `$variable`, `phase_tick`, and `total_tick` from the `SpellContext` at spawn time. `formula` rich formulas additionally expose `targetX/Y/Z` (`tx/ty/tz`), `casterX/Y/Z` (`cx/cy/cz`), `originX/Y/Z` (`ox/oy/oz`), `dist`, `dx`, `dy`, and `dz`.
 
 Warning: unlike `NumberExprParser` (which rejects unknown names), `FormulaExpr` does NOT report unknown identifiers. A bare `sin`/`cos` token or any misspelled name silently evaluates to `0`, and a bad function call makes the whole formula fail to compile and return `null` (no motion), with no runtime error. `MoverConfigs` substitutes `$variable`, `phase_tick`, and `total_tick` at spawn time; these are not live per-tick variables. Always use `sin_deg`/`cos_deg`/`sin_rad`/`cos_rad` and double-check formula strings.
 
 Choose movers from the observed trajectory instead of defaulting to speed-only
-bullets. Use `polar` or `orbital` for rotating/radial rings, `bezier`,
-`multi_bezier`, or `spline` for authored curves, `composite` for local-time
-segments, `layered` for additive motion roles, `translate` for world-space
-offsets or creation-time aim, `homing` for live-target steering, and `formula`
-for measured per-tick curves. When a mover is present, `fire_danmaku.speed`
+bullets. When a mover is present, `fire_danmaku.speed`
 provides initial velocity/base-direction input and may not equal the visible
 displacement; tune the mover's own speed, duration, or formula.
 
 Bounce rebasing is mover-dependent. The current runtime can rebase
 `BoundedAccelerationMover` (the `acceleration` config) at the contact point and
-reset its local time; other movers (`formula`, `polar`, `orbital`, curves,
-`translate`, `homing`, etc.) are detached on bounce and continue with the
+reset its local time; other movers (`formula`, `orbital`, curves,
+`tracing`, etc.) are detached on bounce and continue with the
 resolved outgoing velocity as a speed-only projectile. `hold_source` preserves
 the pre-hit mover while held, then uses the same rebase rule when released.
 
@@ -1006,6 +971,8 @@ These examples demonstrate content, not certification or visual approval.
               "aim_mode": "direction_to_target",
               "mover": {
                 "type": "formula",
+                "space": "local",
+                "aim": "forward",
                 "x": "tick * 0.08",
                 "y": "1.6 * sin_rad(tick * 0.16)",
                 "z": "0",

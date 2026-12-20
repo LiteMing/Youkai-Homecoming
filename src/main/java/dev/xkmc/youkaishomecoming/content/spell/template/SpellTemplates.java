@@ -137,6 +137,8 @@ public final class SpellTemplates {
 				              "aim_mode": "direction_to_target",
 				              "mover": {
 				                "type": "formula",
+				                "space": "local",
+				                "aim": "forward",
 				                "x": "tick * 0.08",
 				                "y": "1.6 * sin_rad(tick * 0.16)",
 				                "z": "0",
@@ -186,6 +188,7 @@ public final class SpellTemplates {
 				              "aim_mode": "direction_to_target",
 				              "mover": {
 				                "type": "orbital",
+				                "plane": "cross",
 				                "angular_speed": 4,
 				                "radius": "1.5 + 0.4 * sin_rad(tick * 0.08)",
 				                "drift": "tick * 0.01"

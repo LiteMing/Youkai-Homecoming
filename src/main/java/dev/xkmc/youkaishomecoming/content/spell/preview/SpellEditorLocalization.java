@@ -684,18 +684,19 @@ public final class SpellEditorLocalization {
 			Map.entry("clear", "清除"),
 			Map.entry("acceleration", "加速度"),
 			Map.entry("rotate", "旋转"),
-			Map.entry("polar", "极坐标"),
+
 			Map.entry("zero", "静止"),
 			Map.entry("bezier", "贝塞尔"),
-			Map.entry("multi_bezier", "多段贝塞尔"),
+
 			Map.entry("spline", "样条"),
 			Map.entry("formula", "公式"),
-			Map.entry("orbital", "轨道"),
-			Map.entry("translate", "平移"),
-			Map.entry("tracing", "绕障追踪"),
-			Map.entry("homing", "追踪"),
+			Map.entry("orbital", "旋转轨道"),
+			Map.entry("tracing", "追踪"),
+
+
+
 			Map.entry("attached", "附着"),
-			Map.entry("attached_free_rot", "附着自由旋转"),
+
 			Map.entry("caster_to_target", "施法者到目标"),
 			Map.entry("forward", "发射方向"),
 			Map.entry("velocity", "当前速度"),

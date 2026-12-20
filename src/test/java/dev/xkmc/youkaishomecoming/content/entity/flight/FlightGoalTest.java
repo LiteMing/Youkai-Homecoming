@@ -29,9 +29,13 @@ import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiEntity;
 import dev.xkmc.youkaishomecoming.content.entity.youkai.YoukaiTargetContainer;
 import dev.xkmc.youkaishomecoming.content.spell.SpellTestBootstrap;
 import dev.xkmc.youkaishomecoming.content.spell.game.MarisaSpell;
+import dev.xkmc.youkaishomecoming.content.spell.game.StageWaveSpells;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellRegistry;
 import dev.xkmc.youkaishomecoming.content.spell.game.MigratedSpellCards;
 import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
+import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
 import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisLimits;
@@ -95,6 +99,16 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathFinder;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs.BezierMoverConfig;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs.BezierMoverConfig.BezierSegment;
+import dev.xkmc.youkaishomecoming.content.spell.mover.SplineMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.TranslateMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.AttachedFreeRotMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.AttachedMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.BezierMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.MultiBezierMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.OrbitalMover;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfig;
 import net.minecraft.world.phys.Vec3;
 import sun.misc.Unsafe;
 
@@ -504,7 +518,151 @@ public final class FlightGoalTest {
 		}
 	}
 
+	private static void testCurveMovers() {
+		var axis = new Vec3(0, 0, 1);
+		var zero = NumberProvider.constant(0);
+		var manual = new BezierMoverConfig(List.of(new BezierSegment(5, 3, 0, 10, -3, 0, 15, 0, 0, 40)));
+		var saved = MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, manual).result().orElseThrow();
+		verifyTrack(!saved.getAsJsonObject().get("automatic").getAsBoolean()
+				&& MoverConfig.CODEC.parse(JsonOps.INSTANCE, saved).result().orElseThrow().equals(manual),
+				"manual handles round trip through the unified curve");
+		var oldCurve = new BezierMover(Vec3.ZERO, new Vec3(-3, 0, 5), new Vec3(3, 0, 10), new Vec3(0, 0, 15), 40);
+		var unified = (MultiBezierMover) manual.create(Vec3.ZERO, axis);
+		for (int tick = 0; tick <= 45; tick++)
+			verifyTrack(oldCurve.pos(tick).distanceTo(unified.pos(tick)) < 1e-8, "manual path matches single curve " + tick);
+
+		var automatic = new BezierMoverConfig(manual.segments(), true, zero, NumberProvider.constant(2));
+		var json = MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, automatic).result().orElseThrow();
+		var decoded = MoverConfig.CODEC.parse(JsonOps.INSTANCE, json).result().orElseThrow();
+		var arc = (MultiBezierMover) decoded.create(Vec3.ZERO, axis);
+		verifyTrack(arc.pos(20).distanceTo(new Vec3(0, 2, 7.5)) < 1e-8, "single curve bends at its midpoint");
+		var joined = automatic.withSegments(List.of(new BezierSegment(1, 2, 3, 4, 5, 6, 6, 0, 2, 10),
+				new BezierSegment(1, 2, 3, 4, 5, 6, 9, 0, -2, 30)));
+		var sibling = new MoverConfigs.ZeroMoverConfig();
+		var layers = new MoverConfigs.LayeredMoverConfig(List.of(sibling, manual));
+		var timed = new MoverConfigs.CompositeMoverConfig(List.of(new MoverConfigs.CompositeMoverConfig.Segment(75, layers)));
+		var fixed = new MoverConfigs.FacingConfig(timed, zero);
+		var changed = fixed.withChild(0, fixed.childAt(0).withChild(1, joined));
+		var nested = MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, changed).result().orElseThrow();
+		verifyTrack(MoverConfig.CODEC.parse(JsonOps.INSTANCE, nested).result().orElseThrow().equals(changed)
+				&& changed instanceof MoverConfigs.FacingConfig facing && facing.rate().equals(zero)
+				&& changed.childAt(0).childAt(1).equals(joined)
+				&& changed.childAt(0).childAt(0).equals(sibling)
+				&& fixed.childAt(0).childAt(1).equals(manual)
+				&& ((MoverConfigs.CompositeMoverConfig) changed.motion()).segments().get(0).duration()
+						.equals(timed.segments().get(0).duration()), "nested edits preserve facing, siblings and duration");
+		var path = (MultiBezierMover) joined.create(Vec3.ZERO, axis);
+		verifyTrack(path.pos(10).distanceTo(new Vec3(0, 2, 6)) < 1e-8
+				&& path.pos(40).distanceTo(new Vec3(0, 0, 15)) < 1e-8, "segments use relative endpoints");
+		double dt = 0.00001;
+		var entering = path.pos(10).subtract(path.pos(10 - dt)).scale(1 / dt);
+		var leaving = path.pos(10 + dt).subtract(path.pos(10)).scale(1 / dt);
+		verifyTrack(entering.distanceTo(leaving) < 1e-5, "unequal durations have continuous join velocity");
+		var pause = joined.withSegments(List.of(joined.segments().get(0), new BezierSegment(1, 2, 3, 4, 5, 6, 0, 0, 0, 10)));
+		var stopped = (MultiBezierMover) pause.create(Vec3.ZERO, axis);
+		verifyTrack(stopped.pos(15).distanceTo(stopped.pos(10)) < 1e-8, "repeated waypoint holds position");
+		var spiral = (OrbitalMover) MoverConfigs.OrbitalMoverConfig.spiral()
+				.create(Vec3.ZERO, axis, axis);
+		verifyTrack(spiral.pos(30).distanceTo(new Vec3(0, 1.2, 9)) < 1e-8
+				&& spiral.pos(60).distanceTo(new Vec3(0, 2.4, 18)) < 1e-8, "forward expanding spiral");
+	}
+
+	private static MoverConfig decodePath(String data) {
+		var parsed = MoverConfig.CODEC.parse(JsonOps.INSTANCE, com.google.gson.JsonParser.parseString(data)).result().orElseThrow();
+		var encoded = MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, parsed).result().orElseThrow();
+		return MoverConfig.CODEC.parse(JsonOps.INSTANCE, encoded).result().orElseThrow();
+	}
+
+	private static void testMotionControls() {
+		var forward = new Vec3(0, 0, 1);
+		var east = new Vec3(1, 0, 0);
+		var up = new Vec3(0, 1, 0);
+		var line = new SplineMover(List.of(Vec3.ZERO, east.scale(10)), 20, false);
+		for (int tick = 0; tick <= 25; tick++)
+			verifyTrack(line.pos(tick).distanceTo(east.scale(tick * .5)) < 1e-9, "uniform open spline " + tick);
+		var uneven = new SplineMover(List.of(Vec3.ZERO, east.scale(3), east.scale(10), east.scale(10)), 20, false);
+		verifyTrack(Math.abs(uneven.pos(10).x - 5) < .02 && Math.abs(uneven.pos(22).x - 11) < .01,
+				"unequal spline spans use distance and duplicate endpoints preserve exit velocity");
+		var loop = new SplineMover(List.of(Vec3.ZERO, up, east, Vec3.ZERO), 30, true);
+		verifyTrack(loop.pos(37).distanceTo(loop.pos(7)) < 1e-8, "closed spline wraps");
+		for (var invalid : List.of("{\"type\":\"bezier\",\"segments\":[]}",
+				"{\"type\":\"spline\",\"waypoints\":[[0,0,0]]}", "{\"type\":\"unknown_path\"}")) {
+			var json = com.google.gson.JsonParser.parseString(invalid);
+			verifyTrack(MoverConfig.CODEC.parse(JsonOps.INSTANCE, json).result().isEmpty(), "reject invalid path " + invalid);
+		}
+
+		var horizontal = (OrbitalMover) decodePath("""
+				{"type":"orbital","plane":"horizontal","initial_angle":90,"radius":2,"radial_accel":1,
+				 "drift":"tick * 0.1","axial_speed":0.2}
+				""").create(Vec3.ZERO, forward);
+		verifyTrack(horizontal.pos(2).distanceTo(new Vec3(-4, .6, 0)) < 1e-8, "horizontal radius and additive drift");
+		var launch = (OrbitalMover) decodePath("""
+				{"type":"orbital","plane":"launch","angular_accel":45,"radius":1,"axial_speed":1}
+				""").create(Vec3.ZERO, up);
+		verifyTrack(launch.pos(2).distanceTo(new Vec3(2, 0, -1)) < 1e-8, "vertical launch plane");
+		for (String space : List.of("local", "base", "world")) {
+			var formula = (TranslateMover) decodePath("""
+					{"type":"formula","space":"%s","x":"tick","y":"1","z":"0","aim":"forward","speed":0.5}
+					""".formatted(space)).create(Vec3.ZERO, east, forward);
+			var expected = switch (space) {
+				case "local" -> new Vec3(4, 0, 3);
+				case "base" -> new Vec3(-1, 0, 6);
+				default -> new Vec3(4, 1, 2);
+			};
+			verifyTrack(formula.pos(4).distanceTo(expected) < 1e-8, "offset frame independent of drift " + space);
+		}
+		var fixed = (TranslateMover) decodePath("""
+				{"type":"formula","x":"3","y":"4","aim":"fixed","speed":0.5}
+				""").create(Vec3.ZERO, forward);
+		verifyTrack(fixed.pos(10).distanceTo(new Vec3(3, 4, 0)) < 1e-8, "fixed direction normalized");
+		for (boolean follow : List.of(false, true)) {
+			var attached = decodePath("{\"type\":\"attached\",\"follow_facing\":" + follow + "}").create(Vec3.ZERO, forward);
+			verifyTrack(follow ? attached instanceof AttachedFreeRotMover : attached instanceof AttachedMover, "attached facing");
+		}
+		var nested = decodePath("""
+				{"type":"layered","layers":[{"type":"composite","segments":[
+				  {"duration":5,"mover":{"type":"formula","x":"tick","facing_rate":0}},
+				  {"duration":5,"mover":{"type":"formula","y":"tick","facing_rate":90}}]}]}
+				""").create(Vec3.ZERO, forward);
+		var step = nested.move(new MoverInfo(6, east.scale(5), east, null, null));
+		verifyTrack(step.vec().distanceTo(up) < 1e-8 && step.rot().distanceTo(
+				dev.xkmc.fastprojectileapi.entity.ProjectileMovement.of(east.scale(-1)).rot()) < 1e-6,
+				"layered sequence keeps distance and turns using segment time");
+		var trace = decodePath("""
+				{"type":"tracing","speed":1,"turn_rate":30,"delay":2,"retarget":false,"offset_space":"target_facing"}
+				""").create(Vec3.ZERO, forward, forward, east.scale(20), Vec3.ZERO);
+		verifyTrack(trace.move(new MoverInfo(2, Vec3.ZERO, forward, null, null)).vec().distanceTo(forward) < 1e-8
+				&& Math.abs(trace.move(new MoverInfo(3, Vec3.ZERO, forward, null, null)).vec().x - .5) < 1e-7,
+				"steering respects delay and turn rate");
+
+		String raw = """
+				{"id":"test:curves","display":{"name":"Curves"},"entry_phase":"test:main","phases":{"test:main":{
+				"id":"test:main","on_tick":[{"type":"fire_danmaku","bullet":"ball","color":"red","count":1,
+				"speed":0.4,"lifetime":60,"mover":{"type":"layered","layers":[
+				  {"type":"orbital","plane":"cross","angular_speed":12,"radial_speed":0.04,"axial_speed":0.3},
+				  {"type":"bezier","automatic":true,"segments":[{"end_forward":15,"duration":40}],"bend_up":2}
+				]}}]}}}
+				""";
+		var diagnostic = dev.xkmc.youkaishomecoming.content.spell.definition.SpellJsonChecker.check(raw);
+		verifyTrack(diagnostic.clean(), "explicit mover defaults " + diagnostic.feedback());
+		verifyTrack(!dev.xkmc.youkaishomecoming.content.spell.definition.SpellJsonChecker.check(raw.replace("bend_up", "bend_typo")).clean(),
+				"typos remain visible");
+		StageWaveSpells.registerDefaults();
+		for (var card : List.of(MigratedSpellCards.doremi(), MigratedSpellCards.yukari(),
+				SpellRegistry.getDefault(StageWaveSpells.WING_FAN), SpellRegistry.getDefault(StageWaveSpells.MIDBOSS_TURRET))) {
+			var json = SpellDefinition.CODEC.encodeStart(JsonOps.INSTANCE, card).result().orElseThrow();
+			var restored = SpellDefinition.CODEC.parse(JsonOps.INSTANCE, json).result().orElseThrow();
+			verifyTrack(SpellHash.canonicalHash(card).equals(SpellHash.canonicalHash(restored)), "built-in path " + card.id);
+		}
+	}
+
 	private static void testTrackContract(SpellDefinition definition) {
+		testCurveMovers();
+		testMotionControls();
+		for (String name : dev.xkmc.youkaishomecoming.content.spell.template.SpellTemplates.names()) {
+			var template = dev.xkmc.youkaishomecoming.content.spell.template.SpellTemplates.create(definition.id, name);
+			verifyTrack(SpellHash.canonicalHash(template).length() == 64, "template re-encodes: " + name);
+		}
 		checkTrackFormulas(definition.getPhase(definition.entryPhase).onTick);
 		var oldJson = com.google.gson.JsonParser.parseString("{\"type\":\"marisa_pattern\",\"pattern\":\"advance\"}");
 		verifyTrack(SpellAction.CODEC.parse(JsonOps.INSTANCE, oldJson).result().orElseThrow().equals(MarisaPatternAction.ADVANCE),
@@ -530,12 +688,74 @@ public final class FlightGoalTest {
 		verifyTrack(analysis.maxSpawnPerTick() == 20 && analysis.totalSpawnUpperBound() == 20L * limits.certificationWindowTicks(),
 				"same-name starts share one bounded body for player casts");
 		var zero = NumberProvider.constant(0);
+		var arm = (SpellActions.RepeatAction) vortex.body().get(3);
+		var pair = (SpellActions.RepeatAction) arm.body().get(0);
+		var ray = (SpellActions.RepeatAction) pair.body().get(2);
+		var shot = (FireDanmakuAction) ray.body().get(1);
+		verifyTrack(shot.launchVectors().orElseThrow().equals(new FireDanmakuAction.LaunchVectors("pos", "vel"))
+				&& shot.mover().orElseThrow() instanceof MoverConfigs.AccelerationConfig acceleration
+				&& acceleration.vector().orElseThrow().equals("acc"), "vortex uses standard bullet + acceleration");
+		var edited = shot.withLifetime(one).withRandomAxis(false).withYsmProjectile(java.util.Optional.empty())
+				.withMover(java.util.Optional.of(new MoverConfigs.FacingConfig(new MoverConfigs.ZeroMoverConfig(), one)));
+		var editedJson = SpellAction.CODEC.encodeStart(JsonOps.INSTANCE, edited).result().orElseThrow();
+		var restored = (FireDanmakuAction) SpellAction.CODEC.parse(JsonOps.INSTANCE, editedJson).result().orElseThrow();
+		verifyTrack(restored.launchVectors().equals(shot.launchVectors())
+				&& restored.mover().orElseThrow() instanceof MoverConfigs.FacingConfig, "ordinary edits and mover swaps retain vector launch");
+		var ordinary = shot.withLaunchVectors(java.util.Optional.empty()).withMover(java.util.Optional.empty());
+		verifyTrack(!SpellAction.CODEC.encodeStart(JsonOps.INSTANCE, ordinary).result().orElseThrow()
+				.getAsJsonObject().has("launch_vectors"), "ordinary bullets omit optional vector data");
+		verifyTrack(dev.xkmc.youkaishomecoming.content.spell.certification.SpellColorExtractor.extract(reusable) != null,
+				"certification reads indexed spiral palette");
+		var hiddenOrigin = new dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig(
+				dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig.OriginMode.TARGET, zero, zero, zero, zero);
+		verifyTrack(!dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(shot.withOrigin(hiddenOrigin))
+				.contains(SpellCapability.ORIGIN_TARGET), "inactive pattern origin does not require target permission");
+		var triple = restored.withCount(NumberProvider.constant(3)).withSpeed(NumberProvider.constant(2))
+				.withOrigin(hiddenOrigin).withOuterCount(java.util.Optional.of(NumberProvider.constant(12)));
+		var triplePhase = new PhaseDefinition(id, List.of(), List.of(start, vortex.withBody(List.of(triple))),
+				List.of(), List.of(), List.of());
+		var tripleCard = new SpellDefinition(definition.id, definition.display, definition.itemForm, id,
+				java.util.Map.of(id, triplePhase), definition.difficulty);
+		verifyTrack(SpellAnalyzer.analyze(tripleCard, SpellAnalysisProfile.CERTIFICATION, limits,
+				java.util.Set.of(SpellCapability.EXPERIMENTAL_FIRE)).maxSpawnPerTick() == 3,
+				"track launches count shots once, independent of inactive pattern settings");
+		var coord = new dev.xkmc.youkaishomecoming.content.spell.definition.NumberProviders.TargetX();
+		var curve = new BezierMoverConfig(List.of(new BezierSegment(coord, zero, zero, zero, zero, zero,
+				one, zero, zero, one)), true, zero, zero);
+		for (var active : List.of(curve, new BezierMoverConfig(curve.segments()),
+				new BezierMoverConfig(curve.segments(), true, coord, zero))) {
+			var caps = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(
+					shot.withMover(java.util.Optional.of(active)));
+			verifyTrack(caps.contains(SpellCapability.TARGET_COORDINATE) == (active != curve),
+					"only active curve controls require target coordinate permission");
+		}
+		var tracking = decodePath("""
+				{"type":"composite","facing_rate":0,"segments":[{"duration":12,"mover":
+				  {"type":"tracing","speed":0.5,"offset_x":"tx - ox"}}]}
+				""");
+		var trackingCaps = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(
+				ordinary.withMover(java.util.Optional.of(tracking)));
+		verifyTrack(trackingCaps.containsAll(List.of(SpellCapability.TRACKING_MOVER, SpellCapability.TARGET_COORDINATE)),
+				"inline facing preserves tracking and target permissions");
+		for (String term : List.of("dx", "ty", "targetZ", "dist", "$dx", "tick")) {
+			var formula = MoverConfigs.FormulaMoverConfig.local(term, "0", "0", 0);
+			var caps = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(ordinary.withMover(java.util.Optional.of(formula)));
+			verifyTrack(caps.contains(SpellCapability.TARGET_COORDINATE) == !List.of("$dx", "tick").contains(term),
+					"only active target terms require coordinate permission: " + term);
+		}
+		var targetShot = shot.withLaunchVectors(java.util.Optional.of(new FireDanmakuAction.LaunchVectors("target", "forward")))
+				.withMover(java.util.Optional.of(new MoverConfigs.FacingConfig(
+						new MoverConfigs.AccelerationConfig(zero, zero, zero).withVector("target"), zero)));
+		var permissions = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(targetShot);
+		verifyTrack(permissions.containsAll(List.of(SpellCapability.EXPERIMENTAL_FIRE, SpellCapability.ORIGIN_TARGET,
+				SpellCapability.TARGET_COORDINATE)), "origin and nested mover respect target permissions");
 		var timed = new TrackActions.Laser("yellow", TrackActions.Selection.INDEX, zero, one, one,
 				"center", "target", TrackActions.Attachment.NONE, NumberProvider.constant(199), one, one, one);
 		var capabilities = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(timed);
 		verifyTrack(capabilities.contains(SpellCapability.LONG_LIFETIME) && capabilities.contains(SpellCapability.TARGET_COORDINATE),
 				"timing segments and vector direction are subject to permission checks");
 		for (var bad : List.of(List.<SpellAction>of(start), List.<SpellAction>of(vortex, vortex),
+				List.<SpellAction>of(edited), List.<SpellAction>of(targetShot.withLaunchVectors(java.util.Optional.empty())),
 				List.<SpellAction>of(new TrackActions.End()), List.<SpellAction>of(new SpellActions.SequenceAction(List.of(vortex))))) {
 			var invalid = new PhaseDefinition(id, List.of(), bad, List.of(), List.of(), List.of());
 			try {
@@ -568,7 +788,8 @@ public final class FlightGoalTest {
 		definition = SpellDefinition.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow(false,
 				error -> { throw new AssertionError(error); });
 		check("migrated Marisa definition survives export and import", !definition.hasLegacyTicker()
-				&& !encoded.toString().contains("marisa_pattern") && !encoded.toString().contains("legacy_ticker")
+				&& encoded.toString().contains("\"fire_danmaku\"") && encoded.toString().contains("\"launch_vectors\"")
+				&& !encoded.toString().contains("vector_bullet") && !encoded.toString().contains("marisa_pattern") && !encoded.toString().contains("legacy_ticker")
 				&& definition.getPhase(definition.entryPhase).onTick.stream().filter(TrackActions.Track.class::isInstance).count() == 4);
 		check("editor accepts the encoded Marisa definition",
 				dev.xkmc.youkaishomecoming.content.spell.definition.SpellJsonChecker.check(encoded.toString()).clean());
@@ -2253,6 +2474,10 @@ public final class FlightGoalTest {
 
 	private static final class TestBullet extends ItemDanmakuEntity {
 		TestActor recorder;
+		// The fixture has no entity data or dimensions. Record shots without refreshing the hitbox.
+		@Override public void configureVisualScale(float scale, NumberProvider function) {
+			if (scale != 1 || function != null) throw new AssertionError("unexpected Marisa scale");
+		}
 		private TestBullet() { super(null, null); }
 		@Override public void setPos(double x, double y, double z) { if (recorder != null) recorder.recordEmission(x, y, z); }
 	}

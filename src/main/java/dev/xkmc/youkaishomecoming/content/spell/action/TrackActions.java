@@ -8,7 +8,6 @@ import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.TrackContext;
 import net.minecraft.util.StringRepresentable;
 
-import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import java.util.List;
 import java.util.Locale;
 
@@ -20,14 +19,6 @@ public interface TrackActions extends SpellAction {
 				|| action instanceof Start start && start.overlap()
 				|| action instanceof Vector v && v.operation() == Operation.GROUND;
 	}
-
-	Codec<YHDanmaku.Bullet> BULLET_TYPE = Codec.STRING.comapFlatMap(name -> {
-		try {
-			return com.mojang.serialization.DataResult.success(YHDanmaku.Bullet.valueOf(name.toUpperCase(Locale.ROOT)));
-		} catch (IllegalArgumentException invalid) {
-			return com.mojang.serialization.DataResult.error(() -> "Unknown bullet " + name);
-		}
-	}, b -> b.name().toLowerCase(Locale.ROOT));
 
 	enum Operation implements StringRepresentable {
 		COPY, ADD, OFFSET, NORMALIZE, PLANE, ROTATE, APPROACH, GROUND;
@@ -117,23 +108,6 @@ public interface TrackActions extends SpellAction {
 
 		@Override public void execute(SpellContext ctx) {
 			if (ctx instanceof TrackContext f) f.velocity(direction, speed.get(ctx));
-		}
-	}
-
-	record Bullet(YHDanmaku.Bullet bullet, String palette, Selection selection, NumberProvider index, NumberProvider life, String position, String velocity, String acceleration) implements TrackActions {
-		public static final Codec<Bullet> CODEC = RecordCodecBuilder.create(i -> i.group(
-				BULLET_TYPE.fieldOf("bullet").forGetter(Bullet::bullet),
-				Codec.STRING.fieldOf("palette").forGetter(Bullet::palette),
-				Selection.CODEC.fieldOf("selection").forGetter(Bullet::selection),
-				NumberProvider.CODEC.fieldOf("index").forGetter(Bullet::index),
-				NumberProvider.CODEC.fieldOf("life").forGetter(Bullet::life),
-				Codec.STRING.fieldOf("position").forGetter(Bullet::position),
-				Codec.STRING.fieldOf("velocity").forGetter(Bullet::velocity),
-				Codec.STRING.fieldOf("acceleration").forGetter(Bullet::acceleration)
-		).apply(i, Bullet::new));
-
-		@Override public void execute(SpellContext ctx) {
-			if (ctx instanceof TrackContext f) f.bullet(this);
 		}
 	}
 

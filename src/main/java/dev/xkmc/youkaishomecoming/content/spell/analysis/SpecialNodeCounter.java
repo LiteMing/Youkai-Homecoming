@@ -289,16 +289,13 @@ public final class SpecialNodeCounter {
 			result.add(SpellCapability.TARGET_COORDINATE);
 		}
 		if (inner instanceof TrackActions.Vector v && ("target".equals(v.source()) || "target".equals(v.other()))
-				|| inner instanceof TrackActions.Bullet b && ("target".equals(b.velocity()) || "target".equals(b.acceleration()))
 				|| inner instanceof TrackActions.Laser l && "target".equals(l.direction())
 				|| inner instanceof TrackActions.Velocity m && "target".equals(m.direction())
 				|| inner instanceof TrackActions.Orbit o && "target".equals(o.direction()))
 			result.add(SpellCapability.TARGET_COORDINATE);
-		if (inner instanceof TrackActions.Bullet b && lifetimeExceeds200(b.life())
-				|| inner instanceof TrackActions.Laser l && lifetimeExceeds200(l.lifetimeBound()))
+		if (inner instanceof TrackActions.Laser l && lifetimeExceeds200(l.lifetimeBound()))
 			result.add(SpellCapability.LONG_LIFETIME);
-		if (inner instanceof TrackActions.Bullet b && "target".equals(b.position())
-				|| inner instanceof TrackActions.Laser l && "target".equals(l.position()))
+		if (inner instanceof TrackActions.Laser l && "target".equals(l.position()))
 			result.add(SpellCapability.ORIGIN_TARGET);
 		if (inner instanceof SpellActions.SetVariable set && containsTargetCoordinate(set.value())) {
 			result.add(SpellCapability.TARGET_COORDINATE);
@@ -315,10 +312,19 @@ public final class SpecialNodeCounter {
 			result.add(SpellCapability.TARGET_COORDINATE);
 		}
 		if (inner instanceof FireDanmakuAction danmaku) {
-			addEmitterCapabilities(result, danmaku.origin(), danmaku.mover(), danmaku.lifetime(),
-					danmaku.size(), 1.0, danmaku.count(), danmaku.speed(), danmaku.angleOffset(),
-					danmaku.spread(), danmaku.elevation(), danmaku.outerCount().orElse(null),
-					danmaku.tiltAngle().orElse(null));
+			if (danmaku.launchVectors().isPresent()) {
+				var launch = danmaku.launchVectors().get();
+				if ("target".equals(launch.position())) result.add(SpellCapability.ORIGIN_TARGET);
+				if ("target".equals(launch.velocity()) || containsTargetCoordinate(danmaku.color()))
+					result.add(SpellCapability.TARGET_COORDINATE);
+				addEmitterCapabilities(result, null, danmaku.mover(), danmaku.lifetime(),
+						danmaku.size(), 1.0, danmaku.count(), danmaku.speed());
+			} else {
+				addEmitterCapabilities(result, danmaku.origin(), danmaku.mover(), danmaku.lifetime(),
+						danmaku.size(), 1.0, danmaku.count(), danmaku.speed(), danmaku.angleOffset(),
+						danmaku.spread(), danmaku.elevation(), danmaku.outerCount().orElse(null),
+						danmaku.tiltAngle().orElse(null));
+			}
 			if (danmaku.ysmProjectile().filter(config -> config.enabled()).isPresent()) {
 				result.add(SpellCapability.YSM_PROJECTILE);
 			}
@@ -372,7 +378,9 @@ public final class SpecialNodeCounter {
 		if (mover != null && mover.isPresent()) {
 			MoverConfig config = mover.get();
 			if (containsTrackingMover(config)) result.add(SpellCapability.TRACKING_MOVER);
-			if (containsTargetCoordinate(config)) result.add(SpellCapability.TARGET_COORDINATE);
+			if (config.usesTrackVector(name -> true)) result.add(SpellCapability.EXPERIMENTAL_FIRE);
+			if (config.usesTrackVector("target"::equals) || containsTargetCoordinate(config))
+				result.add(SpellCapability.TARGET_COORDINATE);
 		}
 	}
 
@@ -388,6 +396,13 @@ public final class SpecialNodeCounter {
 		return !bounds.bounded() || bounds.max() > 200;
 	}
 
+	private static final java.util.regex.Pattern TARGET_TERM = java.util.regex.Pattern.compile(
+			"(?<![$\\w])(?:target[XYZ]|t[xyz]|d[xyz]|dist)\\b");
+
+	private static boolean usesTargetTerm(String x, String y, String z) {
+		return TARGET_TERM.matcher(x).find() || TARGET_TERM.matcher(y).find() || TARGET_TERM.matcher(z).find();
+	}
+
 	private static boolean containsTargetCoordinate(Object value) {
 		return containsTargetCoordinate(value, java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
 	}
@@ -400,6 +415,28 @@ public final class SpecialNodeCounter {
 			String normalized = text.replace("_", "").toLowerCase(java.util.Locale.ROOT);
 			return normalized.contains("targetx") || normalized.contains("targety")
 					|| normalized.contains("targetz") || normalized.contains("targetxyz");
+		}
+		if (value instanceof MoverConfigs.FormulaMoverConfig formula) {
+			return (!"none".equals(formula.aim()) && containsTargetCoordinate(formula.speed(), seen))
+					|| (!"fixed".equals(formula.aim()) && usesTargetTerm(formula.x(), formula.y(), formula.z()));
+		}
+		if (value instanceof MoverConfigs.TracingConfig trace
+				&& usesTargetTerm(trace.offsetX(), trace.offsetY(), trace.offsetZ())) return true;
+		// Only providers actually sampled on launch require coordinate permission.
+		if (value instanceof MoverConfigs.BezierMoverConfig curve) {
+			if (!curve.automatic()) return containsTargetCoordinate(curve.segments(), seen);
+			if (curve.segments().size() == 1 && (containsTargetCoordinate(curve.bendRight(), seen)
+					|| containsTargetCoordinate(curve.bendUp(), seen))) return true;
+			for (var segment : curve.segments()) {
+				if (containsTargetCoordinate(segment.endForward(), seen) || containsTargetCoordinate(segment.endRight(), seen)
+						|| containsTargetCoordinate(segment.endUp(), seen) || containsTargetCoordinate(segment.duration(), seen)) return true;
+			}
+			return false;
+		}
+		if (value instanceof MoverConfigs.AccelerationConfig acceleration && acceleration.vector().isPresent()) {
+			return containsTargetCoordinate(acceleration.terminalVx(), seen)
+					|| containsTargetCoordinate(acceleration.terminalVy(), seen)
+					|| containsTargetCoordinate(acceleration.terminalVz(), seen);
 		}
 		if (value instanceof Optional<?> optional) return optional.isPresent() && containsTargetCoordinate(optional.get(), seen);
 		if (value instanceof Iterable<?> iterable) {
@@ -420,28 +457,12 @@ public final class SpecialNodeCounter {
 	}
 
 	private static boolean containsTrackingMover(MoverConfig mover) {
-		return containsTrackingMover(mover, java.util.Collections.newSetFromMap(new IdentityHashMap<>()));
-	}
-
-	private static boolean containsTrackingMover(Object value, Set<Object> seen) {
-		if (value == null || !seen.add(value)) return false;
-		if (value instanceof MoverConfigs.HomingMoverConfig || value instanceof MoverConfigs.TracingConfig) return true;
-		if (value instanceof Optional<?> optional) return optional.isPresent() && containsTrackingMover(optional.get(), seen);
-		if (value instanceof Iterable<?> iterable) {
-			for (Object child : iterable) if (containsTrackingMover(child, seen)) return true;
-			return false;
-		}
-		Class<?> type = value.getClass();
-		if (!type.getName().startsWith("dev.xkmc.youkaishomecoming")) return false;
-		for (Field field : type.getDeclaredFields()) {
-			if (Modifier.isStatic(field.getModifiers())) continue;
-			try {
-				field.setAccessible(true);
-				if (containsTrackingMover(field.get(value), seen)) return true;
-			} catch (ReflectiveOperationException ignored) {
-			}
-		}
-		return false;
+		var path = mover.motion();
+		if (path instanceof MoverConfigs.CompositeMoverConfig sequence)
+			return sequence.segments().stream().anyMatch(segment -> containsTrackingMover(segment.mover()));
+		if (path instanceof MoverConfigs.LayeredMoverConfig layered)
+			return layered.layers().stream().anyMatch(SpecialNodeCounter::containsTrackingMover);
+		return path instanceof MoverConfigs.TracingConfig;
 	}
 
 	private static SpellCapability primaryCapability(SpellAction action, SpellCapabilityPolicy policy) {
@@ -472,7 +493,7 @@ public final class SpecialNodeCounter {
 	private static SpellCapability directCapability(SpellAction action) {
 		if (action instanceof SpellActions.BrokenAction) return SpellCapability.BROKEN_NODE;
 		if (action instanceof FireDanmakuAction danmaku) {
-			return isExperimentalBullet(danmaku.bulletType())
+			return danmaku.launchVectors().isPresent() || isExperimentalBullet(danmaku.bulletType())
 					? SpellCapability.EXPERIMENTAL_FIRE : SpellCapability.BASE_FIRE;
 		}
 		if (action instanceof FireLaserAction || action instanceof FireTextDanmakuAction
@@ -495,7 +516,7 @@ public final class SpecialNodeCounter {
 		if (action instanceof ShowSpellCardAction) return SpellCapability.SHOW_SPELL_CARD;
 		if (action instanceof YsmRenderAction) return SpellCapability.YSM_RENDER;
 		if (TrackActions.privileged(action)) return SpellCapability.ENCOUNTER_CONTROL;
-		if (action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser) return SpellCapability.EXPERIMENTAL_FIRE;
+		if (action instanceof TrackActions.Laser) return SpellCapability.EXPERIMENTAL_FIRE;
 		if (action instanceof LegacyTickerAction || action instanceof MarisaPatternAction)
 			return SpellCapability.LEGACY_TICKER;
 		return null;

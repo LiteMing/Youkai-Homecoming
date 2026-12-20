@@ -3269,7 +3269,8 @@ public class ActionListPanel {
 			String colorLabel = SpellEditorLocalization.t(fda.color() instanceof ColorProvider.Constant cc ? cc.color().format() : "dynamic");
 			if (fda.colorAnimation().isPresent()) colorLabel += "+anim";
 			String bulletLabel = fda.bulletType() instanceof BulletProvider.Constant bc ? bc.bullet().name().toLowerCase() : "dynamic";
-			return label + " " + SpellEditorLocalization.danmakuBulletShapeName(bulletLabel) + " " + colorLabel;
+			return label + " " + SpellEditorLocalization.danmakuBulletShapeName(bulletLabel) + " " + colorLabel
+					+ fda.launchVectors().map(v -> " [" + v.position() + " → " + v.velocity() + "]").orElse("");
 		}
 		if (action instanceof FireLaserAction fla) {
 			return label + " " + SpellEditorLocalization.t(fla.laserType().name().toLowerCase())

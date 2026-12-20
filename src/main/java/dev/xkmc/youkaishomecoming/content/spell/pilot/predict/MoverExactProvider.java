@@ -94,7 +94,7 @@ public class MoverExactProvider implements ThreatProvider {
 		int currentTick = entity.tickCount;
 		ThreatFrame[] frames = new ThreatFrame[horizon];
 
-		if (mover instanceof TargetPosMover tpm) {
+		if (FixedDirMover.pathOf(mover) instanceof TargetPosMover tpm) {
 			Vec3 orient0 = isLaser ? unitDirection(entity) : null;
 			frames[0] = frame(anchorPos, orient0, hitRadius, laserLength, isLaser, currentTick, entity);
 			for (int i = 1; i < horizon; i++) {
@@ -106,11 +106,12 @@ public class MoverExactProvider implements ThreatProvider {
 					Vec3 prev = frames[i - 1].position();
 					Vec3 delta = futurePos.subtract(prev);
 					orient = delta.lengthSqr() > 1e-8 ? delta.normalize() : frames[i - 1].orientation();
+					if (mover instanceof FixedDirMover facing) orient = facing.facingAt(currentTick + i);
 					if (orient == null) orient = unitDirection(entity);
 				}
 				frames[i] = frame(futurePos, orient, hitRadius, laserLength, isLaser, currentTick + i, entity);
 			}
-		} else if (mover instanceof ZeroMover || mover instanceof RotateMover) {
+		} else if (FixedDirMover.pathOf(mover) instanceof ZeroMover || FixedDirMover.pathOf(mover) instanceof RotateMover) {
 			// Position constant; RotateMover orientation is pure function of info.tick()
 			Vec3 orient0 = isLaser ? rotToDirection(mover.move(baseInfo).rot(), entity) : null;
 			if (orient0 == null && isLaser) orient0 = unitDirection(entity);
@@ -191,6 +192,7 @@ public class MoverExactProvider implements ThreatProvider {
 	}
 
 	private static boolean isPredictable(DanmakuMover mover) {
+		mover = FixedDirMover.pathOf(mover);
 		if (mover instanceof TargetPosMover) {
 			return WHITELISTED_TARGET_POS.contains(mover.getClass());
 		}

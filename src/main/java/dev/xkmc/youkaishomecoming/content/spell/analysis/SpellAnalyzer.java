@@ -307,6 +307,19 @@ public final class SpellAnalyzer {
 		validateTrackList(phase.onDamage, names, false, false, false);
 	}
 
+	private static boolean requiresTrack(SpellAction action) {
+		if (action instanceof TrackActions) return true;
+		Optional<MoverConfig> mover;
+		if (action instanceof FireDanmakuAction fire) {
+			if (fire.launchVectors().isPresent()) return true;
+			mover = fire.mover();
+		} else if (action instanceof FireLaserAction laser) mover = laser.mover();
+		else if (action instanceof FireTextDanmakuAction text) mover = text.mover();
+		else if (action instanceof SpawnShooterAction shooter) mover = shooter.mover();
+		else return false;
+		return mover.filter(config -> config.usesTrackVector(name -> true)).isPresent();
+	}
+
 	private void validateTrackList(List<SpellAction> actions, java.util.Set<String> names,
 			boolean top, boolean local, boolean emitter) {
 		for (var action : actions) {
@@ -317,7 +330,7 @@ public final class SpellAnalyzer {
 			} else if (action instanceof TrackActions.Start start) {
 				if (local || !names.contains(start.name()))
 					throw rejected("invalid_track", "Expected a start outside the track and a matching declaration: " + start.name());
-			} else if (action instanceof TrackActions && !local) {
+			} else if (!local && requiresTrack(action)) {
 				throw rejected("invalid_track", "Track operation outside a track body: " + action.getClass().getSimpleName());
 			} else if (action instanceof TrackActions.Orbit orbit) {
 				if (emitter) throw rejected("invalid_track", "An orbit emitter cannot contain another emitter");
@@ -436,7 +449,7 @@ public final class SpellAnalyzer {
 				|| action instanceof FireTextDanmakuAction
 				|| action instanceof SpawnShooterAction
 				|| action instanceof DelayAction || action instanceof TrackActions.Start
-				|| action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser) {
+				|| action instanceof TrackActions.Laser) {
 			return true;
 		}
 		if (action instanceof SpellActions.ConditionalAction c) {
@@ -834,8 +847,6 @@ public final class SpellAnalyzer {
 		} else if (action instanceof TrackActions.Track track) {
 			// Charge a full window, independent of start conditions, cycles or duration.
 			walkList("body", track.body(), true, mult, GroupKind.NONE);
-		} else if (action instanceof TrackActions.Bullet bullet) {
-			bucketSpawns(mult, projection, boundLifetimeUpper(bullet.life()));
 		} else if (action instanceof TrackActions.Laser laser) {
 			bucketSpawns(mult, projection, boundLifetimeUpper(laser.lifetimeBound()));
 		} else if (TrackActions.privileged(action)) {
@@ -949,7 +960,7 @@ public final class SpellAnalyzer {
 
 	private void handleFire(FireDanmakuAction a, TickProjection projection, long mult) {
 		SpecialNodeCounter.capabilities(a).forEach(this::addCap);
-		checkOrigin(a.origin());
+		if (a.launchVectors().isEmpty()) checkOrigin(a.origin());
 		a.ysmProjectile().filter(config -> config.enabled()).ifPresent(config -> {
 			if (!config.acknowledgeCost() && profile == SpellAnalysisProfile.CERTIFICATION && !operatorTest) {
 				throw rejected("ysm_projectile_unacknowledged", "YSM projectile rendering requires creator acknowledgement");
@@ -959,7 +970,9 @@ public final class SpellAnalyzer {
 							+ ", max_instances=" + config.maxInstances() + ", fallback=yh(selected bullet)"));
 		});
 		long count;
-		if (countCasterPower != null) {
+		if (a.launchVectors().isPresent()) {
+			count = boundCount(a.count(), "fire_danmaku count");
+		} else if (countCasterPower != null) {
 			count = boundNonSpellPatternCount(a.count(), a.pattern(), a.outerCount(), "fire_danmaku count");
 		} else {
 			count = boundCount(a.count(), "fire_danmaku count");

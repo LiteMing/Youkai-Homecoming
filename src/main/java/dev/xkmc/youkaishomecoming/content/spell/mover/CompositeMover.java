@@ -59,6 +59,7 @@ public class CompositeMover extends TargetPosMover {
 
 		for (int i = 0; i < list.size(); i++) {
 			Entry entry = list.get(i);
+			var path = FixedDirMover.pathOf(entry.mover);
 			int nextStart = (i + 1 < list.size()) ? list.get(i + 1).startTick : Integer.MAX_VALUE;
 
 			if (tick < nextStart) {
@@ -67,14 +68,14 @@ public class CompositeMover extends TargetPosMover {
 				MoverInfo localInfo = new MoverInfo(localTick, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo());
 
 				Vec3 segPos;
-				if (entry.mover instanceof TargetPosMover tpm) {
+				if (path instanceof TargetPosMover tpm) {
 					segPos = tpm.pos(localInfo);
 				} else {
-					ProjectileMovement pm = entry.mover.move(localInfo);
+					ProjectileMovement pm = path.move(localInfo);
 					segPos = info.prevPos().add(pm.vec());
 				}
 
-				if (currentBase != null && entry.mover instanceof TargetPosMover tpm) {
+				if (currentBase != null && path instanceof TargetPosMover tpm) {
 					// 继承前置分段累积位移
 					Vec3 initialPos = tpm.pos(new MoverInfo(0, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
 					return currentBase.add(segPos.subtract(initialPos));
@@ -84,7 +85,7 @@ public class CompositeMover extends TargetPosMover {
 				// 累积前置分段的终点绝对位置
 				MoverInfo endInfo = new MoverInfo(entry.duration, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo());
 				Vec3 segEndPos;
-				if (entry.mover instanceof TargetPosMover tpm) {
+				if (path instanceof TargetPosMover tpm) {
 					segEndPos = tpm.pos(endInfo);
 					if (currentBase != null) {
 						Vec3 initialPos = tpm.pos(new MoverInfo(0, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
@@ -101,10 +102,19 @@ public class CompositeMover extends TargetPosMover {
 		return info.prevPos();
 	}
 
+	Vec3 overrideAt(int tick) {
+		for (int i = list.size() - 1; i >= 0; i--) {
+			var entry = list.get(i);
+			if (tick >= entry.startTick) return FixedDirMover.overrideAt(entry.mover, tick - entry.startTick);
+		}
+		return null;
+	}
+
 	@Override
 	public ProjectileMovement move(MoverInfo info) {
-		// Use the TargetPosMover default: pos(tick) - prevPos
-		return super.move(info);
+		var facing = overrideAt(info.tick());
+		if (facing == null) return super.move(info);
+		return new ProjectileMovement(pos(info).subtract(info.prevPos()), ProjectileMovement.of(facing).rot());
 	}
 
 	public void addEnd() {

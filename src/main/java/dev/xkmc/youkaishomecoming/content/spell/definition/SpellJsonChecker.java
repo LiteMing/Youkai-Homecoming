@@ -45,7 +45,7 @@ public final class SpellJsonChecker {
 			Optional<JsonElement> encoded = SpellDefinition.CODEC.encodeStart(JsonOps.INSTANCE, parsed.get())
 					.resultOrPartial(msg -> encodeError[0] = msg);
 			if (encoded.isEmpty()) return problem(null, text, "Invalid spell JSON", encodeError[0]);
-			DroppedField dropped = findDroppedField(json, encoded.get(), "$");
+			DroppedField dropped = findDroppedField(json, encoded.get(), "$", "");
 			if (dropped != null) return problem(json, text,
 					dropped.parseError() ? "Invalid spell JSON" : "Raw JSON has unsupported field", dropped.message());
 			if (parseError[0] != null) return problem(json, text, "Invalid spell JSON", parseError[0]);
@@ -73,7 +73,7 @@ public final class SpellJsonChecker {
 		return new Result(null, salvage, key, detail == null ? "" : detail);
 	}
 
-	private static DroppedField findDroppedField(JsonElement input, JsonElement encoded, String path) {
+	private static DroppedField findDroppedField(JsonElement input, JsonElement encoded, String path, String parentType) {
 		if (input == null || encoded == null) {
 			return null;
 		}
@@ -88,7 +88,8 @@ public final class SpellJsonChecker {
 							&& outObj.has("base_scale") && NumberProvider.CODEC.parse(JsonOps.INSTANCE, entry.getValue()).result().isPresent()) {
 						continue; // Read-compatible name; the Codec exports the effective base_scale.
 					}
-					if (isActionDefaultOmitted(inObj, key, entry.getValue())
+					if (isMoverDefaultOmitted(outObj, parentType, key, entry.getValue())
+							|| isActionDefaultOmitted(inObj, key, entry.getValue())
 							|| isConditionDefaultOmitted(outObj, key, entry.getValue())
 							|| isCodecDefaultOmitted(childPath, entry.getValue())) {
 						continue;
@@ -96,7 +97,7 @@ public final class SpellJsonChecker {
 					DroppedField parseError = diagnoseDroppedActionList(entry.getValue(), childPath);
 					return parseError != null ? parseError : DroppedField.unsupported(childPath);
 				}
-				DroppedField child = findDroppedField(entry.getValue(), outObj.get(key), childPath);
+				DroppedField child = findDroppedField(entry.getValue(), outObj.get(key), childPath, getStringField(outObj, "type"));
 				if (child != null) {
 					return child;
 				}
@@ -112,7 +113,7 @@ public final class SpellJsonChecker {
 					}
 					return DroppedField.unsupported(childPath);
 				}
-				DroppedField child = findDroppedField(inArray.get(i), outArray.get(i), childPath);
+				DroppedField child = findDroppedField(inArray.get(i), outArray.get(i), childPath, parentType);
 				if (child != null) {
 					return child;
 				}
@@ -258,6 +259,54 @@ public final class SpellJsonChecker {
 				path.endsWith(".on_hit_entity") || path.endsWith(".on_hit_block") || path.endsWith(".on_release");
 	}
 
+	// The codec omits explicit defaults on export, including inside layers and segments.
+	private static boolean isMoverDefaultOmitted(JsonObject encoded, String parentType, String key, JsonElement value) {
+		if ("bezier".equals(parentType)) {
+			return switch (key) {
+				case "cp1_forward" -> isNumberOrNumericString(value, 5);
+				case "cp1_right" -> isNumberOrNumericString(value, 3);
+				case "cp2_forward" -> isNumberOrNumericString(value, 10);
+				case "cp2_right" -> isNumberOrNumericString(value, -3);
+				case "cp1_up", "cp2_up", "end_up", "end_right" -> isZeroNumberProvider(value);
+				case "end_forward" -> isNumberOrNumericString(value, 15);
+				case "duration" -> isNumberOrNumericString(value, 40);
+				default -> false;
+			};
+		}
+		return switch (getStringField(encoded, "type")) {
+			case "bezier" -> switch (key) {
+				case "automatic" -> isBoolean(value, true);
+				case "bend_up", "bend_right" -> isZeroNumberProvider(value);
+				default -> false;
+			};
+			case "orbital" -> switch (key) {
+				case "plane" -> isString(value, "cross");
+				case "radius", "drift" -> isNumberOrNumericString(value, 0);
+				case "angular_speed", "angular_accel", "initial_angle", "radial_speed", "radial_accel", "axial_speed" ->
+						isZeroNumberProvider(value);
+				default -> false;
+			};
+			case "formula" -> switch (key) {
+				case "space" -> isString(value, "world");
+				case "aim" -> isString(value, "none");
+				case "x", "y", "z" -> isString(value, "0");
+				case "speed" -> isZeroNumberProvider(value);
+				default -> false;
+			};
+			case "tracing" -> switch (key) {
+				case "retarget" -> isBoolean(value, true);
+				case "offset_space" -> isString(value, "world");
+				case "offset_x", "offset_y", "offset_z" -> isNumberOrNumericString(value, 0);
+				default -> false;
+			};
+			case "spline" -> "closed".equals(key) && isBoolean(value, false)
+					|| "duration".equals(key) && isNumberOrNumericString(value, 60);
+			case "attached" -> "follow_facing".equals(key) && isBoolean(value, false);
+			case "acceleration" -> ("x".equals(key) || "y".equals(key) || "z".equals(key)) && isZeroNumberProvider(value);
+			default -> false;
+		};
+	}
+
 	private static boolean isActionDefaultOmitted(JsonObject object, String key, JsonElement value) {
 		String type = getStringField(object, "type");
 		if ("start_track".equals(type) && "overlap".equals(key)) return isBoolean(value, false);
@@ -329,9 +378,6 @@ public final class SpellJsonChecker {
 				".group_rotation.rot_y", ".group_rotation.rot_z")) {
 			return isNumberOrNumericString(value, 0);
 		}
-		if (endsWithAny(path, ".mover.x", ".mover.y", ".mover.z", ".mover.speed")) {
-			return isNumberOrNumericString(value, 0) || isString(value, "0");
-		}
 		if (path.endsWith(".spread")) {
 			return isNumberOrNumericString(value, 360);
 		}
@@ -371,9 +417,6 @@ public final class SpellJsonChecker {
 		if (path.endsWith(".random_axis")) return isBoolean(value, true);
 		if (path.endsWith(".item_form.cooldown")) {
 			return isNumber(value, 100);
-		}
-		if (path.endsWith(".mover.aim")) {
-			return isString(value, "none");
 		}
 		return false;
 	}

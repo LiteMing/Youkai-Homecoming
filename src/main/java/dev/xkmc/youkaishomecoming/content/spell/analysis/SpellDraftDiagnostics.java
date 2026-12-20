@@ -146,7 +146,7 @@ public final class SpellDraftDiagnostics {
 				uses.add(new Use(at, cap, primary == SpellCapabilityPolicy.EXPERIMENTAL && cap == quota, enabled));
 			}
 			if (!exempt && (action instanceof FireDanmakuAction || action instanceof FireLaserAction
-					|| action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser
+					|| action instanceof TrackActions.Laser
 					|| action instanceof FireTextDanmakuAction || action instanceof SpawnShooterAction)) emitters.add(new Emitter(at, enabled));
 			if (action instanceof SpellActions.ConditionalAction c) {
 				walk(c.ifTrue(), at + "/if_true", enabled, exempt, context, uses, emitters);

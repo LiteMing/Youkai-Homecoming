@@ -9,7 +9,6 @@ import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuDeathMode;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
-import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ProjectileHealthEntity;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.SpellCard;
@@ -56,7 +55,7 @@ public final class TrackContext extends SpellContext {
 	@Override public boolean shouldAbortActionList() { return state.finished || super.shouldAbortActionList(); }
 	public void end() { state.finished = true; }
 
-	private Vec3 vector(String key) {
+	public Vec3 vector(String key) {
 		return switch (key) {
 			case "center" -> holder().center();
 			case "forward" -> holder().forward();
@@ -127,20 +126,9 @@ public final class TrackContext extends SpellContext {
 		};
 	}
 
-	public void bullet(Bullet node) {
-		var pos = vector(node.position());
-		var velocity = vector(node.velocity());
-		int life = (int) node.life().get(this);
-		if (life <= 0) return;
-		var color = color(node.palette(), node.selection(), (int) node.index().get(this));
-		var bullet = holder().prepareDanmaku(life, velocity, node.bullet(), color);
-		if (runtime().hasPlayerPermissions()) {
-			bullet.setSourceSpellId(definition().id);
-			bullet.setBypassEntity(false);
-		}
-		bullet.setPos(pos);
-		if (!"zero".equals(node.acceleration())) bullet.mover = new RectMover(pos, velocity, vector(node.acceleration()));
-		root.holder().shoot(bullet);
+	/** Mirror shots use their own source and RNG, but the encounter owns their output. */
+	public CardHolder outputHolder() {
+		return root.holder();
 	}
 
 	public void laser(Laser node) {

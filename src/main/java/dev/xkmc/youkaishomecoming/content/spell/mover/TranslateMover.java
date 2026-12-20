@@ -5,24 +5,9 @@ import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Translate mover: applies a world-coordinate offset to the projectile.
- * <p>
- * Two modes of operation:
- * <ol>
- *   <li><b>Formula mode</b> (aim="none"): x/y/z formula expressions define the offset.
- *       By default the expressions are world-coordinate offsets. With {@code space="local"}
- *       they use the launch frame (forward/right/up). Supports extended variables
- *       (targetX/Y/Z, casterX/Y/Z, originX/Y/Z, tick).</li>
- *   <li><b>Aim mode</b> (aim="target"/"forward"): pre-computed direction + speed.
- *       Only stores a Vec3 direction and a double speed — minimal network footprint.
- *       Position = origin + direction * speed * tick.</li>
- * </ol>
- * <p>
- * Additional pre-computed variables available in formula mode:
- * <ul>
- *   <li>{@code dist} — distance from origin to target at spawn time</li>
- *   <li>{@code dx}, {@code dy}, {@code dz} — normalized direction from origin to target</li>
- * </ul>
+ * Evaluates offsets in world space or a frame captured at launch, plus a
+ * world-space drift vector. The direction-only constructor skips expression
+ * evaluation for a fixed XYZ heading.
  */
 @SerialClass
 public final class TranslateMover extends TargetPosMover {
@@ -114,6 +99,14 @@ public final class TranslateMover extends TargetPosMover {
 		}
 	}
 
+	/** Offset formulas and translation can operate together in independent frames. */
+	public TranslateMover(Vec3 origin, String x, String y, String z, Vec3 target, Vec3 caster,
+			Vec3 frame, boolean local, Vec3 drift) {
+		this(origin, x, y, z, target, caster, frame, local);
+		this.aimDir = drift;
+		this.aimSpeed = 1;
+	}
+
 	/** Aim mode constructor — no formula strings, minimal serialization. */
 	public TranslateMover(Vec3 origin, Vec3 aimDir, double aimSpeed) {
 		this.origin = origin;
@@ -155,10 +148,9 @@ public final class TranslateMover extends TargetPosMover {
 		double x = exprX.eval(tick, tx, ty, tz, cx, cy, cz, ox, oy, oz);
 		double y = exprY.eval(tick, tx, ty, tz, cx, cy, cz, ox, oy, oz);
 		double z = exprZ.eval(tick, tx, ty, tz, cx, cy, cz, ox, oy, oz);
-		if (!localSpace) {
-			return origin.add(x, y, z);
-		}
-		return origin.add(localForward.scale(x))
+		Vec3 center = aimSpeed == 0 ? origin : origin.add(aimDir.scale(aimSpeed * tick));
+		if (!localSpace) return center.add(x, y, z);
+		return center.add(localForward.scale(x))
 				.add(localRight.scale(y))
 				.add(localUp.scale(z));
 	}

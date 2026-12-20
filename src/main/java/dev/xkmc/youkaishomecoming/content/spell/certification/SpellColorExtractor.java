@@ -98,8 +98,8 @@ public final class SpellColorExtractor {
 	}
 
 	private static void collect(SpellAction action, List<int[]> out) {
-		if (action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser) {
-			String palette = action instanceof TrackActions.Bullet b ? b.palette() : ((TrackActions.Laser) action).palette();
+		if (action instanceof TrackActions.Laser laser) {
+			String palette = laser.palette();
 			if (!palette.equals("*")) {
 				for (String name : palette.split(",")) {
 					out.add(dyeRgb(net.minecraft.world.item.DyeColor.byName(
@@ -153,10 +153,14 @@ public final class SpellColorExtractor {
 
 	private static void addColorProvider(ColorProvider provider, List<int[]> out) {
 		if (provider instanceof ColorProvider.Constant constant) {
-			DanmakuColor color = constant.color();
-			out.add(new int[]{channel(color, 16), channel(color, 8), channel(color, 0)});
+			out.add(channels(constant.color()));
+		} else if (provider instanceof ColorProvider.Indexed indexed) {
+			for (var color : indexed.palette()) out.add(channels(color));
 		}
-		// dynamic providers are skipped: their colors cannot be read statically
+	}
+
+	private static int[] channels(DanmakuColor color) {
+		return new int[]{channel(color, 16), channel(color, 8), channel(color, 0)};
 	}
 
 	private static int[] dyeRgb(net.minecraft.world.item.DyeColor dye) {

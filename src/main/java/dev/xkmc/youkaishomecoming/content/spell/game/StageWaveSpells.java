@@ -83,7 +83,7 @@ public final class StageWaveSpells {
 				Optional.empty(),
 				Optional.empty(),
 				Optional.empty(),
-				Optional.of(new MoverConfigs.FormulaMoverConfig(
+				Optional.of(MoverConfigs.FormulaMoverConfig.local(
 						"min(16, tick * 0.18)",
 						"4.5 * sin_rad(tick * 0.045)",
 						"1.5 * sin_rad(tick * 0.09)",
@@ -219,7 +219,7 @@ public final class StageWaveSpells {
 				Optional.empty(),
 				Optional.empty(),
 				Optional.empty(),
-				Optional.of(new MoverConfigs.FormulaMoverConfig(
+				Optional.of(MoverConfigs.FormulaMoverConfig.local(
 						"1.2 * sin_rad(tick * 0.04)",
 						"6.5 * sin_rad(tick * 0.035)",
 						"1.6 * sin_rad(tick * 0.07)",

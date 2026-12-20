@@ -39,10 +39,10 @@ public class PilotPredictTest {
 		testRotateMoverPrediction();
 		testTranslateMoverAimPrediction();
 		testTranslateMoverLocalSpace();
-		testTranslateMoverCodec();
+		testFormulaMoverCodec();
 		testFixedDirLaunchDirection();
 		testHomingMoverSteering();
-		testHomingMoverCodec();
+		testTracingMoverCodec();
 		testPreviewTargetSurface();
 		testFormulaMoverPrediction();
 		testOrbitalMoverPrediction();
@@ -342,19 +342,19 @@ public class PilotPredictTest {
 		System.out.println();
 	}
 
-	private static void testTranslateMoverCodec() {
-		System.out.println("[TranslateMover codec]");
-		var legacyJson = JsonParser.parseString("{\"type\":\"translate\",\"x\":\"1\"}");
-		MoverConfig legacy = MoverConfig.CODEC.parse(JsonOps.INSTANCE, legacyJson).result().orElse(null);
-		check("legacy translate defaults to world space",
-				legacy instanceof MoverConfigs.TranslateMoverConfig t && "world".equals(t.space()));
+	private static void testFormulaMoverCodec() {
+		System.out.println("[Formula mover codec]");
+		var worldJson = JsonParser.parseString("{\"type\":\"formula\",\"x\":\"1\"}");
+		MoverConfig world = MoverConfig.CODEC.parse(JsonOps.INSTANCE, worldJson).result().orElse(null);
+		check("formula defaults to world space",
+				world instanceof MoverConfigs.FormulaMoverConfig t && "world".equals(t.space()));
 
-		var localJson = JsonParser.parseString("{\"type\":\"translate\",\"space\":\"local\",\"x\":\"tick\",\"y\":\"sin_deg(tick * 4)\"}");
+		var localJson = JsonParser.parseString("{\"type\":\"formula\",\"space\":\"local\",\"x\":\"tick\",\"y\":\"sin_deg(tick * 4)\"}");
 		MoverConfig local = MoverConfig.CODEC.parse(JsonOps.INSTANCE, localJson).result().orElse(null);
-		check("local translate decodes", local instanceof MoverConfigs.TranslateMoverConfig t
+		check("local formula decodes", local instanceof MoverConfigs.FormulaMoverConfig t
 				&& "local".equals(t.space()) && t.x().equals("tick"));
 		var encoded = local == null ? null : MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, local).result().orElse(null);
-		check("local translate round-trips space and formulas",
+		check("local formula round-trips space and formulas",
 				encoded != null && encoded.toString().contains("\"space\":\"local\"")
 						&& encoded.toString().contains("sin_deg(tick * 4)"));
 		System.out.println();
@@ -362,8 +362,8 @@ public class PilotPredictTest {
 
 	private static void testFixedDirLaunchDirection() {
 		System.out.println("[FixedDirMover launch direction]");
-		var config = new MoverConfigs.FixedDirMoverConfig(
-				new MoverConfigs.AccelerationConfig(Vec3.ZERO));
+		var config = new MoverConfigs.FacingConfig(
+				new MoverConfigs.AccelerationConfig(Vec3.ZERO), dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider.constant(0));
 		Vec3 launch = new Vec3(1, 0, 0);
 		Vec3 base = new Vec3(0, 0, 1);
 		DanmakuMover mover = config.create(Vec3.ZERO, launch, base);
@@ -403,13 +403,13 @@ public class PilotPredictTest {
 		System.out.println();
 	}
 
-	private static void testHomingMoverCodec() {
-		System.out.println("[HomingMover codec]");
-		var json = JsonParser.parseString("{\"type\":\"homing\",\"speed\":0.45,\"turn_rate\":6,\"delay\":8}");
+	private static void testTracingMoverCodec() {
+		System.out.println("[Tracing mover codec]");
+		var json = JsonParser.parseString("{\"type\":\"tracing\",\"speed\":0.45,\"turn_rate\":6,\"delay\":8}");
 		MoverConfig decoded = MoverConfig.CODEC.parse(JsonOps.INSTANCE, json).result().orElse(null);
-		check("homing JSON decodes", decoded instanceof MoverConfigs.HomingMoverConfig);
+		check("tracing JSON decodes", decoded instanceof MoverConfigs.TracingConfig);
 		var encoded = decoded == null ? null : MoverConfig.CODEC.encodeStart(JsonOps.INSTANCE, decoded).result().orElse(null);
-		check("homing JSON round-trips", encoded != null && encoded.toString().contains("\"homing\""));
+		check("tracing JSON round-trips", encoded != null && encoded.toString().contains("\"tracing\""));
 		System.out.println();
 	}
 
@@ -571,7 +571,7 @@ public class PilotPredictTest {
 		var provider = new MoverExactProvider();
 		check("null entity not supported", !provider.supports(null));
 		check("null capture null", provider.capture(null, 10) == null);
-		// FixedDirMover / CompositeMover / LayeredMover / Attached* are not TargetPosMover
+		// Facing delegates prediction to the inner path. Steering is not tick-pure.
 		DanmakuMover fixed = new FixedDirMover();
 		check("FixedDirMover not TargetPos", !(fixed instanceof TargetPosMover));
 		DanmakuMover homing = new HomingMover(new Vec3(1, 0, 0), 0.45, 6, 0,

@@ -194,7 +194,7 @@ public final class SpellAnalyzerSelfCheck {
 		private static final String NON_SPELL_HOOK_EMITTER = NON_SPELL_SAFE.replace("\"hit_behavior_block\": \"discard\"}",
 				"\"hit_behavior_block\": \"discard\", \"on_hit_entity\": [{\"type\": \"fire_danmaku\", \"bullet\": \"ball\", \"color\": \"blue\", \"count\": 1, \"speed\": 0.5, \"lifetime\": 30}]}");
 		private static final String NON_SPELL_FAST = NON_SPELL_SAFE.replace("\"speed\": 0.5", "\"speed\": 200");
-		private static final String NON_SPELL_HOMING = NON_SPELL_SAFE.replace("\"lifetime\": 60", "\"lifetime\": 60, \"mover\": {\"type\": \"homing\", \"speed\": 0.45, \"delay\": 8}");
+		private static final String NON_SPELL_TRACING = NON_SPELL_SAFE.replace("\"lifetime\": 60", "\"lifetime\": 60, \"mover\": {\"type\": \"tracing\", \"speed\": 0.45, \"delay\": 8}");
 		private static final String NON_SPELL_UNBOUNDED_ACCELERATION = NON_SPELL_SAFE.replace("\"speed\": 0.5", "\"speed\": 0").replace("\"lifetime\": 60", "\"lifetime\": 60, \"mover\": {\"type\": \"acceleration\", \"y\": -0.05}");
 		private static final String NON_SPELL_BOUNDED_ACCELERATION = NON_SPELL_UNBOUNDED_ACCELERATION.replace("\"y\": -0.05", "\"y\": -0.05, \"terminal_vy\": -1.0");
 		private static final String NON_SPELL_LASER = spell("{\"type\": \"fire_laser\", \"laser\": \"laser\", \"color\": \"red\", \"lifetime\": 20, \"length\": 8}");
@@ -891,7 +891,7 @@ public final class SpellAnalyzerSelfCheck {
 							&& fireDefaults.hitBehaviorBlock() == dev.xkmc.youkaishomecoming.content.entity.danmaku.HitBehavior.CONTINUE);
 			var tier1 = SpellCardRank.LESSER_WISDOM;
 			for (String fixture : new String[]{NON_SPELL_SAFE, NON_SPELL_CONTINUE, NON_SPELL_FEEDBACK,
-					NON_SPELL_HOOK, NON_SPELL_FAST, NON_SPELL_HOMING, NON_SPELL_UNBOUNDED_ACCELERATION,
+					NON_SPELL_HOOK, NON_SPELL_FAST, NON_SPELL_TRACING, NON_SPELL_UNBOUNDED_ACCELERATION,
 					NON_SPELL_BOUNDED_ACCELERATION, NON_SPELL_LASER, NON_SPELL_TEXT,
 					NON_SPELL_NON_BILLBOARD, NON_SPELL_PRESENTATION}) {
 				check("non-spell uses ordinary checks: " + fixture, !rejects(() ->
@@ -1315,8 +1315,8 @@ public final class SpellAnalyzerSelfCheck {
 					"\"speed\": {\"type\": \"target_x\"}")), SpellAnalysisProfile.MARKET);
 			check("target coordinate provider is EXP capability",
 				targetCoordinate.requiredCapabilities().contains(SpellCapability.TARGET_COORDINATE));
-		SpellAnalysis tracking = SpellAnalyzer.analyze(parse(NON_SPELL_HOMING), SpellAnalysisProfile.MARKET);
-		check("homing mover is tracking capability",
+		SpellAnalysis tracking = SpellAnalyzer.analyze(parse(NON_SPELL_TRACING), SpellAnalysisProfile.MARKET);
+		check("tracing mover is tracking capability",
 				tracking.requiredCapabilities().contains(SpellCapability.TRACKING_MOVER));
 			check("special counter classifies target origin as experimental",
 				SpecialNodeCounter.summarize(parse(ALL_CAPS)).experimentalCount(SpellCapability.ORIGIN_TARGET) > 0);
@@ -1325,8 +1325,8 @@ public final class SpellAnalyzerSelfCheck {
 			check("special counter classifies target provider as experimental",
 				SpecialNodeCounter.summarize(parse(FIRE24.replace("\"speed\": 0.5",
 						"\"speed\": {\"type\": \"target_x\"}"))).experimentalCount(SpellCapability.TARGET_COORDINATE) > 0);
-			check("special counter classifies homing mover as experimental",
-				SpecialNodeCounter.summarize(parse(NON_SPELL_HOMING)).experimentalCount(SpellCapability.TRACKING_MOVER) > 0);
+			check("special counter classifies tracing mover as experimental",
+				SpecialNodeCounter.summarize(parse(NON_SPELL_TRACING)).experimentalCount(SpellCapability.TRACKING_MOVER) > 0);
 			// certification extracts the expected capability set from a comprehensive fixture
 			SpellAnalysis caps = SpellAnalyzer.analyze(parse(ALL_CAPS), SpellAnalysisProfile.MARKET);
 			var capsSet = caps.requiredCapabilities();

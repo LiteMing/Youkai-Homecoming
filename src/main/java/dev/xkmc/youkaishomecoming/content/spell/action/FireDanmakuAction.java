@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.spell.definition.*;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.TrackContext;
 import dev.xkmc.youkaishomecoming.content.spell.spellcard.CardHolder;
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
 import net.minecraft.world.phys.Vec3;
@@ -45,8 +46,59 @@ public record FireDanmakuAction(
 		Optional<DanmakuColorAnimation> colorAnimation,
 		NumberProvider size,
 		boolean randomAxis,
-		Optional<YsmProjectileConfig> ysmProjectile
+		Optional<YsmProjectileConfig> ysmProjectile,
+		Optional<LaunchVectors> launchVectors
 ) implements SpellAction {
+
+	/** World-space spawn point and unnormalised velocity from the current track. */
+	public record LaunchVectors(String position, String velocity) {
+		public static final Codec<LaunchVectors> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.STRING.fieldOf("position").forGetter(LaunchVectors::position),
+				Codec.STRING.fieldOf("velocity").forGetter(LaunchVectors::velocity)
+		).apply(i, LaunchVectors::new));
+	}
+
+	/** Preserve the pre-vector constructor for existing callers. */
+	public FireDanmakuAction(
+			BulletProvider bulletType,
+			ColorProvider color,
+			NumberProvider count,
+			NumberProvider speed,
+			NumberProvider lifetime,
+			NumberProvider angleOffset,
+			NumberProvider spread,
+			NumberProvider elevation,
+			PatternType pattern,
+			OriginConfig origin,
+			AimMode aimMode,
+			Optional<MoverConfig> mover,
+			Optional<NumberProvider> outerCount,
+			Optional<List<SpellAction>> onExpiry,
+			Optional<List<SpellAction>> onTrail,
+			int trailInterval,
+			Optional<NumberProvider> tiltAngle,
+			Optional<List<SpellAction>> onHitEntity,
+			Optional<List<SpellAction>> onHitBlock,
+			HitBehavior hitBehaviorEntity,
+			HitBehavior hitBehaviorBlock,
+			Optional<DanmakuDamageType> damageType,
+			Optional<GroupRotation> groupRotation,
+			Optional<DanmakuColorAnimation> colorAnimation,
+			NumberProvider size,
+			boolean randomAxis,
+			Optional<YsmProjectileConfig> ysmProjectile) {
+		this(bulletType, color, count, speed, lifetime, angleOffset, spread,
+				elevation, pattern, origin, aimMode, mover, outerCount, onExpiry,
+				onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock,
+				damageType, groupRotation, colorAnimation, size, randomAxis, ysmProjectile, Optional.empty());
+	}
+
+	public FireDanmakuAction withLaunchVectors(Optional<LaunchVectors> value) {
+		return new FireDanmakuAction(bulletType, color, count, speed, lifetime, angleOffset, spread,
+				elevation, pattern, origin, aimMode, mover, outerCount, onExpiry,
+				onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock,
+				damageType, groupRotation, colorAnimation, size, randomAxis, ysmProjectile, value);
+	}
 
 	/** Backwards-compatible constructor without tiltAngle/onHit/damageType/bounce fields (16 args). */
 	public FireDanmakuAction(
@@ -153,17 +205,18 @@ public record FireDanmakuAction(
 			// decoding prefers this field when a legacy size is also present.
 			NumberProvider.CODEC.optionalFieldOf("base_scale").forGetter(f -> Optional.of(f.size())),
 			Codec.BOOL.optionalFieldOf("random_axis", true).forGetter(FireDanmakuAction::randomAxis),
-			YsmProjectileConfig.CODEC.optionalFieldOf("ysm_projectile").forGetter(FireDanmakuAction::ysmProjectile)
-	).apply(i, (base, tilt, hitEnt, hitBlk, hitEntBhv, hitBlkBhv, dmgType, grpRot, colorAnim, legacySize, baseScale, randomAxis, ysm) -> new FireDanmakuAction(
+			YsmProjectileConfig.CODEC.optionalFieldOf("ysm_projectile").forGetter(FireDanmakuAction::ysmProjectile),
+			LaunchVectors.CODEC.optionalFieldOf("launch_vectors").forGetter(FireDanmakuAction::launchVectors)
+	).apply(i, (base, tilt, hitEnt, hitBlk, hitEntBhv, hitBlkBhv, dmgType, grpRot, colorAnim, legacySize, baseScale, randomAxis, ysm, vectors) -> new FireDanmakuAction(
 			base.bulletType, base.color, base.count, base.speed, base.lifetime,
 			base.angleOffset, base.spread, base.elevation, base.pattern, base.origin,
 			base.aimMode, base.mover, base.outerCount, base.onExpiry, base.onTrail,
 			base.trailInterval, tilt, hitEnt, hitBlk, hitEntBhv, hitBlkBhv, dmgType, grpRot, colorAnim,
-			baseScale.orElse(legacySize.orElse(NumberProvider.constant(1))), randomAxis, ysm
+			baseScale.orElse(legacySize.orElse(NumberProvider.constant(1))), randomAxis, ysm, vectors
 	)));
 
 	// withXxx helper methods for editor use (preserve all fields)
-	private FireDanmakuAction all(BulletProvider bt, ColorProvider c, NumberProvider cnt, NumberProvider spd, NumberProvider lt, NumberProvider ao, NumberProvider sp, NumberProvider el, PatternType pt, OriginConfig o, AimMode am, Optional<MoverConfig> m, Optional<NumberProvider> oc, Optional<List<SpellAction>> oe, Optional<List<SpellAction>> ot, int ti, Optional<NumberProvider> ta, Optional<List<SpellAction>> ohe, Optional<List<SpellAction>> ohb, HitBehavior hbe, HitBehavior hbb, Optional<DanmakuDamageType> ddt, Optional<GroupRotation> gr, Optional<DanmakuColorAnimation> ca, NumberProvider sz) { return new FireDanmakuAction(bt, c, cnt, spd, lt, ao, sp, el, pt, o, am, m, oc, oe, ot, ti, ta, ohe, ohb, hbe, hbb, ddt, gr, ca, sz, randomAxis, ysmProjectile); }
+	private FireDanmakuAction all(BulletProvider bt, ColorProvider c, NumberProvider cnt, NumberProvider spd, NumberProvider lt, NumberProvider ao, NumberProvider sp, NumberProvider el, PatternType pt, OriginConfig o, AimMode am, Optional<MoverConfig> m, Optional<NumberProvider> oc, Optional<List<SpellAction>> oe, Optional<List<SpellAction>> ot, int ti, Optional<NumberProvider> ta, Optional<List<SpellAction>> ohe, Optional<List<SpellAction>> ohb, HitBehavior hbe, HitBehavior hbb, Optional<DanmakuDamageType> ddt, Optional<GroupRotation> gr, Optional<DanmakuColorAnimation> ca, NumberProvider sz) { return new FireDanmakuAction(bt, c, cnt, spd, lt, ao, sp, el, pt, o, am, m, oc, oe, ot, ti, ta, ohe, ohb, hbe, hbb, ddt, gr, ca, sz, randomAxis, ysmProjectile, launchVectors); }
 	public FireDanmakuAction withBulletType(YHDanmaku.Bullet v) { return withBulletProvider(BulletProvider.constant(v)); }
 	public FireDanmakuAction withBulletProvider(BulletProvider v) { return all(v, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size); }
 	public FireDanmakuAction withColor(ColorProvider v) { return all(bulletType, v, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size); }
@@ -190,13 +243,26 @@ public record FireDanmakuAction(
 	public FireDanmakuAction withGroupRotation(Optional<GroupRotation> v) { return all(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, v, colorAnimation, size); }
 	public FireDanmakuAction withColorAnimation(Optional<DanmakuColorAnimation> v) { return all(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, v, size); }
 	public FireDanmakuAction withSize(NumberProvider v) { return all(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, v); }
-	public FireDanmakuAction withRandomAxis(boolean v) { return new FireDanmakuAction(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size, v, ysmProjectile); }
-	public FireDanmakuAction withYsmProjectile(Optional<YsmProjectileConfig> v) { return new FireDanmakuAction(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size, randomAxis, v); }
+	public FireDanmakuAction withRandomAxis(boolean v) { return new FireDanmakuAction(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size, v, ysmProjectile, launchVectors); }
+	public FireDanmakuAction withYsmProjectile(Optional<YsmProjectileConfig> v) { return new FireDanmakuAction(bulletType, color, count, speed, lifetime, angleOffset, spread, elevation, pattern, origin, aimMode, mover, outerCount, onExpiry, onTrail, trailInterval, tiltAngle, onHitEntity, onHitBlock, hitBehaviorEntity, hitBehaviorBlock, damageType, groupRotation, colorAnimation, size, randomAxis, v, launchVectors); }
 
 	@Override
 	public void execute(SpellContext ctx) {
 		CardHolder holder = ctx.holder();
 		int life = (int) lifetime.get(ctx);
+		if (launchVectors.isPresent()) {
+			if (!(ctx instanceof TrackContext track) || life <= 0) return;
+			// The track already computed the full velocity, including its magnitude.
+			// Do not re-aim, normalise or apply difficulty a second time.
+			var launch = launchVectors.get();
+			Vec3 pos = track.vector(launch.position());
+			Vec3 velocity = track.vector(launch.velocity()).scale(speed.get(ctx));
+			int shots = (int) count.get(ctx);
+			Vec3 base = velocity.normalize();
+			for (int i = 0; i < shots; i++)
+				emitDanmaku(holder, ctx, life, velocity, pos, base, i, 0);
+			return;
+		}
 		Vec3 originPos = origin.resolve(ctx);
 		var settings = new PatternEmitter.Settings(count, speed, angleOffset, spread, elevation, pattern,
 				aimMode, origin.rotation(), outerCount, tiltAngle, groupRotation, randomAxis);
@@ -208,8 +274,13 @@ public record FireDanmakuAction(
 			Vec3 baseDir, int spawnIndex, double resolvedSpread) {
 		YHDanmaku.Bullet resolvedBullet = bulletType.get(ctx);
 		DanmakuColor resolvedColor = color.get(ctx);
+		// Preserve the encounter's native collision defaults for exact shots unless
+		// the author explicitly enables hit handling. Player cards keep normal collision.
+		boolean nativeCollision = launchVectors.isPresent() && !ctx.runtime().hasPlayerPermissions()
+				&& onHitEntity.filter(actions -> !actions.isEmpty()).isEmpty()
+				&& hitBehaviorEntity == HitBehavior.CONTINUE;
 		var danmaku = holder.prepareDanmaku(life, dir, resolvedBullet, resolvedColor);
-		danmaku.setSourceSpellId(ctx.definition().id);
+		if (launchVectors.isEmpty() || ctx.runtime().hasPlayerPermissions()) danmaku.setSourceSpellId(ctx.definition().id);
 		colorAnimation.ifPresent(animation -> danmaku.configureColorAnimation(animation.resolve(ctx, spawnIndex)));
 		double resolvedSize = size.get(ctx);
 		NumberProvider scaleFunction = size instanceof NumberProviders.Constant ? null : size;
@@ -261,10 +332,9 @@ public record FireDanmakuAction(
 				|| hitBehaviorBlock != HitBehavior.CONTINUE) {
 			danmaku.setBypassWall(false);
 		}
-		// Data-driven danmaku always enable entity collision detection.
-		// Whether they keep flying or erase is decided in onHitEntity().
-		danmaku.setBypassEntity(false);
-		holder.shoot(danmaku);
+		if (!nativeCollision) danmaku.setBypassEntity(false);
+		CardHolder output = launchVectors.isPresent() && ctx instanceof TrackContext track ? track.outputHolder() : holder;
+		output.shoot(danmaku);
 	}
 
 }

@@ -1,15 +1,19 @@
 package dev.xkmc.youkaishomecoming.content.spell.game;
 
+import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions.*;
 import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions.*;
 import dev.xkmc.youkaishomecoming.content.spell.condition.SpellCondition;
 import dev.xkmc.youkaishomecoming.content.spell.condition.SpellConditions.*;
-import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider;
+import dev.xkmc.youkaishomecoming.content.spell.definition.*;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProviders.*;
 
 import dev.xkmc.youkaishomecoming.init.registrate.YHDanmaku;
+import net.minecraft.world.item.DyeColor;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import static dev.xkmc.youkaishomecoming.content.spell.action.TrackActions.Operation.*;
 
@@ -32,8 +36,19 @@ final class MarisaTracks {
 		return new Start("dash_star", ONE, n(2), true);
 	}
 
+	private static FireDanmakuAction shot(YHDanmaku.Bullet type, ColorProvider color, int life, String position) {
+		return new FireDanmakuAction(type, color, ONE, ONE, n(life), ZERO, n(360), ZERO,
+				PatternType.RING, OriginConfig.caster(), new AimMode.AimModes.Target(),
+				Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), 1)
+				.withLaunchVectors(Optional.of(new FireDanmakuAction.LaunchVectors(position, "vel")));
+	}
+
 	private static Track vortex() {
 		var arm = v("arm");
+		var palette = new ColorProvider.Indexed(arm, List.of(DyeColor.RED, DyeColor.YELLOW,
+				DyeColor.GREEN, DyeColor.CYAN, DyeColor.BLUE).stream().map(DanmakuColor::of).toList());
+		var spark = shot(YHDanmaku.Bullet.SPARK, palette, 80, "pos")
+				.withMover(Optional.of(new MoverConfigs.AccelerationConfig(ZERO, ZERO, ZERO).withVector("acc")));
 		var pair = v("pair");
 		var pairAngle = mul(n(24), pair);
 		var angle = add(add(mul(AGE, n(7)), mul(n(72), arm)), pairAngle);
@@ -51,8 +66,7 @@ final class MarisaTracks {
 						sum("pos", "origin", "radial"),
 						repeat(2, "ray",
 								op("vel", PLANE, "forward", launch, ZERO, magnitude),
-								new Bullet(YHDanmaku.Bullet.SPARK, "red,yellow,green,cyan,blue", Selection.INDEX,
-										arm, n(80), "pos", "vel", "acc"))))));
+								spark)))));
 	}
 
 	private static Track dash() {
@@ -68,7 +82,8 @@ final class MarisaTracks {
 								new RandomRange(.5, 1)),
 						scale("trail", "dash", v("star")),
 						sum("pos", "center", "trail"),
-						new Bullet(YHDanmaku.Bullet.STAR, "*", Selection.RANDOM, ZERO, n(80), "pos", "vel", "zero"))));
+						shot(YHDanmaku.Bullet.STAR, new ColorProvider.RandomChoice(
+								Arrays.stream(DyeColor.values()).map(DanmakuColor::of).toList()), 80, "pos"))));
 	}
 
 	private static Track earth() {
@@ -108,13 +123,13 @@ final class MarisaTracks {
 		var spread = mul(new RandomRange(-15, 15), choose(ultimate, 2, 1));
 		var speedScale = scaleWithHealth ? choose(check("health_fraction", "<=", .1), .5, 1) : ONE;
 		var speed = mul(mul(new RandomRange(2, 3), speedScale), choose(ultimate, .5, 1));
-		var yellow = new Bullet(YHDanmaku.Bullet.SPARK, "yellow", Selection.INDEX, ZERO, n(40), "center", "vel", "zero");
+		var yellow = shot(YHDanmaku.Bullet.SPARK, ColorProvider.constant(DyeColor.YELLOW), 40, "center");
 		return new SequenceAction(List.of(
 				repeat(20, "star",
 						scale("along", direction, add(mul(v("star"), n(1.4)), n(2))),
 						sum("pos", "center", "along"),
 						op("vel", ROTATE, direction, spread, spread, speed),
-						new Bullet(YHDanmaku.Bullet.STAR, "white", Selection.INDEX, ZERO, n(40), "pos", "vel", "zero")),
+						shot(YHDanmaku.Bullet.STAR, ColorProvider.constant(DyeColor.WHITE), 40, "pos")),
 				// Consume the same three random samples even when the yellow projectile is suppressed.
 				repeat(10, "spark",
 						op("vel", ROTATE, direction, new RandomRange(-60, 60), new RandomRange(-60, 60),

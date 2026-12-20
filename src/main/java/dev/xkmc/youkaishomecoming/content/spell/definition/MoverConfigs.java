@@ -6,6 +6,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.DanmakuHelper;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.TrackContext;
 import dev.xkmc.youkaishomecoming.content.spell.mover.*;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.phys.Vec3;
@@ -26,27 +27,24 @@ public class MoverConfigs {
 	static {
 		register("acceleration", AccelerationConfig.CODEC, AccelerationConfig.class);
 		register("deceleration", DecelerationConfig.CODEC, DecelerationConfig.class);
-		register("rotate", RotateConfig.CODEC, RotateConfig.class);
-		register("polar", PolarMoverConfig.CODEC, PolarMoverConfig.class);
 		register("composite", CompositeMoverConfig.CODEC, CompositeMoverConfig.class);
 		register("layered", LayeredMoverConfig.CODEC, LayeredMoverConfig.class);
 		register("zero", ZeroMoverConfig.CODEC, ZeroMoverConfig.class);
 		register("bezier", BezierMoverConfig.CODEC, BezierMoverConfig.class);
-		register("multi_bezier", MultiBezierMoverConfig.CODEC, MultiBezierMoverConfig.class);
 		register("spline", SplineMoverConfig.CODEC, SplineMoverConfig.class);
 		register("formula", FormulaMoverConfig.CODEC, FormulaMoverConfig.class);
 		register("attached", AttachedMoverConfig.CODEC, AttachedMoverConfig.class);
-		register("attached_free_rot", AttachedFreeRotMoverConfig.CODEC, AttachedFreeRotMoverConfig.class);
-		register("fixed_dir", FixedDirMoverConfig.CODEC, FixedDirMoverConfig.class);
 		register("orbital", OrbitalMoverConfig.CODEC, OrbitalMoverConfig.class);
-		register("translate", TranslateMoverConfig.CODEC, TranslateMoverConfig.class);
 		register("tracing", TracingConfig.CODEC, TracingConfig.class);
-		register("homing", HomingMoverConfig.CODEC, HomingMoverConfig.class);
 	}
 
 	public static void register(String id, Codec<? extends MoverConfig> codec, Class<? extends MoverConfig> clazz) {
 		REGISTRY.put(id, codec);
 		CLASS_TO_TYPE.put(clazz, id);
+	}
+
+	static boolean knownType(String type) {
+		return REGISTRY.containsKey(type);
 	}
 
 	private static String getType(MoverConfig config) {
@@ -60,7 +58,7 @@ public class MoverConfigs {
 	 * or null if the type is not registered.
 	 */
 	public static String getTypeId(MoverConfig config) {
-		return CLASS_TO_TYPE.get(config.getClass());
+		return CLASS_TO_TYPE.get(config.motion().getClass());
 	}
 
 	private static final Pattern FORMULA_VARIABLE = Pattern.compile("\\$([A-Za-z_][A-Za-z0-9_]*)");
@@ -117,8 +115,19 @@ public class MoverConfigs {
 			Optional<NumberProvider> terminalVx,
 			Optional<NumberProvider> terminalVy,
 			Optional<NumberProvider> terminalVz,
-			Optional<String> space
+			Optional<String> space,
+			Optional<String> vector
 	) implements MoverConfig {
+		public AccelerationConfig(NumberProvider x, NumberProvider y, NumberProvider z,
+				Optional<NumberProvider> terminalVx, Optional<NumberProvider> terminalVy,
+				Optional<NumberProvider> terminalVz, Optional<String> space) {
+			this(x, y, z, terminalVx, terminalVy, terminalVz, space, Optional.empty());
+		}
+
+		public AccelerationConfig withVector(String name) {
+			return new AccelerationConfig(x, y, z, terminalVx, terminalVy, terminalVz, space, Optional.of(name));
+		}
+
 		/** Normalize malformed/legacy editor payloads before they reach a mover. */
 		public AccelerationConfig {
 			x = x == null ? NumberProvider.constant(0) : x;
@@ -128,6 +137,7 @@ public class MoverConfigs {
 			terminalVy = terminalVy == null ? Optional.empty() : terminalVy;
 			terminalVz = terminalVz == null ? Optional.empty() : terminalVz;
 			space = space == null ? Optional.empty() : space.filter(s -> !s.isBlank());
+			vector = vector == null ? Optional.empty() : vector.filter(s -> !s.isBlank());
 		}
 
 		public static final Codec<AccelerationConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -137,7 +147,8 @@ public class MoverConfigs {
 				NumberProvider.CODEC.optionalFieldOf("terminal_vx").forGetter(AccelerationConfig::terminalVx),
 				NumberProvider.CODEC.optionalFieldOf("terminal_vy").forGetter(AccelerationConfig::terminalVy),
 				NumberProvider.CODEC.optionalFieldOf("terminal_vz").forGetter(AccelerationConfig::terminalVz),
-				Codec.STRING.optionalFieldOf("space").forGetter(AccelerationConfig::space)
+				Codec.STRING.optionalFieldOf("space").forGetter(AccelerationConfig::space),
+				Codec.STRING.optionalFieldOf("vector").forGetter(AccelerationConfig::vector)
 		).apply(i, AccelerationConfig::new));
 
 		public AccelerationConfig(NumberProvider x, NumberProvider y, NumberProvider z) {
@@ -156,10 +167,16 @@ public class MoverConfigs {
 
 		@Override
 		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			double ax = getNumber(x, ctx);
-			double ay = getNumber(y, ctx);
-			double az = getNumber(z, ctx);
-			Vec3 rawAcc = new Vec3(ax, ay, az);
+			Vec3 rawAcc;
+			if (vector.isPresent()) {
+				rawAcc = ctx instanceof TrackContext track ? track.vector(vector.get()) : Vec3.ZERO;
+				// Preserve the original analytic trajectory and floating-point order.
+				if (!"local".equalsIgnoreCase(space.orElse("world"))
+						&& terminalVx.isEmpty() && terminalVy.isEmpty() && terminalVz.isEmpty())
+					return new RectMover(origin, velocity, rawAcc);
+			} else {
+				rawAcc = new Vec3(getNumber(x, ctx), getNumber(y, ctx), getNumber(z, ctx));
+			}
 
 			Double tvx = terminalVx.map(p -> getNumber(p, ctx)).orElse(null);
 			Double tvy = terminalVy.map(p -> getNumber(p, ctx)).orElse(null);
@@ -206,96 +223,6 @@ public class MoverConfigs {
 		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
 			Vec3 acc = velocity.scale(-getNumber(factor, ctx));
 			return new RectMover(origin, velocity, acc);
-		}
-	}
-
-	/**
-	 * Makes the projectile rotate in place (creates RotateMover).
-	 * JSON: {"type": "rotate", "degrees_per_tick": 5.0}
-	 */
-	public record RotateConfig(NumberProvider degreesPerTick) implements MoverConfig {
-		public static final Codec<RotateConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.fieldOf("degrees_per_tick").forGetter(RotateConfig::degreesPerTick)
-		).apply(i, RotateConfig::new));
-
-		public RotateConfig(double degreesPerTick) {
-			this(NumberProvider.constant(degreesPerTick));
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return new RotateMover(velocity.normalize(), getNumber(degreesPerTick, null));
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			return new RotateMover(velocity.normalize(), getNumber(degreesPerTick, ctx));
-		}
-	}
-
-	/**
-	 * Polar coordinate motion: combines rectangular (p + v*t + a*t^2/2) and polar (radius + angle) components.
-	 * All angular values are in degrees. Creates PolarMover.
-	 * JSON: {"type": "polar", "radius": 5.0, "angular_speed": 10.0}
-	 */
-	public record PolarMoverConfig(
-			NumberProvider radius,
-			NumberProvider radialSpeed,
-			NumberProvider radialAccel,
-			NumberProvider initialAngle,
-			NumberProvider angularSpeed,
-			NumberProvider angularAccel
-	) implements MoverConfig {
-		public static final Codec<PolarMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.optionalFieldOf("radius", NumberProvider.constant(0)).forGetter(PolarMoverConfig::radius),
-				NumberProvider.CODEC.optionalFieldOf("radial_speed", NumberProvider.constant(0)).forGetter(PolarMoverConfig::radialSpeed),
-				NumberProvider.CODEC.optionalFieldOf("radial_accel", NumberProvider.constant(0)).forGetter(PolarMoverConfig::radialAccel),
-				NumberProvider.CODEC.optionalFieldOf("initial_angle", NumberProvider.constant(0)).forGetter(PolarMoverConfig::initialAngle),
-				NumberProvider.CODEC.optionalFieldOf("angular_speed", NumberProvider.constant(0)).forGetter(PolarMoverConfig::angularSpeed),
-				NumberProvider.CODEC.optionalFieldOf("angular_accel", NumberProvider.constant(0)).forGetter(PolarMoverConfig::angularAccel)
-		).apply(i, PolarMoverConfig::new));
-
-		public PolarMoverConfig(double radius, double radialSpeed, double radialAccel,
-								double initialAngle, double angularSpeed, double angularAccel) {
-			this(NumberProvider.constant(radius), NumberProvider.constant(radialSpeed), NumberProvider.constant(radialAccel),
-					NumberProvider.constant(initialAngle), NumberProvider.constant(angularSpeed), NumberProvider.constant(angularAccel));
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return create(origin, velocity, velocity);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection) {
-			return create(null, origin, velocity, baseDirection, Vec3.ZERO, Vec3.ZERO);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			// Rotation plane normal comes from baseDirection (shared by all projectiles).
-			// Forward direction (initial polar angle reference) comes from per-projectile velocity,
-			// projected onto the rotation plane to ensure orthogonality with normal.
-			Vec3 baseDir = baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize() : new Vec3(0, 0, 1);
-			Vec3 projDir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : baseDir;
-			var baseOri = DanmakuHelper.getOrientation(baseDir);
-			Vec3 normal = baseOri.normal();
-			// Project projDir onto the plane perpendicular to normal
-			Vec3 projOnPlane = projDir.subtract(normal.scale(projDir.dot(normal)));
-			if (projOnPlane.lengthSqr() < 1e-8) {
-				// projDir is parallel to normal — fall back to baseDir's forward
-				projOnPlane = baseOri.forward();
-			} else {
-				projOnPlane = projOnPlane.normalize();
-			}
-			var mover = new PolarMover(origin, Vec3.ZERO, Vec3.ZERO, normal, projOnPlane);
-			mover.radial(getNumber(radius, ctx), getNumber(radialSpeed, ctx), getNumber(radialAccel, ctx));
-			mover.angular(
-					Math.toRadians(getNumber(initialAngle, ctx)),
-					Math.toRadians(getNumber(angularSpeed, ctx)),
-					Math.toRadians(getNumber(angularAccel, ctx))
-			);
-			return mover;
 		}
 	}
 
@@ -369,75 +296,9 @@ public class MoverConfigs {
 	}
 
 	/**
-	 * Cubic Bezier curve mover. The projectile follows a cubic Bezier path.
-	 * Control points are relative offsets from origin, scaled by velocity direction.
-	 * JSON: {"type": "bezier", "cp1_forward": 5, "cp1_right": 3, "cp1_up": 0,
-	 *        "cp2_forward": 10, "cp2_right": -3, "cp2_up": 0,
-	 *        "end_forward": 15, "end_right": 0, "end_up": 0, "duration": 40}
-	 */
-	public record BezierMoverConfig(
-			NumberProvider cp1Forward, NumberProvider cp1Right, NumberProvider cp1Up,
-			NumberProvider cp2Forward, NumberProvider cp2Right, NumberProvider cp2Up,
-			NumberProvider endForward, NumberProvider endRight, NumberProvider endUp,
-			NumberProvider duration
-	) implements MoverConfig {
-		public static final Codec<BezierMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.optionalFieldOf("cp1_forward", NumberProvider.constant(5)).forGetter(BezierMoverConfig::cp1Forward),
-				NumberProvider.CODEC.optionalFieldOf("cp1_right", NumberProvider.constant(3)).forGetter(BezierMoverConfig::cp1Right),
-				NumberProvider.CODEC.optionalFieldOf("cp1_up", NumberProvider.constant(0)).forGetter(BezierMoverConfig::cp1Up),
-				NumberProvider.CODEC.optionalFieldOf("cp2_forward", NumberProvider.constant(10)).forGetter(BezierMoverConfig::cp2Forward),
-				NumberProvider.CODEC.optionalFieldOf("cp2_right", NumberProvider.constant(-3)).forGetter(BezierMoverConfig::cp2Right),
-				NumberProvider.CODEC.optionalFieldOf("cp2_up", NumberProvider.constant(0)).forGetter(BezierMoverConfig::cp2Up),
-				NumberProvider.CODEC.optionalFieldOf("end_forward", NumberProvider.constant(15)).forGetter(BezierMoverConfig::endForward),
-				NumberProvider.CODEC.optionalFieldOf("end_right", NumberProvider.constant(0)).forGetter(BezierMoverConfig::endRight),
-				NumberProvider.CODEC.optionalFieldOf("end_up", NumberProvider.constant(0)).forGetter(BezierMoverConfig::endUp),
-				NumberProvider.CODEC.optionalFieldOf("duration", NumberProvider.constant(40)).forGetter(BezierMoverConfig::duration)
-		).apply(i, BezierMoverConfig::new));
-
-		public BezierMoverConfig(double cp1Forward, double cp1Right, double cp1Up,
-								 double cp2Forward, double cp2Right, double cp2Up,
-								 double endForward, double endRight, double endUp,
-								 int duration) {
-			this(NumberProvider.constant(cp1Forward), NumberProvider.constant(cp1Right), NumberProvider.constant(cp1Up),
-					NumberProvider.constant(cp2Forward), NumberProvider.constant(cp2Right), NumberProvider.constant(cp2Up),
-					NumberProvider.constant(endForward), NumberProvider.constant(endRight), NumberProvider.constant(endUp),
-					NumberProvider.constant(duration));
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return create(null, origin, velocity, velocity, Vec3.ZERO, Vec3.ZERO);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			Vec3 dir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : new Vec3(0, 0, 1);
-			var ori = DanmakuHelper.getOrientation(dir);
-
-			// Build absolute control points from relative offsets
-			// forward = along velocity dir, right = ori.side(), up = ori.normal()
-			Vec3 cp1 = origin
-					.add(dir.scale(getNumber(cp1Forward, ctx)))
-					.add(ori.side().scale(getNumber(cp1Right, ctx)))
-					.add(ori.normal().scale(getNumber(cp1Up, ctx)));
-			Vec3 cp2 = origin
-					.add(dir.scale(getNumber(cp2Forward, ctx)))
-					.add(ori.side().scale(getNumber(cp2Right, ctx)))
-					.add(ori.normal().scale(getNumber(cp2Up, ctx)));
-			Vec3 end = origin
-					.add(dir.scale(getNumber(endForward, ctx)))
-					.add(ori.side().scale(getNumber(endRight, ctx)))
-					.add(ori.normal().scale(getNumber(endUp, ctx)));
-
-			return new dev.xkmc.youkaishomecoming.content.spell.mover.BezierMover(
-					origin, cp1, cp2, end, getTicks(duration, ctx));
-		}
-	}
-
-	/**
 	 * Layered (additive) motion: multiple movers run simultaneously and their displacements are summed.
 	 * Unlike composite which chains movers in time, layered applies all movers every tick.
-	 * JSON: {"type": "layered", "layers": [{"type": "acceleration", ...}, {"type": "polar", ...}]}
+	 * JSON: {"type": "layered", "layers": [{"type": "acceleration", ...}, {"type": "orbital", ...}]}
 	 */
 	public record LayeredMoverConfig(List<MoverConfig> layers) implements MoverConfig {
 		public static final Codec<LayeredMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -474,12 +335,21 @@ public class MoverConfigs {
 	}
 
 	/**
-	 * Multi-segment Bezier mover: chains multiple cubic Bezier curves end-to-end.
+	 * One or more cubic Bezier segments with automatic or explicit control points.
 	 * Each segment has its own control points (relative to origin/velocity direction) and duration.
 	 * The end point of segment N automatically becomes the start of segment N+1.
-	 * JSON: {"type": "multi_bezier", "segments": [{"cp1_forward": 5, ..., "duration": 40}, ...]}
+	 * JSON: {"type": "bezier", "segments": [{"end_forward": 15, "duration": 40}], "bend_up": 2}
 	 */
-	public record MultiBezierMoverConfig(List<BezierSegment> segments) implements MoverConfig {
+	public record BezierMoverConfig(List<BezierSegment> segments, boolean automatic,
+			NumberProvider bendRight, NumberProvider bendUp) implements MoverConfig {
+
+		public BezierMoverConfig(List<BezierSegment> segments) {
+			this(segments, false, NumberProvider.constant(0), NumberProvider.constant(0));
+		}
+
+		public BezierMoverConfig withSegments(List<BezierSegment> value) {
+			return new BezierMoverConfig(List.copyOf(value), automatic, bendRight, bendUp);
+		}
 
 		public record BezierSegment(
 				NumberProvider cp1Forward, NumberProvider cp1Right, NumberProvider cp1Up,
@@ -511,9 +381,14 @@ public class MoverConfigs {
 			}
 		}
 
-		public static final Codec<MultiBezierMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				BezierSegment.CODEC.listOf().fieldOf("segments").forGetter(MultiBezierMoverConfig::segments)
-		).apply(i, MultiBezierMoverConfig::new));
+		public static final Codec<BezierMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
+				BezierSegment.CODEC.listOf().comapFlatMap(list -> list.isEmpty()
+						? com.mojang.serialization.DataResult.error(() -> "Bezier path requires an endpoint")
+						: com.mojang.serialization.DataResult.success(list), list -> list).fieldOf("segments").forGetter(BezierMoverConfig::segments),
+				Codec.BOOL.optionalFieldOf("automatic", true).forGetter(BezierMoverConfig::automatic),
+				NumberProvider.CODEC.optionalFieldOf("bend_right", NumberProvider.constant(0)).forGetter(BezierMoverConfig::bendRight),
+				NumberProvider.CODEC.optionalFieldOf("bend_up", NumberProvider.constant(0)).forGetter(BezierMoverConfig::bendUp)
+		).apply(i, BezierMoverConfig::new));
 
 		@Override
 		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
@@ -529,14 +404,18 @@ public class MoverConfigs {
 			Vec3 currentStart = origin;
 
 			for (var seg : segments) {
-				Vec3 cp1 = currentStart
-						.add(dir.scale(getNumber(seg.cp1Forward, ctx)))
-						.add(ori.side().scale(getNumber(seg.cp1Right, ctx)))
-						.add(ori.normal().scale(getNumber(seg.cp1Up, ctx)));
-				Vec3 cp2 = currentStart
-						.add(dir.scale(getNumber(seg.cp2Forward, ctx)))
-						.add(ori.side().scale(getNumber(seg.cp2Right, ctx)))
-						.add(ori.normal().scale(getNumber(seg.cp2Up, ctx)));
+				// In automatic mode skip the hidden providers (including random draws).
+				Vec3 cp1 = currentStart, cp2 = currentStart;
+				if (!automatic) {
+					cp1 = currentStart
+							.add(dir.scale(getNumber(seg.cp1Forward, ctx)))
+							.add(ori.side().scale(getNumber(seg.cp1Right, ctx)))
+							.add(ori.normal().scale(getNumber(seg.cp1Up, ctx)));
+					cp2 = currentStart
+							.add(dir.scale(getNumber(seg.cp2Forward, ctx)))
+							.add(ori.side().scale(getNumber(seg.cp2Right, ctx)))
+							.add(ori.normal().scale(getNumber(seg.cp2Up, ctx)));
+				}
 				Vec3 end = currentStart
 						.add(dir.scale(getNumber(seg.endForward, ctx)))
 						.add(ori.side().scale(getNumber(seg.endRight, ctx)))
@@ -546,6 +425,12 @@ public class MoverConfigs {
 				currentStart = end; // Chain: next segment starts where this one ends
 			}
 
+			if (automatic && !moverSegments.isEmpty()) {
+				Vec3 bend = moverSegments.size() == 1
+						? ori.side().scale(getNumber(bendRight, ctx)).add(ori.normal().scale(getNumber(bendUp, ctx)))
+						: Vec3.ZERO;
+				MultiBezierMover.smooth(moverSegments, bend);
+			}
 			return new MultiBezierMover(moverSegments);
 		}
 	}
@@ -568,7 +453,10 @@ public class MoverConfigs {
 						}).collect(java.util.stream.Collectors.toList()),
 						// List<double[]> -> List<List<Double>>
 						arrays -> arrays.stream().map(a -> List.of(a[0], a[1], a[2])).collect(java.util.stream.Collectors.toList())
-				).fieldOf("waypoints").forGetter(SplineMoverConfig::waypoints),
+				).comapFlatMap(points -> points.size() < 2
+						? com.mojang.serialization.DataResult.error(() -> "Spline requires at least two points")
+						: com.mojang.serialization.DataResult.success(points), points -> points)
+						.fieldOf("waypoints").forGetter(SplineMoverConfig::waypoints),
 				NumberProvider.CODEC.optionalFieldOf("duration", NumberProvider.constant(60)).forGetter(SplineMoverConfig::duration),
 				Codec.BOOL.optionalFieldOf("closed", false).forGetter(SplineMoverConfig::closed)
 		).apply(i, SplineMoverConfig::new));
@@ -601,252 +489,135 @@ public class MoverConfigs {
 		}
 	}
 
-	/**
-	 * Formula mover: position defined by mathematical expressions for each axis.
-	 * Expressions can use 'tick' (or 't'), arithmetic operators, and math functions.
-	 * Axes are relative to the initial velocity direction: x=forward, y=right, z=up.
-	 * If speed > 0, the projectile also moves forward at that speed (blocks/tick) in addition to the formula offset.
-	 * JSON: {"type": "formula", "x": "tick * 0.3", "y": "3 * sin_rad(tick * 0.15)", "z": "3 * cos_rad(tick * 0.15)", "speed": 0.5}
-	 */
-	public record FormulaMoverConfig(String x, String y, String z, NumberProvider speed) implements MoverConfig {
+	/** Facing is orthogonal to the trajectory and is stored inline on any mover. */
+	public record FacingConfig(MoverConfig path, NumberProvider rate) implements MoverConfig {
+		@Override public Vec3 resolveTargetPos(SpellContext ctx, Vec3 origin) {
+			return path.resolveTargetPos(ctx, origin);
+		}
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
+			return create(null, origin, velocity, velocity, origin, origin);
+		}
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base) {
+			return create(null, origin, velocity, base, origin, origin);
+		}
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			return create(null, origin, velocity, base, target, caster);
+		}
+
+		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			return new FixedDirMover(path.create(ctx, origin, velocity, base, target, caster),
+					direction(velocity, base), getNumber(rate, ctx));
+		}
+	}
+
+	private static Vec3 direction(Vec3 preferred, Vec3 fallback) {
+		if (preferred != null && preferred.lengthSqr() > 1e-8) return preferred.normalize();
+		return fallback != null && fallback.lengthSqr() > 1e-8 ? fallback.normalize() : new Vec3(0, 0, 1);
+	}
+
+	public record AttachedMoverConfig(boolean followFacing) implements MoverConfig {
+		public static final Codec<AttachedMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.BOOL.optionalFieldOf("follow_facing", false).forGetter(AttachedMoverConfig::followFacing)
+		).apply(i, AttachedMoverConfig::new));
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
+			return followFacing ? new AttachedFreeRotMover() : new AttachedMover();
+		}
+	}
+
+	/** Cross-section, launch plane or horizontal plane. Formula offsets add to the numeric controls. */
+	public record OrbitalMoverConfig(String plane, NumberProvider angularSpeed, NumberProvider angularAccel,
+			NumberProvider initialAngle, String radius, NumberProvider radialSpeed, NumberProvider radialAccel,
+			NumberProvider axialSpeed, String drift) implements MoverConfig {
+		private static final Codec<String> EXPR = Codec.either(Codec.STRING, Codec.DOUBLE)
+				.xmap(value -> value.map(s -> s, MoverConfigs::formatFormulaNumber), Either::left);
+		public static final Codec<OrbitalMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
+				Codec.STRING.optionalFieldOf("plane", "cross").forGetter(OrbitalMoverConfig::plane),
+				NumberProvider.CODEC.optionalFieldOf("angular_speed", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::angularSpeed),
+				NumberProvider.CODEC.optionalFieldOf("angular_accel", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::angularAccel),
+				NumberProvider.CODEC.optionalFieldOf("initial_angle", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::initialAngle),
+				EXPR.optionalFieldOf("radius", "0").forGetter(OrbitalMoverConfig::radius),
+				NumberProvider.CODEC.optionalFieldOf("radial_speed", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::radialSpeed),
+				NumberProvider.CODEC.optionalFieldOf("radial_accel", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::radialAccel),
+				NumberProvider.CODEC.optionalFieldOf("axial_speed", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::axialSpeed),
+				EXPR.optionalFieldOf("drift", "0").forGetter(OrbitalMoverConfig::drift)
+		).apply(i, OrbitalMoverConfig::new));
+
+		public static OrbitalMoverConfig spiral() {
+			var zero = NumberProvider.constant(0);
+			return new OrbitalMoverConfig("cross", NumberProvider.constant(12), zero, zero, "0",
+					NumberProvider.constant(.04), zero, NumberProvider.constant(.3), "0");
+		}
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
+			return create(origin, velocity, velocity);
+		}
+
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base) {
+			return create(null, origin, velocity, base, origin, origin);
+		}
+
+		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			return new OrbitalMover(origin, direction(base, velocity), velocity, getNumber(angularSpeed, ctx),
+					bindFormula(radius, ctx), bindFormula(drift, ctx), plane, getNumber(initialAngle, ctx),
+					getNumber(angularAccel, ctx), getNumber(radialSpeed, ctx), getNumber(radialAccel, ctx), getNumber(axialSpeed, ctx));
+		}
+	}
+
+	/** Formula coordinates are independent of the shared drift direction. */
+	public record FormulaMoverConfig(String x, String y, String z, NumberProvider speed, String aim, String space) implements MoverConfig {
 		public static final Codec<FormulaMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
 				Codec.STRING.optionalFieldOf("x", "0").forGetter(FormulaMoverConfig::x),
 				Codec.STRING.optionalFieldOf("y", "0").forGetter(FormulaMoverConfig::y),
 				Codec.STRING.optionalFieldOf("z", "0").forGetter(FormulaMoverConfig::z),
-				NumberProvider.CODEC.optionalFieldOf("speed", NumberProvider.constant(0)).forGetter(FormulaMoverConfig::speed)
+				NumberProvider.CODEC.optionalFieldOf("speed", NumberProvider.constant(0)).forGetter(FormulaMoverConfig::speed),
+				Codec.STRING.optionalFieldOf("aim", "none").forGetter(FormulaMoverConfig::aim),
+				Codec.STRING.optionalFieldOf("space", "world").forGetter(FormulaMoverConfig::space)
 		).apply(i, FormulaMoverConfig::new));
 
-		public FormulaMoverConfig(String x, String y, String z, double speed) {
-			this(x, y, z, NumberProvider.constant(speed));
+		public static FormulaMoverConfig local(String forward, String right, String up, double driftSpeed) {
+			return new FormulaMoverConfig(forward, right, up, NumberProvider.constant(driftSpeed), "forward", "local");
 		}
 
-		/** Backwards-compatible constructor without speed. */
-		public FormulaMoverConfig(String x, String y, String z) {
-			this(x, y, z, NumberProvider.constant(0));
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity) {
 			return create(origin, velocity, velocity);
 		}
 
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection) {
-			Vec3 dir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : new Vec3(0, 0, 1);
-			var ori = DanmakuHelper.getOrientation(dir);
-			// Drift direction: use baseDirection (shared by all projectiles in the pattern)
-			Vec3 drift = baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize().scale(getNumber(speed, null)) : Vec3.ZERO;
-			return new dev.xkmc.youkaishomecoming.content.spell.mover.FormulaMover(
-					origin, dir, ori.side(), ori.normal(), x, y, z, drift);
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base) {
+			return create(null, origin, velocity, base, origin, origin);
 		}
 
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			Vec3 dir = velocity.lengthSqr() > 1e-8 ? velocity.normalize() : new Vec3(0, 0, 1);
-			var ori = DanmakuHelper.getOrientation(dir);
-			Vec3 drift = baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize().scale(getNumber(speed, ctx)) : Vec3.ZERO;
-			return new dev.xkmc.youkaishomecoming.content.spell.mover.FormulaMover(
-					origin, dir, ori.side(), ori.normal(),
-					bindFormula(x, ctx), bindFormula(y, ctx), bindFormula(z, ctx), drift);
-		}
-	}
-
-	/**
-	 * Attached: projectile locks to its owner entity's position each tick.
-	 * No parameters. Useful for shooter/laser bullets that should follow the caster.
-	 * Visual rotation comes from the projectile's own delta movement.
-	 * JSON: {"type": "attached"}
-	 */
-	public record AttachedMoverConfig() implements MoverConfig {
-		public static final Codec<AttachedMoverConfig> CODEC = Codec.unit(AttachedMoverConfig::new);
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return new AttachedMover();
-		}
-	}
-
-	/**
-	 * Attached + free rotation: like {@link AttachedMoverConfig} but the projectile's
-	 * visual rotation also tracks the owner's facing direction (uses ownerForward from MoverInfo).
-	 * JSON: {"type": "attached_free_rot"}
-	 */
-	public record AttachedFreeRotMoverConfig() implements MoverConfig {
-		public static final Codec<AttachedFreeRotMoverConfig> CODEC = Codec.unit(AttachedFreeRotMoverConfig::new);
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return new AttachedFreeRotMover();
-		}
-	}
-
-	/**
-	 * Fixed direction wrapper: runs an inner mover but locks the projectile's visual
-	 * rotation to its own launch direction. The launch direction is the final per-
-	 * projectile velocity after pattern angle/elevation offsets are applied.
-	 * The inner mover controls displacement; this wrapper only overrides rotation.
-	 * JSON: {"type": "fixed_dir", "inner": { ... mover ... }}
-	 */
-	public record FixedDirMoverConfig(MoverConfig inner) implements MoverConfig {
-		public static final Codec<FixedDirMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				MoverConfig.CODEC.fieldOf("inner").forGetter(FixedDirMoverConfig::inner)
-		).apply(i, FixedDirMoverConfig::new));
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return create(origin, velocity, velocity);
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			return create(null, origin, velocity, base, target, caster);
 		}
 
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection) {
-			Vec3 fixedDir = velocity.lengthSqr() > 1e-8 ? velocity.normalize()
-					: (baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize() : new Vec3(0, 0, 1));
-			return new FixedDirMover(inner.create(origin, velocity, baseDirection), fixedDir);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			Vec3 fixedDir = velocity.lengthSqr() > 1e-8 ? velocity.normalize()
-					: (baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize() : new Vec3(0, 0, 1));
-			return new FixedDirMover(inner.create(ctx, origin, velocity, baseDirection, targetPos, casterPos), fixedDir);
-		}
-	}
-
-	/**
-	 * Orbital mover: projectile orbits around the baseDirection axis with formula-driven radius.
-	 * The orbit plane is perpendicular to baseDirection. Each projectile's initial angle
-	 * is derived from its velocity direction projected onto the orbit plane, so CONE/RING
-	 * patterns naturally distribute projectiles around the orbit.
-	 * <p>
-	 * Use cases:
-	 * <ul>
-	 *   <li>Dragon pattern (龍紋弾): SPHERE + on_expiry CONE with orbital mover</li>
-	 *   <li>Any "ring of bullets orbiting an axis" effect</li>
-	 *   <li>Sin-pulsing radius creates breathing/contracting rings</li>
-	 * </ul>
-	 * JSON: {"type": "orbital", "angular_speed": 5.0, "radius": "3 * sin_rad(tick * 0.05)", "drift": "2 * sin_rad(tick * 0.03)"}
-	 */
-	public record OrbitalMoverConfig(NumberProvider angularSpeed, String radius, String drift) implements MoverConfig {
-		public static final Codec<OrbitalMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.optionalFieldOf("angular_speed", NumberProvider.constant(0)).forGetter(OrbitalMoverConfig::angularSpeed),
-				Codec.STRING.optionalFieldOf("radius", "1").forGetter(OrbitalMoverConfig::radius),
-				Codec.STRING.optionalFieldOf("drift", "0").forGetter(OrbitalMoverConfig::drift)
-		).apply(i, OrbitalMoverConfig::new));
-
-		public OrbitalMoverConfig(double angularSpeed, String radius, String drift) {
-			this(NumberProvider.constant(angularSpeed), radius, drift);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return create(origin, velocity, velocity);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection) {
-			// Orbit axis = baseDirection (shared by all projectiles in the pattern)
-			Vec3 axis = baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize() : new Vec3(0, 1, 0);
-			return new OrbitalMover(origin, axis, velocity, getNumber(angularSpeed, null), radius, drift);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			Vec3 axis = baseDirection.lengthSqr() > 1e-8 ? baseDirection.normalize() : new Vec3(0, 1, 0);
-			return new OrbitalMover(origin, axis, velocity, getNumber(angularSpeed, ctx), bindFormula(radius, ctx), bindFormula(drift, ctx));
-		}
-	}
-
-	/**
-	 * Translate mover: world-coordinate offset defined by formula expressions for each axis.
-	 * Unlike formula mover (which uses per-projectile local coordinates), translate operates
-	 * in absolute world space: X = east/west, Y = up/down, Z = south/north.
-	 * <p>
-	 * Supports extended variables: targetX/Y/Z, casterX/Y/Z, originX/Y/Z, tick.
-	 * Target and caster positions are snapshotted at bullet creation time.
-	 * <p>
-	 * For simple aiming at constant speed, use the {@code speed} + {@code aim} shorthand
-	 * instead of writing long normalization expressions:
-	 * <pre>
-	 *   {"type": "translate", "speed": 0.3, "aim": "target"}
-	 * </pre>
-	 * This pre-computes the normalized direction at creation time, avoiding long formula strings
-	 * that would bloat network packets.
-	 * <p>
-	 * {@code aim} modes: "target" (origin to target), "caster_to_target" (caster to target),
-	 * "forward" (pattern base direction), "velocity" (initial projectile velocity),
-	 * "fixed" (x/y/z as a fixed direction), "none" (use x/y/z formulas)
-	 * <p>
-	 * Formula {@code space} defaults to {@code world} (east/up/south). Set it to
-	 * {@code local} to use the launch frame (forward/right/up). The launch frame is
-	 * captured once after group rotation, so group {@code rot_y} (yaw) and
-	 * {@code rot_x} (pitch) change the plane at emission without changing it during flight.
-	 * <p>
-	 * JSON: {"type": "translate", "x": "tick * 0.1", "y": "0", "z": "0"}
-	 * JSON: {"type": "translate", "space": "local", "x": "0", "y": "2 * cos_deg(tick * 4)", "z": "2 * sin_deg(tick * 4)"}
-	 * JSON: {"type": "translate", "speed": 0.3, "aim": "target"}
-	 */
-	public record TranslateMoverConfig(String x, String y, String z, NumberProvider speed, String aim,
-										String space) implements MoverConfig {
-		public static final Codec<TranslateMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				Codec.STRING.optionalFieldOf("x", "0").forGetter(TranslateMoverConfig::x),
-				Codec.STRING.optionalFieldOf("y", "0").forGetter(TranslateMoverConfig::y),
-				Codec.STRING.optionalFieldOf("z", "0").forGetter(TranslateMoverConfig::z),
-				NumberProvider.CODEC.optionalFieldOf("speed", NumberProvider.constant(0)).forGetter(TranslateMoverConfig::speed),
-				Codec.STRING.optionalFieldOf("aim", "none").forGetter(TranslateMoverConfig::aim),
-				Codec.STRING.optionalFieldOf("space", "world").forGetter(TranslateMoverConfig::space)
-		).apply(i, TranslateMoverConfig::new));
-
-		public TranslateMoverConfig(String x, String y, String z, double speed, String aim) {
-			this(x, y, z, NumberProvider.constant(speed), aim, "world");
-		}
-
-		public TranslateMoverConfig(String x, String y, String z, double speed, String aim, String space) {
-			this(x, y, z, NumberProvider.constant(speed), aim, space);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			return createFormulaMover(origin, velocity, velocity, Vec3.ZERO, Vec3.ZERO);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection) {
-			return createFormulaMover(origin, velocity, baseDirection, Vec3.ZERO, Vec3.ZERO);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			double resolvedSpeed = getNumber(speed, null);
-			if (resolvedSpeed != 0 && !"none".equals(aim)) {
-				return new TranslateMover(origin, resolveAimDirection(null, origin, velocity, baseDirection, targetPos, casterPos), resolvedSpeed);
-			}
-			return createFormulaMover(origin, velocity, baseDirection, targetPos, casterPos);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			double resolvedSpeed = getNumber(speed, ctx);
-			if (resolvedSpeed != 0 && !"none".equals(aim)) {
-				return new TranslateMover(origin, resolveAimDirection(ctx, origin, velocity, baseDirection, targetPos, casterPos), resolvedSpeed);
+		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			Vec3 axis = "base".equals(space) ? direction(base, velocity) : direction(velocity, base);
+			Vec3 drift = switch (aim) {
+				case "forward" -> direction(base, velocity);
+				case "velocity" -> direction(velocity, base);
+				case "caster_to_target" -> target.subtract(caster).normalize();
+				case "target" -> target.subtract(origin).normalize();
+				default -> Vec3.ZERO;
+			};
+			if ("fixed".equals(aim)) {
+				var vector = new Vec3(component(x, ctx), component(y, ctx), component(z, ctx));
+				if (!"world".equals(space)) {
+					var frame = DanmakuHelper.getOrientation(axis);
+					vector = axis.scale(vector.x).add(frame.side().scale(vector.y)).add(frame.normal().scale(vector.z));
+				}
+				return new TranslateMover(origin, vector.normalize(), getNumber(speed, ctx));
 			}
 			return new TranslateMover(origin, bindFormula(x, ctx), bindFormula(y, ctx), bindFormula(z, ctx),
-					targetPos, casterPos, localDirection(velocity, baseDirection), isLocalSpace());
+					target, caster, axis, !"world".equals(space), "none".equals(aim) ? Vec3.ZERO : drift.scale(getNumber(speed, ctx)));
 		}
 
-		private TranslateMover createFormulaMover(Vec3 origin, Vec3 velocity, Vec3 baseDirection,
-											 Vec3 targetPos, Vec3 casterPos) {
-			return new TranslateMover(origin, x, y, z, targetPos, casterPos,
-					localDirection(velocity, baseDirection), isLocalSpace());
-		}
-
-		private boolean isLocalSpace() {
-			return "local".equalsIgnoreCase(space);
-		}
-
-		private static Vec3 localDirection(Vec3 velocity, Vec3 baseDirection) {
-			if (velocity != null && velocity.lengthSqr() > 1e-8) return velocity;
-			if (baseDirection != null && baseDirection.lengthSqr() > 1e-8) return baseDirection;
-			return new Vec3(0, 0, 1);
+		private static double component(String formula, SpellContext ctx) {
+			var expr = FormulaExpr.parse(bindFormula(formula, ctx));
+			return expr == null ? 0 : expr.eval(0);
 		}
 
 		@Override
@@ -862,28 +633,6 @@ public class MoverConfigs {
 			return ctx.holder().center().add(forward.normalize().scale(10));
 		}
 
-		private Vec3 resolveAimDirection(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection,
-										 Vec3 targetPos, Vec3 casterPos) {
-			Vec3 dir = switch (aim) {
-				case "forward", "base" -> baseDirection;
-				case "velocity" -> velocity;
-				case "fixed" -> fixedDirection(ctx);
-				case "caster_to_target" -> targetPos.subtract(casterPos);
-				case "target" -> targetPos.subtract(origin);
-				default -> targetPos.subtract(origin);
-			};
-			double len = dir.length();
-			return len > 1e-4 ? dir.scale(1.0 / len) : Vec3.ZERO;
-		}
-
-		private Vec3 fixedDirection(SpellContext ctx) {
-			return new Vec3(evalAtCreation(x, ctx), evalAtCreation(y, ctx), evalAtCreation(z, ctx));
-		}
-
-		private static double evalAtCreation(String formula, SpellContext ctx) {
-			var expr = FormulaExpr.parse(bindFormula(formula, ctx));
-			return expr == null ? 0 : expr.eval(0);
-		}
 	}
 
 	public record TracingConfig(NumberProvider speed, Optional<NumberProvider> turnRate, Optional<NumberProvider> delay,
@@ -930,53 +679,6 @@ public class MoverConfigs {
 			return new TracingMover.Steered(velocity, cruise, turnRate.map(value -> getNumber(value, ctx)).orElse(TracingMover.DEFAULT_TURN_RATE),
 					delay.map(value -> (int) Math.max(0, Math.min(Integer.MAX_VALUE, Math.round(getNumber(value, ctx))))).orElse(0),
 					target, origin, holder, retarget, offsetSpace, x, y, z);
-		}
-	}
-
-	/**
-	 * Experimental smooth homing movement toward the holder's live target.
-	 * Speed and turn rate are snapshotted from NumberProviders at projectile creation.
-	 * JSON: {"type":"homing","speed":0.45,"turn_rate":6,"delay":8}
-	 */
-	public record HomingMoverConfig(NumberProvider speed, NumberProvider turnRate, NumberProvider delay) implements MoverConfig {
-		public static final Codec<HomingMoverConfig> CODEC = RecordCodecBuilder.create(i -> i.group(
-				NumberProvider.CODEC.fieldOf("speed").forGetter(HomingMoverConfig::speed),
-				NumberProvider.CODEC.optionalFieldOf("turn_rate", NumberProvider.constant(6)).forGetter(HomingMoverConfig::turnRate),
-				NumberProvider.CODEC.optionalFieldOf("delay", NumberProvider.constant(0)).forGetter(HomingMoverConfig::delay)
-		).apply(i, HomingMoverConfig::new));
-
-		public HomingMoverConfig(double speed, double turnRate, int delay) {
-			this(NumberProvider.constant(speed), NumberProvider.constant(turnRate), NumberProvider.constant(delay));
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity) {
-			Vec3 dir = velocity.lengthSqr() > 1.0e-8 ? velocity.normalize() : new Vec3(0, 0, 1);
-			Vec3 targetPos = origin.add(dir.scale(GrazeHelper.SPELL_TARGET_RANGE));
-			return new HomingMover(velocity, getNumber(speed, null), getNumber(turnRate, null),
-					getTicks(delay, null), null, targetPos);
-		}
-
-		@Override
-		public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			return new HomingMover(velocity, getNumber(speed, null), getNumber(turnRate, null),
-					getTicks(delay, null), null, targetPos);
-		}
-
-		@Override
-		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection,
-								   Vec3 targetPos, Vec3 casterPos) {
-			return new HomingMover(velocity, getNumber(speed, ctx), getNumber(turnRate, ctx),
-					getTicks(delay, ctx), ctx.holder().targetEntity(), targetPos);
-		}
-
-		@Override
-		public Vec3 resolveTargetPos(SpellContext ctx, Vec3 originPos) {
-			Vec3 target = ctx.holder().target();
-			if (target != null) return target;
-			Vec3 forward = ctx.holder().forward();
-			if (forward.lengthSqr() <= 1.0e-8) forward = new Vec3(0, 0, 1);
-			return originPos.add(forward.normalize().scale(GrazeHelper.SPELL_TARGET_RANGE));
 		}
 	}
 

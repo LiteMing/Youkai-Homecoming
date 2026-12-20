@@ -32,6 +32,36 @@ public final class MultiBezierMover extends TargetPosMover {
 		}
 	}
 
+	/**
+	 * Fill the handles once at launch. The two sides of a join share a velocity,
+	 * so unequal segment durations do not create a speed jump. A stationary
+	 * segment stops both adjacent tangents rather than producing a loop.
+	 */
+	public static void smooth(List<Segment> path, Vec3 midpointOffset) {
+		if (path.isEmpty()) return;
+		var first = path.get(0);
+		if (path.size() == 1) {
+			// The two inner cubic weights sum to 3/4 at the midpoint.
+			var offset = midpointOffset.scale(4.0 / 3.0);
+			first.p1 = first.p0.lerp(first.p3, 1.0 / 3.0).add(offset);
+			first.p2 = first.p0.lerp(first.p3, 2.0 / 3.0).add(offset);
+			return;
+		}
+		first.p1 = first.p0.lerp(first.p3, 1.0 / 3.0);
+		for (int i = 1; i < path.size(); i++) {
+			var before = path.get(i - 1);
+			var after = path.get(i);
+			var velocity = after.p3.subtract(before.p0).scale(1.0 / ((double) before.duration + after.duration));
+			double limit = Math.min(before.p3.distanceTo(before.p0) / before.duration,
+					after.p3.distanceTo(after.p0) / after.duration);
+			if (velocity.lengthSqr() > limit * limit) velocity = velocity.normalize().scale(limit);
+			before.p2 = before.p3.subtract(velocity.scale(before.duration / 3.0));
+			after.p1 = after.p0.add(velocity.scale(after.duration / 3.0));
+		}
+		var last = path.get(path.size() - 1);
+		last.p2 = last.p0.lerp(last.p3, 2.0 / 3.0);
+	}
+
 	@Override
 	public Vec3 pos(MoverInfo info) {
 		return pos(info.tick());

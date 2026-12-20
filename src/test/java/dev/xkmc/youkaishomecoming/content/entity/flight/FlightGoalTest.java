@@ -710,7 +710,8 @@ public final class FlightGoalTest {
 				dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig.OriginMode.TARGET, zero, zero, zero, zero);
 		verifyTrack(!dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(shot.withOrigin(hiddenOrigin))
 				.contains(SpellCapability.ORIGIN_TARGET), "inactive pattern origin does not require target permission");
-		var triple = restored.withCount(NumberProvider.constant(3)).withSpeed(NumberProvider.constant(2))
+		var triple = restored.withLaunchVectors(java.util.Optional.of(new FireDanmakuAction.LaunchVectors("center", "forward")))
+				.withCount(NumberProvider.constant(3)).withSpeed(NumberProvider.constant(2))
 				.withOrigin(hiddenOrigin).withOuterCount(java.util.Optional.of(NumberProvider.constant(12)));
 		var triplePhase = new PhaseDefinition(id, List.of(), List.of(start, vortex.withBody(List.of(triple))),
 				List.of(), List.of(), List.of());
@@ -755,6 +756,7 @@ public final class FlightGoalTest {
 		verifyTrack(capabilities.contains(SpellCapability.LONG_LIFETIME) && capabilities.contains(SpellCapability.TARGET_COORDINATE),
 				"timing segments and vector direction are subject to permission checks");
 		for (var bad : List.of(List.<SpellAction>of(start), List.<SpellAction>of(vortex, vortex),
+				List.<SpellAction>of(start, vortex.withBody(List.of(edited))), // pos and vel are undefined here
 				List.<SpellAction>of(edited), List.<SpellAction>of(targetShot.withLaunchVectors(java.util.Optional.empty())),
 				List.<SpellAction>of(new TrackActions.End()), List.<SpellAction>of(new SpellActions.SequenceAction(List.of(vortex))))) {
 			var invalid = new PhaseDefinition(id, List.of(), bad, List.of(), List.of(), List.of());

@@ -155,6 +155,8 @@ def compileFlightControlTest = tasks.register('compileFlightControlTest', JavaCo
 def compileCertificationRuntimeTest = tasks.register('compileCertificationRuntimeTest', JavaCompile) {
     source files('src/test/java/dev/xkmc/youkaishomecoming/content/spell/SpellTestBootstrap.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/runtime/CertificationRuntimeTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/runtime/SpellWiringTest.java',
+            'src/test/java/dev/xkmc/youkaishomecoming/content/spell/preview/WiringEditorTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/spell/certification/CertificationStorageTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/content/item/danmaku/ProxyStartTest.java',
             'src/test/java/dev/xkmc/youkaishomecoming/compat/exposure/PendingPhotoCapturesTest.java')
@@ -171,6 +173,17 @@ tasks.register('runCertificationRuntimeTest', JavaExec) {
     classpath = files(compileCertificationRuntimeTest.flatMap { it.destinationDirectory }) +
             sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     mainClass = 'dev.xkmc.youkaishomecoming.content.spell.runtime.CertificationRuntimeTest'
+    maxHeapSize = '512m'
+}
+
+tasks.register('runSpellWiringTest', JavaExec) {
+    group = 'verification'
+    description = 'Check spell editor, trajectory, timing and callback contracts.'
+    dependsOn compileCertificationRuntimeTest
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    classpath = files(compileCertificationRuntimeTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.content.spell.runtime.SpellWiringTest'
     maxHeapSize = '512m'
 }
 

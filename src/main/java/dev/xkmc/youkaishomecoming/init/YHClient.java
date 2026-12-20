@@ -160,6 +160,7 @@ public class YHClient {
 		SpellTargetLockClient.registerKeyMappings(event);
 		CombatMouseMovementClient.registerKeyMappings(event);
 		CombatControlWheelOverlay.registerKeyMappings(event);
+		dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.registerKeyMappings(event);
 	}
 
 	@SubscribeEvent

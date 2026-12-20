@@ -131,7 +131,7 @@ public final class DanmakuClientState {
 		}).isEmpty();
 	}
 
-	static boolean hasActiveSpellOutput(GrazeCapability cap) {
+	public static boolean hasActiveSpellOutput(GrazeCapability cap) {
 		return cap.isPlayerSpellActive() || cap.getActiveNonSpellCardKey() != null;
 	}
 

@@ -1,6 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.client;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightCameraClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.MouseMovementMode;
@@ -88,7 +89,8 @@ public final class SpellTargetMarkerRenderer {
 		Matrix4f view = event.getPoseStack().last().pose();
 		Matrix4f projection = event.getProjectionMatrix();
 		float partialTick = event.getPartialTick();
-		boolean detached = event.getCamera().isDetached() || event.getCamera().getEntity() != mc.player;
+		boolean builtInCamera = CombatFlightCameraClient.isBuiltInCameraActive();
+		boolean detached = !builtInCamera && (event.getCamera().isDetached() || event.getCamera().getEntity() != mc.player);
 		reticleAim = detached
 				? SpellTargetMarkerProjection.projectAim(visualAimPoint(mc, partialTick).subtract(camera),
 						view, projection, width, height)

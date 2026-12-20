@@ -148,7 +148,9 @@ public class YoukaisHomecoming {
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.art.OpenCardPaintingToClient.class,
 					dev.xkmc.youkaishomecoming.content.spell.art.OpenCardPaintingToClient::new, NetworkDirection.PLAY_TO_CLIENT),
 			e -> e.create(dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer.class,
-					dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer::new, NetworkDirection.PLAY_TO_SERVER));
+					dev.xkmc.youkaishomecoming.content.spell.art.FinishCardPaintingToServer::new, NetworkDirection.PLAY_TO_SERVER),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightActionToServer.class, NetworkDirection.PLAY_TO_SERVER),
+			e -> e.create(dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightStateToClient.class, NetworkDirection.PLAY_TO_CLIENT));
 
 	public static final ConfigTypeEntry<SpellCircleConfig> SPELL = new ConfigTypeEntry<>(HANDLER, "spell_circle",
 			SpellCircleConfig.class);

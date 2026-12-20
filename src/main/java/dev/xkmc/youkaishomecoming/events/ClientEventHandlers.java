@@ -4,7 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.xkmc.l2damagetracker.contents.curios.AttrTooltip;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightCameraClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightClient;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
 import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
@@ -48,7 +50,60 @@ public class ClientEventHandlers {
 	}
 
 	private static float oTilt, tilt;
+	private static float combatFovBonus;
 	private static boolean beatenPoseForced;
+
+	@SubscribeEvent
+	public static void onRenderTick(TickEvent.RenderTickEvent event) {
+		if (event.phase == TickEvent.Phase.START) {
+			CombatFlightGlideClient.frame();
+		}
+	}
+
+	@SubscribeEvent
+	public static void onMouseButtonPre(InputEvent.MouseButton.Pre event) {
+		if (CombatFlightCameraClient.handleMouseButton(event.getButton(), event.getAction())) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
+		if (CombatFlightCameraClient.handleMouseScroll(event.getScrollDelta())) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onCameraAngles(net.minecraftforge.client.event.ViewportEvent.ComputeCameraAngles event) {
+		float rollTilt = CombatFlightGlideClient.getCameraRollTilt();
+		if (Math.abs(rollTilt) > 0.01f) {
+			event.setRoll(event.getRoll() + rollTilt);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onFovModifier(net.minecraftforge.client.event.ComputeFovModifierEvent event) {
+		if (!dev.xkmc.youkaishomecoming.init.data.YHModConfig.CLIENT.combatFlightSpeedFovEnabled.get()) {
+			combatFovBonus = 0.0f;
+			return;
+		}
+		float access = Minecraft.getInstance().options.fovEffectScale().get().floatValue();
+		float target = 0.0f;
+		if (event.getPlayer() instanceof net.minecraft.client.player.LocalPlayer lp
+				&& CombatFlightClient.isActiveInCombat(lp)) {
+			if (CombatFlightGlideClient.isBoosting()) {
+				target = dev.xkmc.youkaishomecoming.init.data.YHModConfig.CLIENT.combatFlightBoostFovBonus.get().floatValue() * access;
+			} else if (CombatFlightClient.isOmnidirectionalSprintActive(lp)) {
+				float desiredFloor = 1.0f + 0.15f * access;
+				target = Math.max(0.0f, desiredFloor - event.getNewFovModifier());
+			}
+		}
+		combatFovBonus = Mth.lerp(0.22f, combatFovBonus, target);
+		if (Math.abs(combatFovBonus) > 0.001f) {
+			event.setNewFovModifier(event.getNewFovModifier() + combatFovBonus);
+		}
+	}
 
 	@SubscribeEvent
 	public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -73,11 +128,21 @@ public class ClientEventHandlers {
 	}
 
 	@SubscribeEvent
+	public static void onRenderHand(net.minecraftforge.client.event.RenderHandEvent event) {
+		if (CombatFlightCameraClient.isDetachedCameraActive()) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent
 	public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
-		if (!event.isUseItem()) return;
 		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || mc.screen != null) return;
+		if ((event.isAttack() || event.isUseItem()) && CombatFlightCameraClient.isBuiltInCameraActive()) {
+			CombatFlightCameraClient.notifyCombatAim(mc.player);
+		}
+		if (!event.isUseItem()) return;
 		Player player = mc.player;
-		if (player == null || mc.screen != null) return;
 		if (!SpellTargetLockClient.isCombatActive(player, mc)) return;
 		var stack = player.getItemInHand(event.getHand());
 		if (GrazeHelper.isSpellStack(stack) || stack.getItem() instanceof ISpellItem) {
@@ -92,6 +157,7 @@ public class ClientEventHandlers {
 		CombatControlWheelOverlay.reset();
 		CombatFlightClient.reset();
 		CombatMouseMovementClient.reset();
+		combatFovBonus = 0.0f;
 		dev.xkmc.youkaishomecoming.content.capability.PvpDuelInviteClientState.clear();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmProjectileRenderBridge.clear();
 	}
@@ -126,6 +192,9 @@ public class ClientEventHandlers {
 
 	@SubscribeEvent
 	public static void onInput(MovementInputUpdateEvent event) {
+		if (event.getEntity() == Minecraft.getInstance().player) {
+			CombatFlightCameraClient.handlePanInput(event.getInput());
+		}
 		ClassicControlClient.applyMovement(event);
 		if (oTilt > 0.01) {
 			float t = oTilt;

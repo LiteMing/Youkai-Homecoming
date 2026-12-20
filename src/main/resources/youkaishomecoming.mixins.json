@@ -11,6 +11,7 @@
 		"CopyMealFunctionMixin",
 		"FrogAttackablesSensorMixin",
 		"ItemAccessor",
+
 		"PlayerMixin",
 
 		"ShootTongueMixin",
@@ -26,8 +27,13 @@
 		"effect.VillagerMixin"
 	],
 	"client": [
+		"client.CombatFlightCameraMixin",
 		"client.CombatFlightInputMixin",
 		"client.CombatFlightTravelMixin",
+		"client.CombatGlideRenderDispatcherMixin",
+		"client.CombatGlideRenderFlagMixin",
+		"client.CombatGlideRenderEntityPoseMixin",
+		"client.CombatPerspectiveKeyMixin",
 		"client.LivingEntityFallFlyAccessor",
 		"client.CombatMouseHandlerMixin",
 		"client.OculusSpellCircleCompositeMixin",

@@ -391,6 +391,15 @@ tasks.register('runSpellKeyInputTest', JavaExec) {
     systemProperty 'yh.test.spellKeyInputOnly', 'true'
 }
 
+tasks.register('runToggleKeyChordTest', JavaExec) {
+    group = 'verification'
+    description = 'Verify combat control key chords, 3D pitch flight, dynamic camera math, and F5 preset wheel without starting Minecraft.'
+    dependsOn compileSpellCombatEntryTest
+    classpath = files(compileSpellCombatEntryTest.flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + configurations.compileClasspath + configurations.testRuntimeClasspath
+    mainClass = 'dev.xkmc.youkaishomecoming.compat.stg.control.ToggleKeyChordTest'
+}
+
 tasks.register('runSpellPermissionHostTest', JavaExec) {
     group = 'verification'
     description = 'Verify integrated host defaults, vanilla LAN/OP permissions, and explicit overrides without starting Minecraft.'
@@ -486,6 +495,16 @@ tasks.named('compileJava', JavaCompile).configure {
 repositories {
     flatDir {
         dirs 'libs'
+    }
+    def dabrCompatJarRepo = findProperty("dabr_compat_jar")
+    if (dabrCompatJarRepo) {
+        def dabrCompatFileRepo = file(dabrCompatJarRepo)
+        if (dabrCompatFileRepo.exists()) {
+            flatDir {
+                name = 'dabrCompatDir'
+                dirs dabrCompatFileRepo.parentFile
+            }
+        }
     }
     mavenCentral()
     maven {
@@ -603,6 +622,23 @@ dependencies {
             }
         } else {
             logger.lifecycle("OpenYSM compat jar not found: ${openYsmCompatFile}")
+        }
+    }
+    def dabrCompatJar = findProperty("dabr_compat_jar")
+    if (dabrCompatJar) {
+        def dabrCompatFile = file(dabrCompatJar)
+        if (dabrCompatFile.exists()) {
+            def baseName = dabrCompatFile.name.replaceFirst(/\.jar$/, '')
+            def splitIdx = baseName.lastIndexOf('-')
+            if (splitIdx > 0) {
+                def artifactName = baseName.substring(0, splitIdx)
+                def artifactVersion = baseName.substring(splitIdx + 1)
+                runtimeOnly fg.deobf("local:${artifactName}:${artifactVersion}")
+            } else {
+                runtimeOnly fg.deobf("local:${baseName}:1.0")
+            }
+        } else {
+            logger.lifecycle("DABR compat jar not found: ${dabrCompatFile}")
         }
     }
     implementation fg.deobf("curse.maven:time-stop-clock-mod-690991:4733372")

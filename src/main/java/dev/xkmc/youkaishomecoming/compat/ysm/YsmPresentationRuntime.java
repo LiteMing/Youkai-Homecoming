@@ -22,7 +22,25 @@ import static dev.xkmc.youkaishomecoming.compat.ysm.YsmPresentationSignals.Trigg
 @Mod.EventBusSubscriber(modid = YoukaisHomecoming.MODID)
 public final class YsmPresentationRuntime {
 
+	private static final String COMBAT_GLIDE_OWNER = "youkaishomecoming:combat_glide";
+	private static final String COMBAT_GLIDE_CLIP = "elytra_fly";
+
 	private YsmPresentationRuntime() { }
+
+	/**
+	 * Drives external YSM models into/out of the native horizontal {@code elytra_fly} clip during
+	 * combat-flight boost/roll via OpenYSM's transient owned presentation API.
+	 * Overrides {@code player.main} through {@code player.cap}, so models whose custom controllers
+	 * omit a {@code fly -> elytra_fly} transition still enter the prone glide pose cleanly.
+	 */
+	public static void setCombatGlidePose(net.minecraft.server.level.ServerPlayer player, boolean active) {
+		if (player == null || player.level().isClientSide() || !YsmOpenYsmSupport.available()) return;
+		if (active) {
+			YsmPresentationRequests.play(player, COMBAT_GLIDE_CLIP, 0, COMBAT_GLIDE_OWNER);
+		} else {
+			YsmPresentationRequests.release(player, COMBAT_GLIDE_OWNER);
+		}
+	}
 
 	public static void tick(YsmRenderOverrideTarget target) {
 		if (!(target instanceof LivingEntity entity) || entity.level().isClientSide()) return;

@@ -2,6 +2,7 @@ package dev.xkmc.youkaishomecoming.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightCameraClient;
 import dev.xkmc.youkaishomecoming.compat.stg.control.CombatMouseMovementClient;
 import dev.xkmc.youkaishomecoming.content.client.CombatControlWheelOverlay;
 import net.minecraft.client.MouseHandler;
@@ -21,6 +22,9 @@ public abstract class CombatMouseHandlerMixin {
 			return;
 		}
 		if (CombatMouseMovementClient.handleMouseDelta(player, yawDelta, pitchDelta)) {
+			return;
+		}
+		if (CombatFlightCameraClient.handleMouseDelta(player, yawDelta, pitchDelta)) {
 			return;
 		}
 		original.call(player, yawDelta, pitchDelta);

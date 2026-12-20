@@ -21,9 +21,26 @@ import rip.ysm.api.entity.EntityModelBindingAPI;
 public final class YSMClientCompat {
     private static int delegatedRenderDepth;
     private static boolean registered;
+    private static boolean guiContextResolved;
+    private static java.lang.reflect.Method guiContextIsGui;
     private YSMClientCompat() { }
     public static boolean isLoaded() { return YsmOpenYsmSupport.available(); }
     public static boolean isDelegatingRender() { return delegatedRenderDepth > 0; }
+    public static boolean isGuiRenderContext() {
+        if (!isLoaded()) return false;
+        if (!guiContextResolved) {
+            guiContextResolved = true;
+            try {
+                Class<?> ctx = Class.forName("rip.ysm.api.client.PresentationRenderContext");
+                guiContextIsGui = ctx.getMethod("isGui");
+            } catch (ClassNotFoundException | NoSuchMethodException | LinkageError ignored) {
+                guiContextIsGui = null;
+            }
+        }
+        if (guiContextIsGui == null) return false;
+        try { return Boolean.TRUE.equals(guiContextIsGui.invoke(null)); }
+        catch (ReflectiveOperationException | LinkageError ignored) { return false; }
+    }
     public static void register() {
         if (registered || !isLoaded()) return;
         registered = true;
@@ -87,6 +104,16 @@ public final class YSMClientCompat {
                     merged.putAll(preset.parameters());
                     parameters = merged;
                 }
+            }
+            if (living instanceof net.minecraft.world.entity.player.Player player
+                    && !isGuiRenderContext()
+                    && dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.isVisualGlideActive(player)) {
+                var merged = new java.util.LinkedHashMap<>(parameters);
+                merged.put("v.yh_combat_glide", 1.0f);
+                merged.put("v.yh_combat_boost", dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.isBoosting() ? 1.0f : 0.0f);
+                merged.put("v.yh_combat_roll", dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.isRolling() ? 1.0f : 0.0f);
+                merged.put("v.yh_combat_roll_angle", dev.xkmc.youkaishomecoming.compat.stg.control.CombatFlightGlideClient.getRollAngleDegrees());
+                parameters = merged;
             }
             return new rip.ysm.api.PresentationSignalAPI.Snapshot(states, events, parameters,
                     new rip.ysm.api.PresentationSignalAPI.Constraints(protectedBody, resting));

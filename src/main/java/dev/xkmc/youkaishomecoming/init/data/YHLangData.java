@@ -162,7 +162,7 @@ public enum YHLangData {
 	COMBAT_STATUS_CLASSIC_MOUSE_H("message.combat_control.status.classic_mouse_h", "Classic · Horizontal [Mouse]", 0, ChatFormatting.AQUA),
 	COMBAT_STATUS_CLASSIC_MOUSE_V("message.combat_control.status.classic_mouse_v", "Classic · Vertical [Mouse]", 0, ChatFormatting.GOLD),
 	COMBAT_WHEEL_MODERN("message.combat_wheel.modern", "First Person", 0, null),
-	COMBAT_WHEEL_DEFAULT_CAMERA("message.combat_wheel.default_camera", "Default First Person", 0, null),
+	COMBAT_WHEEL_DEFAULT_CAMERA("message.combat_wheel.default_camera", "Dynamic 3rd Person", 0, null),
 	COMBAT_WHEEL_CLASSIC_H("message.combat_wheel.classic_h", "Overhead", 0, null),
 	COMBAT_WHEEL_CLASSIC_V("message.combat_wheel.classic_v", "Chase View", 0, null),
 	COMBAT_WHEEL_MOUSE_LOOK("message.combat_wheel.mouse_look", "Mouse Look", 0, null),

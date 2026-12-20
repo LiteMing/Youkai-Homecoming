@@ -2717,7 +2717,7 @@ public class MigratedSpellCards {
 						NumberProvider.constant(90), new NumberProviders.RandomRange(0, 360),
 						new AimMode.AimModes.CasterFacing(),
 						OriginConfig.caster(),
-						Optional.<MoverConfig>empty(), 0, 0, 0, Optional.<Double>empty(), Optional.<Double>empty(), Optional.of(DanmakuDamageType.ABYSSAL))));
+						Optional.<MoverConfig>empty(), 20, 20, 20, Optional.<Double>empty(), Optional.<Double>empty(), Optional.of(DanmakuDamageType.ABYSSAL))));
 		var laserShooterBlue = new SpawnShooterAction(
 				40, 0, 120,
 				OriginConfig.caster(),
@@ -2730,7 +2730,7 @@ public class MigratedSpellCards {
 						NumberProvider.constant(90), new NumberProviders.RandomRange(0, 360),
 						new AimMode.AimModes.CasterFacing(),
 						OriginConfig.caster(),
-						Optional.<MoverConfig>empty(), 0, 0, 0, Optional.<Double>empty(), Optional.<Double>empty(), Optional.of(DanmakuDamageType.ABYSSAL))));
+						Optional.<MoverConfig>empty(), 20, 20, 20, Optional.<Double>empty(), Optional.<Double>empty(), Optional.of(DanmakuDamageType.ABYSSAL))));
 		SpellAction spiralLasers = new SpellActions.SequenceAction(List.of(
 				laserShooterRed, laserShooterBlue,
 				new DelayAction(20, List.of(shootGroupRed)),

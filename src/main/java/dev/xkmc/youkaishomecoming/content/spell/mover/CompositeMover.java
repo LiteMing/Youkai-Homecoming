@@ -23,7 +23,13 @@ public class CompositeMover extends TargetPosMover {
 	@SerialClass.SerialField
 	private int total = 0;
 
-	public CompositeMover() {
+	@SerialClass.SerialField
+	private Vec3 origin;
+
+	public CompositeMover() {}
+
+	public CompositeMover(Vec3 origin) {
+		this.origin = origin;
 	}
 
 	public CompositeMover add(int duration, DanmakuMover mover) {
@@ -42,7 +48,7 @@ public class CompositeMover extends TargetPosMover {
 	@Override
 	public void prepare(MoverOwner owner, int tick) {
 		for (int i = 0; i < list.size(); i++) {
-			if (i + 1 == list.size() || tick < list.get(i + 1).startTick) {
+			if (i + 1 == list.size() || tick <= list.get(i + 1).startTick) {
 				Entry entry = list.get(i);
 				entry.mover.prepare(owner, tick - entry.startTick);
 				return;
@@ -52,60 +58,49 @@ public class CompositeMover extends TargetPosMover {
 
 	@Override
 	public Vec3 pos(MoverInfo info) {
-		if (list.isEmpty()) return info.prevPos();
-
-		int tick = info.tick();
-		Vec3 currentBase = null;
-
+		// Tick d completes the d-th step. The following segment takes its first step at d + 1.
+		Vec3 base = null;
 		for (int i = 0; i < list.size(); i++) {
 			Entry entry = list.get(i);
 			var path = FixedDirMover.pathOf(entry.mover);
-			int nextStart = (i + 1 < list.size()) ? list.get(i + 1).startTick : Integer.MAX_VALUE;
-
-			if (tick < nextStart) {
-				// 当前活跃分段
-				int localTick = tick - entry.startTick;
-				MoverInfo localInfo = new MoverInfo(localTick, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo());
-
-				Vec3 segPos;
-				if (path instanceof TargetPosMover tpm) {
-					segPos = tpm.pos(localInfo);
-				} else {
-					ProjectileMovement pm = path.move(localInfo);
-					segPos = info.prevPos().add(pm.vec());
+			int age = info.tick() - entry.startTick;
+			boolean active = i + 1 == list.size() || age <= entry.duration;
+			int local = active ? age : entry.duration;
+			if (path instanceof TargetPosMover absolute) {
+				Vec3 point = absolute.pos(new MoverInfo(local, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
+				if (base == null) base = point;
+				else {
+					Vec3 start = absolute.pos(new MoverInfo(0, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
+					base = base.add(point.subtract(start));
 				}
-
-				if (currentBase != null && path instanceof TargetPosMover tpm) {
-					// 继承前置分段累积位移
-					Vec3 initialPos = tpm.pos(new MoverInfo(0, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
-					return currentBase.add(segPos.subtract(initialPos));
-				}
-				return segPos;
+			} else if (path instanceof ZeroMover) {
+				// A stop holds this path's endpoint, never the sum of its sibling layers.
+				if (base == null) base = origin == null ? info.prevPos() : origin;
 			} else {
-				// 累积前置分段的终点绝对位置
-				MoverInfo endInfo = new MoverInfo(entry.duration, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo());
-				Vec3 segEndPos;
-				if (path instanceof TargetPosMover tpm) {
-					segEndPos = tpm.pos(endInfo);
-					if (currentBase != null) {
-						Vec3 initialPos = tpm.pos(new MoverInfo(0, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
-						currentBase = currentBase.add(segEndPos.subtract(initialPos));
-					} else {
-						currentBase = segEndPos;
+				// Live steering cannot be reconstructed by sampling a past tick. Persist its
+				// last actual position and make repeat samples in the same tick idempotent.
+				if (base == null) base = origin == null ? info.prevPos() : origin;
+				if (local > 0) {
+					if (active && local > entry.sampleTick) {
+						var step = path.move(new MoverInfo(local, info.prevPos(), info.prevVel(), info.self(), info.ownerInfo()));
+						// Steering sees world coordinates. Accumulate its displacement in this
+						// segment's frame so an outer segment's offset is applied exactly once.
+						Vec3 previous = entry.sampleTick == 0 ? base : entry.endpoint;
+						entry.endpoint = previous.add(step.vec());
+						entry.sampleTick = local;
 					}
-				} else {
-					// 非 TargetPosMover 保持原有相对基准
+					if (entry.sampleTick > 0) base = entry.endpoint;
 				}
 			}
+			if (active) return base;
 		}
-
 		return info.prevPos();
 	}
 
 	Vec3 overrideAt(int tick) {
 		for (int i = list.size() - 1; i >= 0; i--) {
 			var entry = list.get(i);
-			if (tick >= entry.startTick) return FixedDirMover.overrideAt(entry.mover, tick - entry.startTick);
+			if (i == 0 || tick > entry.startTick) return FixedDirMover.overrideAt(entry.mover, tick - entry.startTick);
 		}
 		return null;
 	}
@@ -135,6 +130,10 @@ public class CompositeMover extends TargetPosMover {
 		public int duration;
 		@SerialClass.SerialField
 		public DanmakuMover mover;
+		@SerialClass.SerialField
+		public Vec3 endpoint = Vec3.ZERO;
+		@SerialClass.SerialField
+		public int sampleTick;
 
 		@Deprecated
 		public Entry() {

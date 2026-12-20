@@ -248,6 +248,7 @@ public record FireDanmakuAction(
 
 	@Override
 	public void execute(SpellContext ctx) {
+		if (mover.isPresent() && mover.get().missingVector(ctx)) return;
 		CardHolder holder = ctx.holder();
 		int life = (int) lifetime.get(ctx);
 		if (launchVectors.isPresent()) {
@@ -255,6 +256,7 @@ public record FireDanmakuAction(
 			// The track already computed the full velocity, including its magnitude.
 			// Do not re-aim, normalise or apply difficulty a second time.
 			var launch = launchVectors.get();
+			if (!track.hasVector(launch.position()) || !track.hasVector(launch.velocity())) return;
 			Vec3 pos = track.vector(launch.position());
 			Vec3 velocity = track.vector(launch.velocity()).scale(speed.get(ctx));
 			int shots = (int) count.get(ctx);
@@ -290,7 +292,7 @@ public record FireDanmakuAction(
 		// regardless of whether the bullet is the Cross/"custom" class.
 		ysmProjectile.filter(YsmProjectileConfig::enabled).ifPresent(danmaku::configureYsmProjectile);
 		danmaku.setCallbackSourceMetadata(resolvedSize, resolvedSpread, life, resolvedColor);
-		danmaku.setPos(originPos);
+		Vec3 spawn = originPos;
 		// Apply per-action damage type override
 		if (damageType.isPresent()) {
 			danmaku.damageTypeOverride = damageType.get();
@@ -301,7 +303,9 @@ public record FireDanmakuAction(
 			MoverConfig moverConfig = mover.get();
 			Vec3 targetPos = moverConfig.resolveTargetPos(ctx, originPos);
 			danmaku.mover = moverConfig.create(ctx, originPos, dir, baseDir, targetPos, casterPos);
+			spawn = MoverConfig.spawnPosition(danmaku.mover, originPos, dir);
 		}
+		danmaku.setPos(spawn);
 		if (onExpiry.isPresent()) {
 			var expiryAction = new DataDrivenTrailAction(onExpiry.get(), ctx);
 			expiryAction.setup(holder);

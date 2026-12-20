@@ -357,6 +357,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 				++sp.tickCount;
 				sp.tick();
 				if (!sp.isValid()) {
+					// The last active tick can also be the expiry tick (including lifetime 1).
+					if (targetCollisionsEnabled && sp instanceof YHBaseLaserEntity beam && beam.isFinalFlightTick())
+						detectProjectileHits(sp);
 					// Manually trigger trail actions (terminate() only runs on ServerLevel)
 					if (!sp.isErased() && e instanceof ItemDanmakuEntity danmaku && danmaku.afterExpiry != null) {
 						Vec3 pos = danmaku.position();
@@ -401,39 +404,7 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 		for (int i = 0, size = localEntities.size(); i < size; i++) {
 			Entity entity = localEntities.get(i);
 			if (!(entity instanceof SimplifiedProjectile projectile) || projectile.tickCount <= 0) continue;
-			List<PreviewHit> hits = new ArrayList<>(2);
-			// Match the live projectile path: a pass-through projectile must not
-			// spend time searching for a clipped endpoint.  This is especially
-			// important for lasers with the default CONTINUE behavior and no hook.
-			java.util.Optional<PreviewHit> blockHit = shouldProbeBlock(projectile)
-					? findTargetHit(projectile, getBlockTargetCollisionBox(), PreviewTarget.HitType.BLOCK)
-					: java.util.Optional.empty();
-			if (projectile instanceof YHBaseLaserEntity laser) {
-				laser.earlyTerminate = blockHit.map(hit -> Math.sqrt(hit.distanceSqr())).orElse(-1.0);
-			}
-			if (!entityHitProjectiles.contains(projectile)) {
-				findTargetHit(projectile, getEntityTargetCollisionBox(), PreviewTarget.HitType.ENTITY)
-						.ifPresent(hits::add);
-			}
-			if (blockHit.isPresent()) {
-				PreviewHit bh = blockHit.get();
-				BlockContactState contact = blockContactStates.get(projectile);
-				// Debounce block hit on the same contact surface within the same tick / recent contact
-				boolean isSameContact = contact != null && contact.lastHitTick == projectile.tickCount && contact.lastNormal.dot(bh.normal()) > 0.9;
-				if (!isSameContact) {
-					hits.add(bh);
-				}
-			}
-			hits.sort(java.util.Comparator.comparingDouble(PreviewHit::distanceSqr));
-			for (PreviewHit hit : hits) {
-				if (!projectile.isValid()) break;
-				if (hit.type() == PreviewTarget.HitType.ENTITY) {
-					entityHitProjectiles.add(projectile);
-				} else {
-					blockContactStates.put(projectile, new BlockContactState(projectile.tickCount, hit.normal()));
-				}
-				handlePreviewTargetHit(projectile, hit);
-			}
+			detectProjectileHits(projectile);
 		}
 		localEntities.removeIf(entity -> {
 			if (entity instanceof SimplifiedProjectile projectile && !projectile.isValid()) {
@@ -442,6 +413,42 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 			}
 			return false;
 		});
+	}
+
+	private void detectProjectileHits(SimplifiedProjectile projectile) {
+		List<PreviewHit> hits = new ArrayList<>(2);
+		// Match the live projectile path: a pass-through projectile must not
+		// spend time searching for a clipped endpoint.  This is especially
+		// important for lasers with the default CONTINUE behavior and no hook.
+		java.util.Optional<PreviewHit> blockHit = shouldProbeBlock(projectile)
+				? findTargetHit(projectile, getBlockTargetCollisionBox(), PreviewTarget.HitType.BLOCK)
+				: java.util.Optional.empty();
+		if (projectile instanceof YHBaseLaserEntity laser) {
+			laser.earlyTerminate = blockHit.map(hit -> Math.sqrt(hit.distanceSqr())).orElse(-1.0);
+		}
+		if (!entityHitProjectiles.contains(projectile)) {
+			findTargetHit(projectile, getEntityTargetCollisionBox(), PreviewTarget.HitType.ENTITY)
+					.ifPresent(hits::add);
+		}
+		if (blockHit.isPresent()) {
+			PreviewHit bh = blockHit.get();
+			BlockContactState contact = blockContactStates.get(projectile);
+			// Debounce block hit on the same contact surface within the same tick / recent contact
+			boolean isSameContact = contact != null && contact.lastHitTick == projectile.tickCount && contact.lastNormal.dot(bh.normal()) > 0.9;
+			if (!isSameContact) {
+				hits.add(bh);
+			}
+		}
+		hits.sort(java.util.Comparator.comparingDouble(PreviewHit::distanceSqr));
+		for (PreviewHit hit : hits) {
+			if (!projectile.isValid() && !(projectile instanceof YHBaseLaserEntity beam && beam.isFinalFlightTick())) break;
+			if (hit.type() == PreviewTarget.HitType.ENTITY) {
+				entityHitProjectiles.add(projectile);
+			} else {
+				blockContactStates.put(projectile, new BlockContactState(projectile.tickCount, hit.normal()));
+			}
+			handlePreviewTargetHit(projectile, hit);
+		}
 	}
 
 	private java.util.Optional<PreviewHit> findTargetHit(SimplifiedProjectile projectile, AABB targetBox,
@@ -458,8 +465,9 @@ public class PreviewCardHolder implements CardHolder, YsmRenderOverrideTarget {
 				targetBox = targetBox.inflate(laser.getEffectiveHitRadius());
 			}
 			from = laser.beamStart();
+			// At expiry the visual beam has already faded. Sample the last active interval.
 			float length = type == PreviewTarget.HitType.BLOCK
-					? (float) laser.getLength() : laser.effectiveLength(0);
+					? (float) laser.getLength() : laser.effectiveLength(laser.isValid() ? 0 : -1);
 			to = from.add(laser.getForward().scale(length));
 			if (type == PreviewTarget.HitType.BLOCK) {
 				var surf = PreviewTarget.firstSurfaceIntersectionWithNormal(targetBox, from, to);

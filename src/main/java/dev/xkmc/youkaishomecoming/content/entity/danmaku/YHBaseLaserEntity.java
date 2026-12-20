@@ -376,9 +376,14 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		return isHitWindowOpen(tickCount);
 	}
 
+	/** The final movement still participates in collision before natural expiry. */
+	public boolean isFinalFlightTick() {
+		return tickCount == life && !isErased();
+	}
+
 	/** Absolute-tick hit window for Pilot prediction (warn/fade are inactive). */
 	public boolean isHitWindowOpen(int absTick) {
-		return absTick > start && absTick < end;
+		return dev.xkmc.youkaishomecoming.content.spell.action.LaserTiming.canHit(absTick, start, end);
 	}
 
 	@Override
@@ -462,11 +467,11 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 		}
 		// Per-tick trail action (mirror ItemDanmakuEntity.commitPreMoveEffects).
 		// Like danmaku, the hook is transient (server-only); the client copy has no onTrail.
-		if (onTrail != null && tickCount > 0 && tickCount % trailInterval == 0) {
+		if (!isErased() && onTrail != null && tickCount > 0 && tickCount <= life && tickCount % trailInterval == 0) {
 			CardHolder holder = getOwner() instanceof CardHolder h ? h : null;
 			Vec3 entityMoveStart = data.moveSrc == null ? position() : data.moveSrc;
 			Vec3 pos = beamStartAt(entityMoveStart);
-			Vec3 vec = data.inputVelocity == null ? getDeltaMovement() : data.inputVelocity;
+			Vec3 vec = data.incomingMovementOr(getDeltaMovement());
 			Vec3 direction = getForward();
 			Vec3 start = pos;
 			Vec3 end = start.add(direction.scale(length));
@@ -477,7 +482,7 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 			if (holder != null) onTrail.execute(holder, callback);
 			else onTrail.execute(callback);
 		}
-		if (!level().isClientSide() && tickCount > life) {
+		if (!level().isClientSide() && !isErased() && tickCount >= life) {
 			runExpiryActionOnce(null, beamStart(), getDeltaMovement());
 			markErased(false);
 		}
@@ -787,7 +792,7 @@ public class YHBaseLaserEntity extends BaseLaser implements IEntityAdditionalSpa
 
 	@Override
 	public boolean isValid() {
-		return tickCount < life;
+		return !isErased() && tickCount < life;
 	}
 
 }

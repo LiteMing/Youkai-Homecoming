@@ -236,9 +236,11 @@ public record FireLaserAction(
 
 	@Override
 	public void execute(SpellContext ctx) {
+		if (mover.isPresent() && mover.get().missingVector(ctx)) return;
 		CardHolder holder = ctx.holder();
 
 		int life = (int) lifetime.get(ctx);
+		if (life <= 0 || LaserTiming.total(life, setupPrepare, setupStart, setupEnd) < 0) return;
 		float len = (float) length.get(ctx);
 		double angle = angleOffset.get(ctx);
 		double elev = elevation.get(ctx);
@@ -314,9 +316,7 @@ public record FireLaserAction(
 				|| hitBehaviorBlock != HitBehavior.CONTINUE) {
 			laser.setBypassWall(false);
 		}
-		if (setupPrepare > 0 || setupStart > 0 || setupEnd > 0) {
-			laser.setupTime(setupPrepare, setupStart, life, setupEnd);
-		}
+		laser.setupTime(setupPrepare, setupStart, life, setupEnd);
 		// Delayed mover: prepare → slow expand → full speed (spawn-relative, skip init)
 		if (delayedV0.isPresent() && delayedV1.isPresent()) {
 			laser.setDelayedMover(delayedV0.get().floatValue(), delayedV1.get().floatValue(),

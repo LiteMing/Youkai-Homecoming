@@ -56,7 +56,7 @@ public class ItemLaserEntity extends YHBaseLaserEntity implements ItemSupplier, 
 	public void setDelayedMover(float v0, float v1, int prepare, int setup) {
 		var dir = getForward();
 		var pos = beamStart();
-		var m = new CompositeMover();
+		var m = new CompositeMover(pos);
 		m.add(prepare, new ZeroMover(dir, dir, prepare));
 		m.add(setup, new RectMover(pos, dir.scale(v0), Vec3.ZERO));
 		m.add(life, new RectMover(pos.add(dir.scale(v0 * setup)), dir.scale(v1), Vec3.ZERO));
@@ -73,7 +73,7 @@ public class ItemLaserEntity extends YHBaseLaserEntity implements ItemSupplier, 
 	 * {@code holder.shoot()} so spawn data carries the corrected state.
 	 */
 	public void initializeMoverAtSpawn() {
-		if (!(mover instanceof TargetPosMover targetMover)) {
+		if (!(FixedDirMover.pathOf(mover) instanceof TargetPosMover targetMover)) {
 			return;
 		}
 		// Sample the initial path without running the first tick's gameplay decisions.
@@ -86,7 +86,7 @@ public class ItemLaserEntity extends YHBaseLaserEntity implements ItemSupplier, 
 		setBeamStart(startPos);
 
 		MoverInfo firstInfo = new MoverInfo(1, startPos, originalVelocity, this, ownerInfo);
-		ProjectileMovement firstMove = targetMover.move(firstInfo);
+		ProjectileMovement firstMove = mover.move(firstInfo);
 		setDeltaMovement(firstMove.vec());
 		setInitialRotation(firstMove.rot());
 	}

@@ -610,6 +610,12 @@ public class SpellRuntime {
 		}
 	}
 
+	/** Undo callback snapshot overlays without recording temporary values as explicit writes. */
+	public void restoreSnapshotKey(String key, Map<String, Double> saved) {
+		if (saved.containsKey(key)) variables.put(key, saved.get(key));
+		else variables.remove(key);
+	}
+
 	public Map<String, Double> getVariables() {
 		return Collections.unmodifiableMap(variables);
 	}

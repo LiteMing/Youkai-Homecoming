@@ -342,7 +342,7 @@ public class MarisaSpell extends ActualSpellCard {
 			if (tick == 0) {
 				var e = holder.prepareLaser(1, cen, target, 80,
 						YHDanmaku.Laser.LASER, DyeColor.YELLOW);
-				e.setupTime(20, 1, 1, 1);
+				e.setupTime(20, 1, 0, 2); // 23 ticks, warning only
 				e.mover = new AttachedMover();
 				holder.shoot(e);
 			}
@@ -404,7 +404,7 @@ public class MarisaSpell extends ActualSpellCard {
 				mirror = entity;
 				mirrorId = entity.getUUID();
 				var warning = entity.prepareLaser(1, entity.center(), initialAim, 80, YHDanmaku.Laser.LASER, DyeColor.YELLOW);
-				warning.setupTime(20, 1, 1, 1);
+				warning.setupTime(20, 1, 0, 2); // 23 ticks, warning only
 				// A shooter's projectiles retain the root caster as owner. Reuse the orbit,
 				// not AttachedMover, so the warning stays at the emitter rather than the boss.
 				warning.mover = new MirrorOrbitMover(orbit.radius, orbit.speed, orbit.phase + orbit.speed * entity.tickCount, 0);

@@ -52,6 +52,7 @@ public final class SpellJsonChecker {
 			if (SpellJsonSalvage.containsBrokenNodes(parsed.get())) {
 				return problem(json, text, "Invalid spell JSON", "Unrepaired broken nodes: repair their saved raw content");
 			}
+			dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalyzer.validateWiring(parsed.get());
 			return new Result(parsed.get(), null, "", "");
 		} catch (JsonSyntaxException error) {
 			return problem(null, text, "Invalid JSON", error.getMessage());
@@ -309,6 +310,15 @@ public final class SpellJsonChecker {
 
 	private static boolean isActionDefaultOmitted(JsonObject object, String key, JsonElement value) {
 		String type = getStringField(object, "type");
+		if ("spellcard_init".equals(type) || "set_spell_health".equals(type)) return switch (key) {
+			case "mode" -> isString(value, "set");
+			case "duration" -> isNumber(value, 100);
+			case "health" -> isNumber(value, 50);
+			default -> false;
+		};
+		if (("fire_laser".equals(type) || "fire_text_danmaku".equals(type))
+				&& ("setup_prepare".equals(key) || "setup_start".equals(key) || "setup_end".equals(key)))
+			return isNumber(value, 0);
 		if ("start_track".equals(type) && "overlap".equals(key)) return isBoolean(value, false);
 		if ("spawn_shooter".equals(type)) return switch (key) {
 			case "damage" -> isNumber(value, 4);

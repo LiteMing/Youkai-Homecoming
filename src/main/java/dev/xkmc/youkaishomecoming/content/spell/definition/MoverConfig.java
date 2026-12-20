@@ -5,7 +5,11 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.datafixers.util.Pair;
 import dev.xkmc.youkaishomecoming.content.spell.mover.DanmakuMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.MoverInfo;
+import dev.xkmc.youkaishomecoming.content.spell.mover.TargetPosMover;
+import dev.xkmc.youkaishomecoming.content.spell.mover.FixedDirMover;
 import dev.xkmc.youkaishomecoming.content.spell.runtime.SpellContext;
+import dev.xkmc.youkaishomecoming.content.spell.runtime.TrackContext;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -13,6 +17,12 @@ import net.minecraft.world.phys.Vec3;
  * Bridges the Codec world (JSON/datapack) to the L2Serial world (DanmakuMover).
  */
 public interface MoverConfig {
+
+	/** Absolute paths may start off the anchor. Never advance steering just to initialize a spawn. */
+	static Vec3 spawnPosition(DanmakuMover mover, Vec3 anchor, Vec3 velocity) {
+		if (!(FixedDirMover.pathOf(mover) instanceof TargetPosMover path)) return anchor;
+		return path.pos(new MoverInfo(0, anchor, velocity, null, null));
+	}
 
 	/** Optional orientation is independent of the path's type and parameters. */
 	default MoverConfig motion() {
@@ -46,6 +56,10 @@ public interface MoverConfig {
 	}
 
 	/** Includes nested accelerations in layered, segmented and fixed-direction paths. */
+	default boolean missingVector(SpellContext ctx) {
+		return usesTrackVector(key -> !(ctx instanceof TrackContext track) || !track.hasVector(key));
+	}
+
 	default boolean usesTrackVector(java.util.function.Predicate<String> matches) {
 		if (this instanceof MoverConfigs.AccelerationConfig acc) return acc.vector().filter(matches).isPresent();
 		if (motion() != this) return motion().usesTrackVector(matches);

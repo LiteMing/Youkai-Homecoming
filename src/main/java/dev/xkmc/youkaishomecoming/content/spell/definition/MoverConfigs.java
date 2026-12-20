@@ -63,6 +63,14 @@ public class MoverConfigs {
 
 	private static final Pattern FORMULA_VARIABLE = Pattern.compile("\\$([A-Za-z_][A-Za-z0-9_]*)");
 
+	/** Use the same launch-time substitutions for the editor, Raw JSON and certification. */
+	public static boolean validFormula(String formula) {
+		if (formula == null || formula.isBlank()) return false;
+		String sample = FORMULA_VARIABLE.matcher(formula).replaceAll("1.0")
+				.replaceAll("\\b(?:phase_tick|total_tick)\\b", "1.0");
+		return FormulaExpr.parseRich(sample) != null;
+	}
+
 	private static String bindFormula(String formula, SpellContext ctx) {
 		if (formula == null || formula.isBlank()) return "0";
 		if (ctx == null) return formula;
@@ -261,7 +269,7 @@ public class MoverConfigs {
 			// All segments share the same origin, velocity, and baseDirection.
 			// Each sub-mover receives (global tick - segment start) as its local tick via CompositeMover.
 			// Position continuity is achieved by the mover parameters themselves (not by chaining pos/vel).
-			var composite = new CompositeMover();
+			var composite = new CompositeMover(origin);
 			for (var seg : segments) {
 				composite.add(getTicks(seg.duration, null), seg.mover.create(origin, velocity, baseDirection, targetPos, casterPos));
 			}
@@ -270,7 +278,7 @@ public class MoverConfigs {
 
 		@Override
 		public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 baseDirection, Vec3 targetPos, Vec3 casterPos) {
-			var composite = new CompositeMover();
+			var composite = new CompositeMover(origin);
 			for (var seg : segments) {
 				composite.add(getTicks(seg.duration, ctx), seg.mover.create(ctx, origin, velocity, baseDirection, targetPos, casterPos));
 			}
@@ -560,10 +568,14 @@ public class MoverConfigs {
 			return create(null, origin, velocity, base, origin, origin);
 		}
 
+		@Override public DanmakuMover create(Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
+			return create(null, origin, velocity, base, target, caster);
+		}
+
 		@Override public DanmakuMover create(SpellContext ctx, Vec3 origin, Vec3 velocity, Vec3 base, Vec3 target, Vec3 caster) {
 			return new OrbitalMover(origin, direction(base, velocity), velocity, getNumber(angularSpeed, ctx),
 					bindFormula(radius, ctx), bindFormula(drift, ctx), plane, getNumber(initialAngle, ctx),
-					getNumber(angularAccel, ctx), getNumber(radialSpeed, ctx), getNumber(radialAccel, ctx), getNumber(axialSpeed, ctx));
+					getNumber(angularAccel, ctx), getNumber(radialSpeed, ctx), getNumber(radialAccel, ctx), getNumber(axialSpeed, ctx)).coordinates(target, caster);
 		}
 	}
 
@@ -604,7 +616,8 @@ public class MoverConfigs {
 				default -> Vec3.ZERO;
 			};
 			if ("fixed".equals(aim)) {
-				var vector = new Vec3(component(x, ctx), component(y, ctx), component(z, ctx));
+				var vector = new Vec3(component(x, ctx, origin, target, caster), component(y, ctx, origin, target, caster),
+						component(z, ctx, origin, target, caster));
 				if (!"world".equals(space)) {
 					var frame = DanmakuHelper.getOrientation(axis);
 					vector = axis.scale(vector.x).add(frame.side().scale(vector.y)).add(frame.normal().scale(vector.z));
@@ -615,9 +628,10 @@ public class MoverConfigs {
 					target, caster, axis, !"world".equals(space), "none".equals(aim) ? Vec3.ZERO : drift.scale(getNumber(speed, ctx)));
 		}
 
-		private static double component(String formula, SpellContext ctx) {
-			var expr = FormulaExpr.parse(bindFormula(formula, ctx));
-			return expr == null ? 0 : expr.eval(0);
+		private static double component(String formula, SpellContext ctx, Vec3 origin, Vec3 target, Vec3 caster) {
+			var expr = FormulaExpr.parseRich(bindFormula(formula, ctx));
+			return expr == null ? 0 : expr.eval(0, target.x, target.y, target.z,
+					caster.x, caster.y, caster.z, origin.x, origin.y, origin.z);
 		}
 
 		@Override

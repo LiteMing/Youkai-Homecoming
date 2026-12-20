@@ -30,12 +30,14 @@ import dev.xkmc.youkaishomecoming.content.spell.action.YsmRenderAction;
 import dev.xkmc.youkaishomecoming.content.spell.condition.SpellCondition;
 import dev.xkmc.youkaishomecoming.content.spell.condition.SpellConditions;
 import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfig;
+import dev.xkmc.youkaishomecoming.content.spell.definition.MoverConfigs;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProvider;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProviders;
 import dev.xkmc.youkaishomecoming.content.spell.definition.OriginConfig;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PatternType;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
+import dev.xkmc.youkaishomecoming.content.spell.util.SpellTextResolver;
 import dev.xkmc.youkaishomecoming.content.spell.definition.Transition;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -295,52 +297,147 @@ public final class SpellAnalyzer {
 		return finish();
 	}
 
+	/** Syntax and scope only. Raw drafts must not depend on server permissions or budget. */
+	public static void validateWiring(SpellDefinition definition) {
+		var validator = new SpellAnalyzer(definition, SpellAnalysisProfile.CERTIFICATION, SpellAnalysisLimits.certificationDefaults());
+		for (var phase : definition.phases.values()) validator.validateTracks(phase);
+	}
+
 	private void validateTracks(PhaseDefinition phase) {
 		var names = new java.util.HashSet<String>();
 		for (var action : phase.onTick) {
 			if (action instanceof TrackActions.Track t && (t.name().isBlank() || !names.add(t.name())))
 				throw rejected("invalid_track", "Expected a unique non-empty on_tick track name: " + t.name());
 		}
-		validateTrackList(phase.onTick, names, true, false, false);
-		validateTrackList(phase.onEnter, names, false, false, false);
-		validateTrackList(phase.onExit, names, false, false, false);
-		validateTrackList(phase.onDamage, names, false, false, false);
+		validateTrackList(phase.onTick, names, true, null, false);
+		validateTrackList(phase.onEnter, names, false, null, false);
+		validateTrackList(phase.onExit, names, false, null, false);
+		validateTrackList(phase.onDamage, names, false, null, false);
 	}
 
-	private static boolean requiresTrack(SpellAction action) {
-		if (action instanceof TrackActions) return true;
-		Optional<MoverConfig> mover;
+	public static boolean synchronousBody(SpellAction action) {
+		return action instanceof SpellActions.SequenceAction || action instanceof SpellActions.RepeatAction
+				|| action instanceof SpellActions.ConditionalAction || action instanceof PerformanceExemptAction
+				|| action instanceof BurstAction burst && burst.interval() == 0;
+	}
+
+	/** Include conditional outputs: a previous tick may have initialized them. */
+	public static java.util.Set<String> vectorNames(TrackActions.Track track) {
+		var names = new java.util.LinkedHashSet<>(TrackActions.BUILTIN_VECTORS);
+		collectVectors(track.body(), names);
+		return names;
+	}
+
+	private static void collectVectors(List<SpellAction> body, java.util.Set<String> names) {
+		for (var action : body) {
+			if (action instanceof TrackActions.Vector v) names.add(v.out());
+			if (synchronousBody(action) || action instanceof TrackActions.Orbit)
+				collectVectors(containerChildrenIncludingHooks(action), names);
+		}
+	}
+
+	private void requireVector(java.util.Set<String> vectors, String key) {
+		if (vectors == null || key.isBlank() || !vectors.contains(key))
+			throw rejected("invalid_track", "Unknown track vector: " + key);
+	}
+
+	private void formula(String field, String expression) {
+		if (!MoverConfigs.validFormula(expression))
+			throw rejected("invalid_mover", "Invalid formula at " + field + ": " + expression);
+	}
+
+	private void validateMover(MoverConfig config, String field, boolean layered, java.util.Set<String> vectors) {
+		var m = config.motion();
+		if (m instanceof MoverConfigs.FormulaMoverConfig f) {
+			if (!List.of("world", "local", "base").contains(f.space()))
+				throw rejected("invalid_mover", "Unknown " + field + ".space: " + f.space());
+			if (!List.of("none", "forward", "velocity", "target", "caster_to_target", "fixed").contains(f.aim()))
+				throw rejected("invalid_mover", "Unknown " + field + ".aim: " + f.aim());
+			formula(field + ".x", f.x());
+			formula(field + ".y", f.y());
+			formula(field + ".z", f.z());
+		} else if (m instanceof MoverConfigs.OrbitalMoverConfig o) {
+			if (!List.of("cross", "launch", "horizontal").contains(o.plane()))
+				throw rejected("invalid_mover", "Unknown " + field + ".plane: " + o.plane());
+			formula(field + ".radius", o.radius());
+			formula(field + ".drift", o.drift());
+		} else if (m instanceof MoverConfigs.TracingConfig t) {
+			if (layered) throw rejected("invalid_mover", "Tracking requires the whole projectile at " + field);
+			formula(field + ".offset_x", t.offsetX());
+			formula(field + ".offset_y", t.offsetY());
+			formula(field + ".offset_z", t.offsetZ());
+		} else if (m instanceof MoverConfigs.AccelerationConfig a) {
+			a.vector().ifPresent(key -> requireVector(vectors, key));
+			if (!List.of("world", "local").contains(a.space().orElse("world")))
+				throw rejected("invalid_mover", "Unknown " + field + ".space");
+		} else if (m instanceof MoverConfigs.LayeredMoverConfig group) {
+			for (int i = 0; i < group.layers().size(); i++)
+				validateMover(group.layers().get(i), field + ".layers[" + i + "]", true, vectors);
+		} else if (m instanceof MoverConfigs.CompositeMoverConfig group) {
+			for (int i = 0; i < group.segments().size(); i++)
+				validateMover(group.segments().get(i).mover(), field + ".segments[" + i + "].mover", layered, vectors);
+		}
+	}
+
+	private void validateInputs(SpellAction action, java.util.Set<String> vectors) {
+		Optional<MoverConfig> mover = Optional.empty();
 		if (action instanceof FireDanmakuAction fire) {
-			if (fire.launchVectors().isPresent()) return true;
 			mover = fire.mover();
-		} else if (action instanceof FireLaserAction laser) mover = laser.mover();
-		else if (action instanceof FireTextDanmakuAction text) mover = text.mover();
-		else if (action instanceof SpawnShooterAction shooter) mover = shooter.mover();
-		else return false;
-		return mover.filter(config -> config.usesTrackVector(name -> true)).isPresent();
+			fire.launchVectors().ifPresent(v -> {
+				requireVector(vectors, v.position());
+				requireVector(vectors, v.velocity());
+			});
+		} else if (action instanceof FireLaserAction laser) {
+			mover = laser.mover();
+			if (laser.delayedV0().isPresent() != laser.delayedV1().isPresent()
+					|| laser.delayedV0().isPresent() && mover.isPresent())
+				throw rejected("invalid_mover", "Set both delayed_v0 and delayed_v1, or use mover exclusively");
+			validateTiming(laser.setupPrepare(), laser.setupStart(), laser.setupEnd());
+		} else if (action instanceof FireTextDanmakuAction text) {
+			mover = text.mover();
+			validateTiming(text.setupPrepare(), text.setupStart(), text.setupEnd());
+		} else if (action instanceof SpawnShooterAction shooter) mover = shooter.mover();
+		else if (action instanceof TrackActions.Vector v) {
+			if (v.out().isBlank() || TrackActions.readOnlyVector(v.out()))
+				throw rejected("invalid_track", "Invalid track output: " + v.out());
+			requireVector(vectors, v.source());
+			if (v.operation() == TrackActions.Operation.ADD || v.operation() == TrackActions.Operation.APPROACH)
+				requireVector(vectors, v.other());
+		} else if (action instanceof TrackActions.Laser laser) {
+			requireVector(vectors, laser.position());
+			requireVector(vectors, laser.direction());
+		} else if (action instanceof TrackActions.Velocity v) requireVector(vectors, v.direction());
+		else if (action instanceof TrackActions.Orbit orbit) requireVector(vectors, orbit.direction());
+		mover.ifPresent(m -> validateMover(m, "mover", false, vectors));
+	}
+
+	private void validateTiming(int prepare, int expand, int fade) {
+		if (dev.xkmc.youkaishomecoming.content.spell.action.LaserTiming.total(1, prepare, expand, fade) < 0)
+			throw rejected("invalid_laser_time", "Invalid setup_prepare, setup_start or setup_end");
 	}
 
 	private void validateTrackList(List<SpellAction> actions, java.util.Set<String> names,
-			boolean top, boolean local, boolean emitter) {
+			boolean top, java.util.Set<String> vectors, boolean emitter) {
+		boolean local = vectors != null;
 		for (var action : actions) {
 			if (action instanceof SpellActions.DisabledAction) continue;
 			if (action instanceof TrackActions.Track t) {
 				if (!top) throw rejected("invalid_track", "Track must be a top-level on_tick declaration: " + t.name());
-				validateTrackList(t.body(), names, false, true, false);
+				validateTrackList(t.body(), names, false, vectorNames(t), false);
 			} else if (action instanceof TrackActions.Start start) {
 				if (local || !names.contains(start.name()))
 					throw rejected("invalid_track", "Expected a start outside the track and a matching declaration: " + start.name());
-			} else if (!local && requiresTrack(action)) {
+			} else if (!local && action instanceof TrackActions) {
 				throw rejected("invalid_track", "Track operation outside a track body: " + action.getClass().getSimpleName());
 			} else if (action instanceof TrackActions.Orbit orbit) {
 				if (emitter) throw rejected("invalid_track", "An orbit emitter cannot contain another emitter");
-				validateTrackList(orbit.body(), names, false, true, true);
+				validateInputs(orbit, vectors);
+				validateTrackList(orbit.body(), names, false, vectors, true);
 			} else {
-				boolean inline = action instanceof SpellActions.SequenceAction || action instanceof SpellActions.RepeatAction
-						|| action instanceof SpellActions.ConditionalAction || action instanceof PerformanceExemptAction
-						|| action instanceof BurstAction burst && burst.interval() == 0;
+				validateInputs(action, vectors);
+				boolean inline = synchronousBody(action);
 				var children = containerChildrenIncludingHooks(action);
-				if (!children.isEmpty()) validateTrackList(children, names, false, inline && local, inline && emitter);
+				if (!children.isEmpty()) validateTrackList(children, names, false, inline ? vectors : null, inline && emitter);
 			}
 		}
 	}
@@ -1021,7 +1118,7 @@ public final class SpellAnalyzer {
 							+ ", max_instances=" + config.maxInstances() + ", fallback=yh laser"));
 		});
 		long contrib = mult;
-		long lifetimeUpper = boundLifetimeUpper(a.lifetime());
+		long lifetimeUpper = laserLifetime(a.lifetime(), a.setupPrepare(), a.setupStart(), a.setupEnd());
 		bucketSpawns(contrib, projection, lifetimeUpper);
 		walkHooks(a.onExpiry(), a.onTrail(), a.trailInterval(),
 				a.onHitEntity(), a.onHitBlock(),
@@ -1033,7 +1130,12 @@ public final class SpellAnalyzer {
 		SpecialNodeCounter.capabilities(a).forEach(this::addCap);
 		checkOrigin(a.origin());
 		long contrib = mult;
-		long lifetimeUpper = boundLifetimeUpper(a.lifetime());
+		if (a.perChar() && !performanceExempt) {
+			long glyphs = SpellTextResolver.codePointBound(a.text(), definition.id.toString())
+					.orElseThrow(() -> rejected("unbounded_value", "per_char cannot bound {caster_name} statically"));
+			contrib = satMul(mult, glyphs);
+		}
+		long lifetimeUpper = laserLifetime(a.lifetime(), a.setupPrepare(), a.setupStart(), a.setupEnd());
 		bucketSpawns(contrib, projection, lifetimeUpper);
 	}
 
@@ -1409,6 +1511,14 @@ public final class SpellAnalyzer {
 	private long exemptUpper(NumberProvider provider) {
 		NumberBounds bounds = NumberBounds.resolve(provider, countCasterPower);
 		return bounds.bounded() ? Math.max(0, (long) Math.ceil(bounds.max())) : Long.MAX_VALUE;
+	}
+
+	private long laserLifetime(NumberProvider active, int prepare, int expand, int fade) {
+		long total = dev.xkmc.youkaishomecoming.content.spell.action.LaserTiming.total(boundLifetimeUpper(active), prepare, expand, fade);
+		if (total < 0) throw rejected("invalid_laser_time", "Invalid laser timing");
+		if (profile == SpellAnalysisProfile.MARKET) return 0;
+		if (!performanceExempt && total > limits.maxLifetime()) throw rejected("invalid_laser_time", "Laser total lifetime exceeds " + limits.maxLifetime());
+		return total;
 	}
 
 	private long boundLifetimeUpper(NumberProvider provider) {

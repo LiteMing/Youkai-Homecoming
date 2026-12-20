@@ -300,6 +300,7 @@ public class SpellPreviewScreen extends Screen {
 				this::onDeleteAction
 		);
 		actionEditorPanel.setActionPathSupplier(actionListPanel::getSelectedPath);
+		actionEditorPanel.setActionLookup(actionListPanel::getActionAtPath);
 		actionEditorPanel.setFavoriteCallbacks(this::favoriteSelectedAction, this::loadActionFavorites,
 				this::insertActionFavorite, this::removeActionFavorite);
 		actionEditorPanel.setYsmPreviewModel(() -> scene.getHolder().getYsmModelOverride());

@@ -51,9 +51,21 @@ public final class TrackContext extends SpellContext {
 		};
 	}
 
+	@Override public java.util.Map<String, Double> variables() {
+		var visible = new java.util.HashMap<>(root.variables());
+		visible.putAll(state.values);
+		for (String key : java.util.List.of("track_tick", "emitter_tick", "cycles_left"))
+			visible.put(key, getVariable(key));
+		return java.util.Map.copyOf(visible);
+	}
+
 	@Override public void setVariable(String key, double value) { state.values.put(key, value); }
 	@Override public boolean shouldAbortActionList() { return state.finished || super.shouldAbortActionList(); }
 	public void end() { state.finished = true; }
+
+	public boolean hasVector(String key) {
+		return dev.xkmc.youkaishomecoming.content.spell.action.TrackActions.readOnlyVector(key) || state.vectors.containsKey(key);
+	}
 
 	public Vec3 vector(String key) {
 		return switch (key) {
@@ -69,6 +81,8 @@ public final class TrackContext extends SpellContext {
 
 	public void calculate(Vector node) {
 		if (!TrackQueue.trusted(root) && node.operation() == Operation.GROUND) return;
+		if (!hasVector(node.source()) || ((node.operation() == Operation.ADD || node.operation() == Operation.APPROACH)
+				&& !hasVector(node.other()))) return;
 		Vec3 a = vector(node.source());
 		double x = node.x().get(this), y = node.y().get(this), z = node.z().get(this);
 		double scale = node.scale().get(this);
@@ -97,7 +111,7 @@ public final class TrackContext extends SpellContext {
 	}
 
 	public void velocity(String direction, double speed) {
-		if (!TrackQueue.trusted(root)) return;
+		if (!hasVector(direction) || !TrackQueue.trusted(root)) return;
 		if (!holder().allowsSpellMovement()) return;
 		holder().claimSpellMovement();
 		if (Double.isFinite(speed)) self().setDeltaMovement(speed == 0 ? Vec3.ZERO : vector(direction).scale(speed));
@@ -133,7 +147,7 @@ public final class TrackContext extends SpellContext {
 
 	public void laser(Laser node) {
 		int life = (int) node.life().get(this);
-		if (life <= 0) return;
+		if (life <= 0 || !hasVector(node.position()) || !hasVector(node.direction())) return;
 		var color = color(node.palette(), node.selection(), (int) node.index().get(this));
 		var laser = holder().prepareLaser(life, vector(node.position()),
 				vector(node.direction()), (float) node.length().get(this), YHDanmaku.Laser.LASER, color);
@@ -142,7 +156,7 @@ public final class TrackContext extends SpellContext {
 		int active = Math.max(0, (int) node.active().get(this)), fadeOut = Math.max(0, (int) node.fadeOut().get(this));
 		long total = (long) warning + fadeIn + active + fadeOut;
 		if (total > Integer.MAX_VALUE) return;
-		if (total > 0) laser.setupTime(warning, fadeIn, active, fadeOut);
+		laser.setupTime(warning, fadeIn, total == 0 ? life : active, fadeOut);
 		if (node.attachment() == Attachment.CASTER) laser.mover = new AttachedMover();
 		if (node.attachment() == Attachment.ORBIT && state.emitter != null)
 			laser.mover = new OwnerOrbitMover(state.radius, state.speed, state.phase + state.speed * state.emitter.tickCount, 0);
@@ -150,7 +164,7 @@ public final class TrackContext extends SpellContext {
 	}
 
 	public void orbit(Orbit node) {
-		if (!TrackQueue.trusted(root) || holder() != root.holder() || state.orbitActive) return;
+		if (!hasVector(node.direction()) || !TrackQueue.trusted(root) || holder() != root.holder() || state.orbitActive) return;
 		var level = self().level();
 		if (level instanceof ServerLevel server) state.level = server;
 		else if (!(holder() instanceof PreviewCardHolder)) return;

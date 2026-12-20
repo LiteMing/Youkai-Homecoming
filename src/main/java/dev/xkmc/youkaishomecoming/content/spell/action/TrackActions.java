@@ -13,6 +13,11 @@ import java.util.Locale;
 
 /** Independently clocked action bodies and reusable vector operations. */
 public interface TrackActions extends SpellAction {
+	List<String> BUILTIN_VECTORS = List.of("center", "forward", "target", "to_target", "zero", "facing", "aim");
+
+	static boolean readOnlyVector(String key) {
+		return !"aim".equals(key) && BUILTIN_VECTORS.contains(key);
+	}
 
 	static boolean privileged(SpellAction action) {
 		return action instanceof Velocity || action instanceof Orbit

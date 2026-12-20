@@ -93,7 +93,7 @@ final class MarisaTracks {
 				new Vector("up", OFFSET, "zero", "zero", new GaussianRandom(0, 1), n(5), new GaussianRandom(0, 1), ONE),
 				op("dir", NORMALIZE, "up", ZERO, ZERO, ONE),
 				new Laser("red,blue", Selection.COIN, ZERO, n(60), n(80), "pos", "dir",
-						Attachment.NONE, ZERO, ZERO, ZERO, ZERO))));
+						Attachment.NONE, n(20), n(20), n(60), n(20)))));
 	}
 
 	private static Track spark() {
@@ -115,7 +115,7 @@ final class MarisaTracks {
 
 	private static Laser warning(String direction, Attachment attachment) {
 		return new Laser("yellow", Selection.INDEX, ZERO, ONE, n(80), "center", direction,
-				attachment, n(20), ONE, ONE, ONE);
+				attachment, n(20), ONE, ZERO, n(2));
 	}
 
 	private static SequenceAction volley(String direction, boolean scaleWithHealth) {

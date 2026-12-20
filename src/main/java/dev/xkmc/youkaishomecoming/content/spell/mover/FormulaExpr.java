@@ -147,7 +147,7 @@ public final class FormulaExpr {
 
 	private Evaluable parseAtom() {
 		skipWhitespace();
-		if (pos >= source.length()) return t -> 0;
+		if (pos >= source.length()) throw new IllegalArgumentException("Expected operand at " + pos);
 
 		char c = source.charAt(pos);
 
@@ -156,7 +156,7 @@ public final class FormulaExpr {
 			pos++;
 			Evaluable inner = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return inner;
 		}
 
@@ -167,7 +167,7 @@ public final class FormulaExpr {
 
 		// Identifier: variable or function
 		String id = parseIdentifier();
-		if (id.isEmpty()) return t -> 0;
+		if (id.isEmpty()) throw new IllegalArgumentException("Expected operand at " + pos);
 
 		return switch (id) {
 			case "tick", "t", "bullet_tick", "bulletTick" -> t -> t;
@@ -204,13 +204,13 @@ public final class FormulaExpr {
 			pos++;
 			Evaluable arg1 = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			Evaluable arg2 = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			Evaluable arg3 = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return t -> op.apply(arg1.eval(t), arg2.eval(t), arg3.eval(t));
 		}
 		throw new IllegalArgumentException("Expected '(' for 3-argument function");
@@ -222,10 +222,10 @@ public final class FormulaExpr {
 			pos++;
 			Evaluable arg = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return t -> op.applyAsDouble(arg.eval(t));
 		}
-		return t -> 0;
+		throw new IllegalArgumentException("Expected operand at " + pos);
 	}
 
 	private Evaluable parseFunc2(java.util.function.DoubleBinaryOperator op) {
@@ -234,13 +234,13 @@ public final class FormulaExpr {
 			pos++;
 			Evaluable arg1 = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			Evaluable arg2 = parseExpr();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return t -> op.applyAsDouble(arg1.eval(t), arg2.eval(t));
 		}
-		return t -> 0;
+		throw new IllegalArgumentException("Expected operand at " + pos);
 	}
 
 	private Evaluable parseNumber() {
@@ -267,6 +267,12 @@ public final class FormulaExpr {
 	}
 
 	// --- Rich mode parser (supports extended variables) ---
+
+	private void require(char symbol) {
+		if (pos >= source.length() || source.charAt(pos) != symbol)
+			throw new IllegalArgumentException("Expected " + symbol + " at " + pos);
+		pos++;
+	}
 
 	private RichEvaluable parseExprRich() {
 		RichEvaluable left = parseTermRich();
@@ -331,7 +337,7 @@ public final class FormulaExpr {
 
 	private RichEvaluable parseAtomRich() {
 		skipWhitespace();
-		if (pos >= source.length()) return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
+		if (pos >= source.length()) throw new IllegalArgumentException("Expected operand at " + pos);
 
 		char c = source.charAt(pos);
 
@@ -339,7 +345,7 @@ public final class FormulaExpr {
 			pos++;
 			RichEvaluable inner = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return inner;
 		}
 
@@ -349,7 +355,7 @@ public final class FormulaExpr {
 		}
 
 		String id = parseIdentifier();
-		if (id.isEmpty()) return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
+		if (id.isEmpty()) throw new IllegalArgumentException("Expected operand at " + pos);
 
 		return switch (id) {
 			case "tick", "t", "bullet_tick", "bulletTick" -> (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> t;
@@ -414,13 +420,13 @@ public final class FormulaExpr {
 			pos++;
 			RichEvaluable arg1 = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			RichEvaluable arg2 = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			RichEvaluable arg3 = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> op.apply(
 					arg1.eval(t, tx, ty, tz, cx, cy, cz, ox, oy, oz),
 					arg2.eval(t, tx, ty, tz, cx, cy, cz, ox, oy, oz),
@@ -435,10 +441,10 @@ public final class FormulaExpr {
 			pos++;
 			RichEvaluable arg = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> op.applyAsDouble(arg.eval(t, tx, ty, tz, cx, cy, cz, ox, oy, oz));
 		}
-		return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
+		throw new IllegalArgumentException("Expected operand at " + pos);
 	}
 
 	private RichEvaluable parseFuncRich2(java.util.function.DoubleBinaryOperator op) {
@@ -447,15 +453,15 @@ public final class FormulaExpr {
 			pos++;
 			RichEvaluable arg1 = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ',') pos++;
+			require(',');
 			RichEvaluable arg2 = parseExprRich();
 			skipWhitespace();
-			if (pos < source.length() && source.charAt(pos) == ')') pos++;
+			require(')');
 			return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> op.applyAsDouble(
 					arg1.eval(t, tx, ty, tz, cx, cy, cz, ox, oy, oz),
 					arg2.eval(t, tx, ty, tz, cx, cy, cz, ox, oy, oz));
 		}
-		return (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
+		throw new IllegalArgumentException("Expected operand at " + pos);
 	}
 
 	private double parseNumberValue() {

@@ -329,13 +329,15 @@ public final class SpecialNodeCounter {
 				result.add(SpellCapability.YSM_PROJECTILE);
 			}
 		} else if (inner instanceof FireLaserAction laser) {
-			addEmitterCapabilities(result, laser.origin(), laser.mover(), laser.lifetime(),
+			addEmitterCapabilities(result, laser.origin(), laser.mover(),
+					flightLifetime(laser.lifetime(), laser.setupPrepare(), laser.setupStart(), laser.setupEnd()),
 					laser.thickness(), 1.0, laser.length(), laser.angleOffset(), laser.elevation());
 			if (laser.ysmProjectile().filter(config -> config.enabled()).isPresent()) {
 				result.add(SpellCapability.YSM_PROJECTILE);
 			}
 		} else if (inner instanceof FireTextDanmakuAction text) {
-			addEmitterCapabilities(result, text.origin(), text.mover(), text.lifetime(),
+			addEmitterCapabilities(result, text.origin(), text.mover(),
+					flightLifetime(text.lifetime(), text.setupPrepare(), text.setupStart(), text.setupEnd()),
 					text.size(), TextDanmakuEntity.DEFAULT_SIZE, text.angleOffset(), text.elevation(), text.roll());
 		} else if (inner instanceof SpawnShooterAction shooter) {
 			NumberProvider lifetime = NumberProvider.constant(shooter.lifetime());
@@ -391,6 +393,10 @@ public final class SpecialNodeCounter {
 		return true;
 	}
 
+	private static NumberProvider flightLifetime(NumberProvider active, int prepare, int expand, int fade) {
+		return new NumberProviders.Add(active, NumberProvider.constant((long) prepare + expand + fade));
+	}
+
 	private static boolean lifetimeExceeds200(NumberProvider provider) {
 		NumberBounds bounds = NumberBounds.resolve(provider);
 		return !bounds.bounded() || bounds.max() > 200;
@@ -416,9 +422,11 @@ public final class SpecialNodeCounter {
 			return normalized.contains("targetx") || normalized.contains("targety")
 					|| normalized.contains("targetz") || normalized.contains("targetxyz");
 		}
+		if (value instanceof MoverConfigs.OrbitalMoverConfig orbit
+				&& usesTargetTerm(orbit.radius(), orbit.drift(), "")) return true;
 		if (value instanceof MoverConfigs.FormulaMoverConfig formula) {
 			return (!"none".equals(formula.aim()) && containsTargetCoordinate(formula.speed(), seen))
-					|| (!"fixed".equals(formula.aim()) && usesTargetTerm(formula.x(), formula.y(), formula.z()));
+					|| usesTargetTerm(formula.x(), formula.y(), formula.z());
 		}
 		if (value instanceof MoverConfigs.TracingConfig trace
 				&& usesTargetTerm(trace.offsetX(), trace.offsetY(), trace.offsetZ())) return true;

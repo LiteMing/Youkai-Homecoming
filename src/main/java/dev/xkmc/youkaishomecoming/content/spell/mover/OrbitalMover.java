@@ -39,8 +39,19 @@ public final class OrbitalMover extends TargetPosMover {
 	@SerialClass.SerialField
 	private double axialSpeed;
 
-	private transient FormulaExpr.Evaluable radiusExpr;
-	private transient FormulaExpr.Evaluable driftExpr;
+	@SerialClass.SerialField
+	private Vec3 target = Vec3.ZERO;
+	@SerialClass.SerialField
+	private Vec3 caster = Vec3.ZERO;
+
+	public OrbitalMover coordinates(Vec3 target, Vec3 caster) {
+		this.target = target;
+		this.caster = caster;
+		return this;
+	}
+
+	private transient FormulaExpr.RichEvaluable radiusExpr;
+	private transient FormulaExpr.RichEvaluable driftExpr;
 
 	@Deprecated
 	public OrbitalMover() {
@@ -97,8 +108,8 @@ public final class OrbitalMover extends TargetPosMover {
 
 	public Vec3 pos(double tick) {
 		ensureCompiled();
-		double radius = radiusExpr.eval(tick) + radialSpeed * tick + radialAccel * tick * tick * .5;
-		double driftDist = driftExpr.eval(tick) + axialSpeed * tick;
+		double radius = radiusExpr.eval(tick, target.x, target.y, target.z, caster.x, caster.y, caster.z, center.x, center.y, center.z) + radialSpeed * tick + radialAccel * tick * tick * .5;
+		double driftDist = driftExpr.eval(tick, target.x, target.y, target.z, caster.x, caster.y, caster.z, center.x, center.y, center.z) + axialSpeed * tick;
 		double theta = initialAngle + angularSpeed * tick + angularAccel * tick * tick * .5;
 		Vec3 driftedCenter = center.add(driftDir.scale(driftDist));
 		return driftedCenter.add(normal.scale(radius * Math.cos(theta)))
@@ -107,12 +118,12 @@ public final class OrbitalMover extends TargetPosMover {
 
 	private void ensureCompiled() {
 		if (radiusExpr == null) {
-			radiusExpr = FormulaExpr.parse(radiusFormula);
-			if (radiusExpr == null) radiusExpr = t -> 0;
+			radiusExpr = FormulaExpr.parseRich(radiusFormula);
+			if (radiusExpr == null) radiusExpr = (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
 		}
 		if (driftExpr == null) {
-			driftExpr = FormulaExpr.parse(driftFormula);
-			if (driftExpr == null) driftExpr = t -> 0;
+			driftExpr = FormulaExpr.parseRich(driftFormula);
+			if (driftExpr == null) driftExpr = (t, tx, ty, tz, cx, cy, cz, ox, oy, oz) -> 0;
 		}
 	}
 }

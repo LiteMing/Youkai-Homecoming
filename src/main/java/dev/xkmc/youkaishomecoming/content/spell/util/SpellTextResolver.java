@@ -28,6 +28,21 @@ public final class SpellTextResolver {
 	/** Matches a placeholder like {spell_id}, {caster_name} or a runtime variable key. */
 	private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_.:-]*)}");
 
+	/** Upper bound for per-character shots. Entity display names have no static length bound. */
+	public static java.util.OptionalLong codePointBound(String text, String spellId) {
+		Matcher matcher = PLACEHOLDER.matcher(text);
+		long count = text.codePointCount(0, text.length());
+		while (matcher.find()) {
+			String key = matcher.group(1);
+			if ("caster_name".equals(key)) return java.util.OptionalLong.empty();
+			// Placeholder syntax is ASCII. A signed double takes at most 24 characters
+			// (17 digits, sign, decimal point, E, exponent sign and three exponent digits).
+			count -= matcher.end() - matcher.start();
+			count += "spell_id".equals(key) ? spellId.codePointCount(0, spellId.length()) : 24;
+		}
+		return java.util.OptionalLong.of(count);
+	}
+
 	public static String resolve(String text, SpellContext ctx) {
 		if (text == null || text.isEmpty()) {
 			return text;

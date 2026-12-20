@@ -3,6 +3,7 @@ package dev.xkmc.youkaishomecoming.content.spell.analysis;
 import dev.xkmc.youkaishomecoming.content.entity.danmaku.HitBehavior;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.ConfineTargetAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.EraseEnemyDanmakuAction;
@@ -12,6 +13,7 @@ import dev.xkmc.youkaishomecoming.content.spell.action.FireTextDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FreezeOnTickAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
 import dev.xkmc.youkaishomecoming.content.spell.action.RunCommandAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetEntityNbtAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetInvulnerableAction;
@@ -275,6 +277,7 @@ public final class SpellAnalyzer {
 		for (var entry : definition.phases.entrySet()) {
 			push("phase/" + entry.getKey());
 			PhaseDefinition phase = entry.getValue();
+			validateTracks(phase);
 			enterBurstByPhase.put(entry.getKey(), walkList("on_enter", phase.onEnter, false, 1, GroupKind.ROOT));
 			walkList("on_tick", phase.onTick, true, 1, GroupKind.ROOT);
 			exitBurstByPhase.put(entry.getKey(), walkList("on_exit", phase.onExit, false, 1, GroupKind.ROOT));
@@ -290,6 +293,43 @@ public final class SpellAnalyzer {
 		detectPhaseCycles();
 		rejectCyclicPhaseSpawns();
 		return finish();
+	}
+
+	private void validateTracks(PhaseDefinition phase) {
+		var names = new java.util.HashSet<String>();
+		for (var action : phase.onTick) {
+			if (action instanceof TrackActions.Track t && (t.name().isBlank() || !names.add(t.name())))
+				throw rejected("invalid_track", "Expected a unique non-empty on_tick track name: " + t.name());
+		}
+		validateTrackList(phase.onTick, names, true, false, false);
+		validateTrackList(phase.onEnter, names, false, false, false);
+		validateTrackList(phase.onExit, names, false, false, false);
+		validateTrackList(phase.onDamage, names, false, false, false);
+	}
+
+	private void validateTrackList(List<SpellAction> actions, java.util.Set<String> names,
+			boolean top, boolean local, boolean emitter) {
+		for (var action : actions) {
+			if (action instanceof SpellActions.DisabledAction) continue;
+			if (action instanceof TrackActions.Track t) {
+				if (!top) throw rejected("invalid_track", "Track must be a top-level on_tick declaration: " + t.name());
+				validateTrackList(t.body(), names, false, true, false);
+			} else if (action instanceof TrackActions.Start start) {
+				if (local || !names.contains(start.name()))
+					throw rejected("invalid_track", "Expected a start outside the track and a matching declaration: " + start.name());
+			} else if (action instanceof TrackActions && !local) {
+				throw rejected("invalid_track", "Track operation outside a track body: " + action.getClass().getSimpleName());
+			} else if (action instanceof TrackActions.Orbit orbit) {
+				if (emitter) throw rejected("invalid_track", "An orbit emitter cannot contain another emitter");
+				validateTrackList(orbit.body(), names, false, true, true);
+			} else {
+				boolean inline = action instanceof SpellActions.SequenceAction || action instanceof SpellActions.RepeatAction
+						|| action instanceof SpellActions.ConditionalAction || action instanceof PerformanceExemptAction
+						|| action instanceof BurstAction burst && burst.interval() == 0;
+				var children = containerChildrenIncludingHooks(action);
+				if (!children.isEmpty()) validateTrackList(children, names, false, inline && local, inline && emitter);
+			}
+		}
 	}
 
 	private void checkStructural() {
@@ -395,7 +435,8 @@ public final class SpellAnalyzer {
 				|| action instanceof FireLaserAction
 				|| action instanceof FireTextDanmakuAction
 				|| action instanceof SpawnShooterAction
-				|| action instanceof DelayAction) {
+				|| action instanceof DelayAction || action instanceof TrackActions.Start
+				|| action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser) {
 			return true;
 		}
 		if (action instanceof SpellActions.ConditionalAction c) {
@@ -790,6 +831,19 @@ public final class SpellAnalyzer {
 			handled = true;
 		} else if (action instanceof YsmRenderAction) {
 			addCap(SpellCapability.YSM_RENDER);
+		} else if (action instanceof TrackActions.Track track) {
+			// Charge a full window, independent of start conditions, cycles or duration.
+			walkList("body", track.body(), true, mult, GroupKind.NONE);
+		} else if (action instanceof TrackActions.Bullet bullet) {
+			bucketSpawns(mult, projection, boundLifetimeUpper(bullet.life()));
+		} else if (action instanceof TrackActions.Laser laser) {
+			bucketSpawns(mult, projection, boundLifetimeUpper(laser.lifetimeBound()));
+		} else if (TrackActions.privileged(action)) {
+			checkMarketBanned(action);
+			if (!operatorTest) throw rejected(bannedTypeName(action), "This action requires a trusted encounter");
+			if (action instanceof TrackActions.Orbit orbit) walkList("body", orbit.body(), true, mult, GroupKind.NONE);
+		} else if (action instanceof TrackActions) {
+			handled = true;
 		} else if (action instanceof MarisaPatternAction) {
 			checkMarketBanned(action);
 			if (!operatorTest) {
@@ -871,7 +925,7 @@ public final class SpellAnalyzer {
 		}
 		if (action instanceof SpellActions.SequenceAction a) return a.actions();
 		if (action instanceof SpellActions.RepeatAction a) return a.body();
-		if (action instanceof DelayAction a) return a.body();
+		if (action instanceof BodyAction a) return a.body();
 		if (action instanceof PerformanceExemptAction a) return a.body();
 		if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction a) return a.onRelease();
 		if (action instanceof BurstAction a) return a.body();
@@ -1240,6 +1294,7 @@ public final class SpellAnalyzer {
 				|| action instanceof SpellActions.ForcePhase
 				|| action instanceof SpellActions.ForceSpell
 				|| action instanceof SpellActions.FireSpell
+				|| TrackActions.privileged(action)
 				|| action instanceof MarisaPatternAction
 				// Salvaged placeholders must never be published — sharing a spell
 				// with an undecodable fragment just spreads the breakage.
@@ -1251,6 +1306,10 @@ public final class SpellAnalyzer {
 		if (action instanceof SpellActions.ForcePhase) return "force_phase";
 		if (action instanceof SpellActions.ForceSpell) return "force_spell";
 		if (action instanceof SpellActions.FireSpell) return "fire_spell";
+		if (action instanceof TrackActions.Start) return "start_track";
+		if (action instanceof TrackActions.Vector) return "vector_math";
+		if (action instanceof TrackActions.Velocity) return "set_velocity";
+		if (action instanceof TrackActions.Orbit) return "orbit_emitter";
 		if (action instanceof MarisaPatternAction) return "marisa_pattern";
 		if (action instanceof SpellActions.BrokenAction) return "broken";
 		return "unknown";

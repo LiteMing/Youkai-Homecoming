@@ -16,7 +16,11 @@ import java.util.List;
  * <p>
  * JSON: {"type": "delay", "delay_ticks": 20, "body": [...]}
  */
-public record DelayAction(NumberProvider delayTicks, List<SpellAction> body) implements SpellAction {
+public record DelayAction(NumberProvider delayTicks, List<SpellAction> body) implements BodyAction {
+
+	@Override public DelayAction withBody(List<SpellAction> body) {
+		return new DelayAction(delayTicks, body);
+	}
 
 	/** Convenience constructor for literal int delays. */
 	public DelayAction(int delayTicks, List<SpellAction> body) {

@@ -45,6 +45,14 @@ public class SpellActions {
 		register("conditional", ConditionalAction.CODEC, ConditionalAction.class);
 		register("sequence", SequenceAction.CODEC, SequenceAction.class);
 		register("legacy_ticker", LegacyTickerAction.CODEC, LegacyTickerAction.class);
+		register("track", TrackActions.Track.CODEC, TrackActions.Track.class);
+		register("start_track", TrackActions.Start.CODEC, TrackActions.Start.class);
+		register("end_track", TrackActions.End.CODEC, TrackActions.End.class);
+		register("vector_math", TrackActions.Vector.CODEC, TrackActions.Vector.class);
+		register("set_velocity", TrackActions.Velocity.CODEC, TrackActions.Velocity.class);
+		register("vector_bullet", TrackActions.Bullet.CODEC, TrackActions.Bullet.class);
+		register("vector_laser", TrackActions.Laser.CODEC, TrackActions.Laser.class);
+		register("orbit_emitter", TrackActions.Orbit.CODEC, TrackActions.Orbit.class);
 		register("marisa_pattern", MarisaPatternAction.CODEC, MarisaPatternAction.class);
 		register("noop", NoopAction.CODEC, NoopAction.class);
 		register("fire_danmaku", FireDanmakuAction.CODEC, FireDanmakuAction.class);

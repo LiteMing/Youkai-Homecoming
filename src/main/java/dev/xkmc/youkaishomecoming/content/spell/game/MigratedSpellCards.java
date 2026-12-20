@@ -2509,29 +2509,29 @@ public class MigratedSpellCards {
 				new SpellConditions.OrCondition(List.of(r0, new SpellConditions.AndCondition(List.of(far, fast))))));
 
 		var first = new SpellActions.ConditionalAction(chase,
-				List.of(MarisaPatternAction.DASH_STAR, new SpellActions.SetVariable("cooldown", 140)),
+				List.of(MarisaTracks.dashStart(), new SpellActions.SetVariable("cooldown", 140)),
 				List.of(new SpellActions.ConditionalAction(spark,
-						List.of(MarisaPatternAction.MASTER_SPARK, new SpellActions.SetVariable("cooldown", 100),
+						List.of(MarisaTracks.start("master_spark"), new SpellActions.SetVariable("cooldown", 100),
 								new SpellActions.SetVariable("earth", 0)),
 						List.of(new SpellActions.ConditionalAction(earth,
-								List.of(MarisaPatternAction.EARTH_LIGHT, new SpellActions.SetVariable("cooldown", 20),
+								List.of(MarisaTracks.start("earth_light"), new SpellActions.SetVariable("cooldown", 20),
 										new SpellActions.SetVariable("earth", 1)),
-								List.of(MarisaPatternAction.BLACK_HOLE, new SpellActions.SetVariable("cooldown", 150),
+								List.of(MarisaTracks.start("black_hole"), new SpellActions.SetVariable("cooldown", 150),
 										new SpellActions.SetVariable("earth", 0)))))));
 		// Phase two deliberately retains the extra long-range dash before the combo.
 		var second = List.<SpellAction>of(
-				new SpellActions.ConditionalAction(chase, List.of(MarisaPatternAction.DASH_STAR), List.of()),
+				new SpellActions.ConditionalAction(chase, List.of(MarisaTracks.dashStart()), List.of()),
 				new SpellActions.ConditionalAction(new SpellConditions.VariableCheck("roll2", "<", .4),
-						List.of(MarisaPatternAction.EARTH_LIGHT, MarisaPatternAction.MASTER_SPARK,
+						List.of(MarisaTracks.start("earth_light"), MarisaTracks.start("master_spark"),
 								new SpellActions.SetVariable("cooldown", 100)),
-						List.of(MarisaPatternAction.DASH_STAR, MarisaPatternAction.BLACK_HOLE,
+						List.of(MarisaTracks.dashStart(), MarisaTracks.start("black_hole"),
 								new SpellActions.SetVariable("cooldown", 150))));
 		var choose = List.<SpellAction>of(
 				new SpellActions.SetVariable("roll0", new NumberProviders.RandomRange(0, 1)),
 				new SpellActions.SetVariable("roll1", new NumberProviders.RandomRange(0, 1)),
 				new SpellActions.SetVariable("roll2", new NumberProviders.RandomRange(0, 1)),
 				new SpellActions.ConditionalAction(last,
-						List.of(MarisaPatternAction.BLACK_HOLE, MarisaPatternAction.MASTER_SPARK,
+						List.of(MarisaTracks.start("black_hole"), MarisaTracks.start("master_spark"),
 								new SpellActions.SetVariable("cooldown", 200)),
 						List.of(new SpellActions.ConditionalAction(new SpellConditions.HealthAbove(.5f),
 								List.of(first), second))));
@@ -2543,7 +2543,7 @@ public class MigratedSpellCards {
 						List.of(new SpellActions.ConditionalAction(new SpellConditions.VariableCheck("cooldown", ">", 0),
 								List.of(new SpellActions.AddVariable("cooldown", -1)), choose)))),
 				List.of(new SpellActions.SetVariable("cooldown", 0)));
-		var phase = new PhaseDefinition(main, List.of(), List.of(MarisaPatternAction.ADVANCE, tick),
+		var phase = new PhaseDefinition(main, List.of(), MarisaTracks.actions(tick),
 				List.of(), List.of(), List.of());
 		var display = new SpellDisplay(id.toLanguageKey("spell") + ".name",
 				id.toLanguageKey("spell") + ".desc", Optional.empty(), Optional.of(id));

@@ -4,6 +4,7 @@ import dev.xkmc.l2serial.serialization.codec.TagCodec;
 import dev.xkmc.l2serial.util.Wrappers;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellHealthAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
@@ -84,6 +85,10 @@ public class SpellRuntime {
 	private SpellMovementDirective movementDirective = SpellMovementDirective.random();
 	@Nullable
 	private MarisaSpell marisaPatterns;
+	private boolean resumeLegacyPatterns;
+	private final TrackQueue tracks = new TrackQueue();
+
+	public TrackQueue tracks() { return tracks; }
 	private int spellMaxHealth;
 	/** Timeout of the current health phase. */
 	private int spellDurationTicks;
@@ -703,7 +708,17 @@ public class SpellRuntime {
 		if (phase == null) return;
 		int revision = phaseRevision;
 		boolean frozen = isOnTickFrozen(gameTime);
-		if (!frozen) executeActions(ctx, phase.onTick, true);
+		if (!frozen) {
+			boolean previous = executingOnTick;
+			executingOnTick = true;
+			try {
+				if (resumeLegacyPatterns) advanceMarisaPatterns(ctx.holder());
+				tracks.tick(ctx, phase.onTick);
+				if (phaseRevision == revision) ctx.executeList(phase.onTick);
+			} finally {
+				executingOnTick = previous;
+			}
+		}
 
 		// on_enter/on_damage delays and projectile hold releases keep their real-time clock.
 		executeScheduledActions(scheduledActions, ctx, frozen);
@@ -786,14 +801,20 @@ public class SpellRuntime {
 		}
 	}
 
+	public void clearActionTracks() {
+		tracks.clear();
+		clearMarisaPatterns();
+	}
+
 	public void clearMarisaPatterns() {
+		resumeLegacyPatterns = false;
 		if (marisaPatterns == null) return;
 		marisaPatterns.reset();
 		marisaPatterns = null;
 	}
 
 	public void reset() {
-		clearMarisaPatterns();
+		clearActionTracks();
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		renewProtectionSource();
 		phaseRevision++;
@@ -860,7 +881,7 @@ public class SpellRuntime {
 			executeActions(ctx, oldPhase.onExit, false);
 		}
 
-		clearMarisaPatterns();
+		clearActionTracks();
 		if (clearScreen) {
 			ctx.clearDanmaku();
 		}
@@ -896,7 +917,7 @@ public class SpellRuntime {
 		dev.xkmc.youkaishomecoming.compat.ysm.YsmSpellPresentation.clearRuntime(this);
 		renewProtectionSource();
 		ctx.withProtectionSource(protectionSource);
-		clearMarisaPatterns();
+		clearActionTracks();
 		phaseRevision++;
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -1139,6 +1160,7 @@ public class SpellRuntime {
 			}
 			tag.put("Variables", varsTag);
 		}
+		tracks.save(tag);
 		return tag;
 	}
 
@@ -1147,7 +1169,7 @@ public class SpellRuntime {
 	 * Only restores if the phase ID is still valid in the current definition.
 	 */
 	public void loadFromTag(net.minecraft.nbt.CompoundTag tag) {
-		clearMarisaPatterns();
+		clearActionTracks();
 		renewProtectionSource();
 		casterInvulnerableUntil = 0;
 		onTickFrozenUntil = 0;
@@ -1235,7 +1257,12 @@ public class SpellRuntime {
 				Wrappers.run(() -> TagCodec.fromTag(tag.getCompound("MarisaPatterns"),
 						MarisaSpell.class, restored, field -> true));
 				marisaPatterns = restored;
+				// Only pre-track saves rebound to a migrated definition need an implicit tick.
+				var actions = definition.getPhase(phaseId).onTick;
+				resumeLegacyPatterns = actions.stream().anyMatch(TrackActions.Track.class::isInstance)
+						&& !actions.contains(MarisaPatternAction.ADVANCE);
 			}
+			tracks.load(tag, definition.getPhase(phaseId).onTick, hasPlayerPermissions());
 			if (tag.contains("Variables")) {
 				var varsTag = tag.getCompound("Variables");
 				for (String key : varsTag.getAllKeys()) {

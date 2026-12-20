@@ -1,7 +1,8 @@
 package dev.xkmc.youkaishomecoming.content.spell.certification;
 
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
-import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
 import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireLaserAction;
@@ -97,6 +98,16 @@ public final class SpellColorExtractor {
 	}
 
 	private static void collect(SpellAction action, List<int[]> out) {
+		if (action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser) {
+			String palette = action instanceof TrackActions.Bullet b ? b.palette() : ((TrackActions.Laser) action).palette();
+			if (!palette.equals("*")) {
+				for (String name : palette.split(",")) {
+					out.add(dyeRgb(net.minecraft.world.item.DyeColor.byName(
+							name.trim().toLowerCase(java.util.Locale.ROOT), net.minecraft.world.item.DyeColor.WHITE)));
+				}
+			}
+			return;
+		}
 		if (action instanceof FireDanmakuAction fire) {
 			addColorProvider(fire.color(), out);
 			collectHook(fire.onExpiry(), out);
@@ -127,7 +138,7 @@ public final class SpellColorExtractor {
 			collect(rep.body(), out);
 		} else if (action instanceof PerformanceExemptAction exempt) {
 			collect(exempt.body(), out);
-		} else if (action instanceof DelayAction delay) {
+		} else if (action instanceof BodyAction delay) {
 			collect(delay.body(), out);
 		} else if (action instanceof BurstAction burst) {
 			collect(burst.body(), out);

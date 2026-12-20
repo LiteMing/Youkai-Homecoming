@@ -62,6 +62,7 @@ public final class SpellCapabilityPolicies {
 		put(SpellCapability.FIRE_SPELL, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.PERFORMANCE_EXEMPT, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.LEGACY_TICKER, SpellCapabilityPolicy.DENY);
+		put(SpellCapability.ENCOUNTER_CONTROL, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.RUN_COMMAND, SpellCapabilityPolicy.OP_ONLY);
 		put(SpellCapability.SET_SPELL_CIRCLE, SpellCapabilityPolicy.ALLOW);
 		put(SpellCapability.SHOW_SPELL_TITLE, SpellCapabilityPolicy.ALLOW);

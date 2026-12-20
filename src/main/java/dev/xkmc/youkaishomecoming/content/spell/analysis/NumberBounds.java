@@ -100,6 +100,7 @@ public record NumberBounds(double min, double max) {
 		}
 		if (provider instanceof NumberProviders.Floor f) return monotone(f.input(), Math::floor, casterPower);
 		if (provider instanceof NumberProviders.Ceil c) return monotone(c.input(), Math::ceil, casterPower);
+		if (provider instanceof NumberProviders.Float32 f) return monotone(f.input(), value -> (float) value, casterPower);
 		if (provider instanceof NumberProviders.Round r) return monotone(r.input(), Math::rint, casterPower);
 		if (provider instanceof NumberProviders.Log l) {
 			NumberBounds i = resolve(l.input(), casterPower);

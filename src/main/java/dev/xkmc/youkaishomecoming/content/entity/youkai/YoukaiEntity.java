@@ -1217,6 +1217,7 @@ public abstract class YoukaiEntity extends PathfinderMob
 	}
 
 	public void setSpellRuntime(@Nullable SpellRuntime runtime) {
+		if (spellRuntime != null && spellRuntime != runtime) spellRuntime.clearActionTracks();
 		this.spellRuntime = runtime;
 		if (runtime != null) {
 			runtime.setOnPhaseChange(r -> syncSpellState());

@@ -39,6 +39,7 @@ public class NumberProviders {
 		register("floor", Floor.CODEC, Floor.class);
 		register("ceil", Ceil.CODEC, Ceil.class);
 		register("round", Round.CODEC, Round.class);
+		register("float32", Float32.CODEC, Float32.class);
 		register("pow", Pow.CODEC, Pow.class);
 		register("root", Root.CODEC, Root.class);
 		register("log", Log.CODEC, Log.class);
@@ -447,6 +448,14 @@ public class NumberProviders {
 				NumberProvider.CODEC.fieldOf("input").forGetter(Round::input)
 		).apply(i, Round::new));
 		@Override public double get(SpellContext ctx) { return Math.rint(input.get(ctx)); }
+	}
+
+	/** Round once to the precision of an entity's health or another float field. */
+	public record Float32(NumberProvider input) implements NumberProvider {
+		public static final Codec<Float32> CODEC = RecordCodecBuilder.create(i -> i.group(
+				NumberProvider.CODEC.fieldOf("input").forGetter(Float32::input)
+		).apply(i, Float32::new));
+		@Override public double get(SpellContext ctx) { return (float) input.get(ctx); }
 	}
 
 	/** pow(base, exponent). */

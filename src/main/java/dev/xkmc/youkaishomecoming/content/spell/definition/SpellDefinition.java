@@ -3,7 +3,7 @@ package dev.xkmc.youkaishomecoming.content.spell.definition;
 import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.LegacyTickerAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
@@ -125,7 +125,7 @@ public class SpellDefinition {
 			return actionHasLegacyTicker(disabled.inner());
 		}
 		if (action instanceof PerformanceExemptAction exempt) return actionsHaveLegacyTicker(exempt.body());
-		if (action instanceof DelayAction delay) {
+		if (action instanceof BodyAction delay) {
 			return actionsHaveLegacyTicker(delay.body());
 		}
 		return false;

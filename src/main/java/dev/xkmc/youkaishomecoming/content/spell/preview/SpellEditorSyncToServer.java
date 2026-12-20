@@ -6,10 +6,11 @@ import com.google.gson.Gson;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
-import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireLaserAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.RunCommandAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpawnShooterAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
@@ -484,7 +485,7 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 
 	private boolean containsPrivilegedAction(List<SpellAction> actions) {
 		for (SpellAction action : actions) {
-			if (action instanceof RunCommandAction || action instanceof SetEntityNbtAction
+			if (TrackActions.privileged(action) || action instanceof RunCommandAction || action instanceof SetEntityNbtAction
 					|| action instanceof PerformanceExemptAction) {
 				return true;
 			}
@@ -501,7 +502,7 @@ public class SpellEditorSyncToServer extends SerialPacketBase {
 			if (action instanceof SpellActions.DisabledAction disabled && containsPrivilegedAction(List.of(disabled.inner()))) {
 				return true;
 			}
-			if (action instanceof DelayAction delay && containsPrivilegedAction(delay.body())) {
+			if (action instanceof BodyAction delay && containsPrivilegedAction(delay.body())) {
 				return true;
 			}
 			if (action instanceof BurstAction burst && containsPrivilegedAction(burst.body())) {

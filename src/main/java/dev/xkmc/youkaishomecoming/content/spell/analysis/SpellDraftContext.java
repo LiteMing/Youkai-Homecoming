@@ -94,7 +94,10 @@ public record SpellDraftContext(boolean hasDraft, SpellDraftBudget budget, Spell
 		if (l.length != 14) throw new IllegalArgumentException("Invalid draft context limits");
 		EnumMap<SpellCapability, SpellCapabilityPolicy> policies = new EnumMap<>(SpellCapability.class);
 		CompoundTag rules = tag.getCompound("policies");
-		for (SpellCapability cap : SpellCapability.values()) policies.put(cap, SpellCapabilityPolicy.valueOf(rules.getString(cap.id())));
+		for (SpellCapability cap : SpellCapability.values()) {
+			policies.put(cap, rules.contains(cap.id()) ? SpellCapabilityPolicy.valueOf(rules.getString(cap.id()))
+					: SpellCapabilityPolicies.defaultPolicy(cap));
+		}
 		return new SpellDraftContext(tag.getBoolean("has_draft"), SpellDraftBudget.read(tag, tag.getInt("legacy_quota")),
 				SpellCardRank.byName(tag.getString("rank")), tag.getInt("permission"), tag.getDouble("power"),
 				new SpellAnalysisLimits((int) l[0], (int) l[1], (int) l[2], (int) l[3], l[4], (int) l[5], (int) l[6],

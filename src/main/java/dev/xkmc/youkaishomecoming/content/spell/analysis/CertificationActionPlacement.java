@@ -2,7 +2,7 @@ package dev.xkmc.youkaishomecoming.content.spell.analysis;
 
 import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
-import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireDanmakuAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.FireLaserAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.HoldSourceAction;
@@ -67,7 +67,7 @@ public final class CertificationActionPlacement {
 			validateList(burst.body(), initializationContext && burst.interval() == 0, path + "/body");
 			return;
 		}
-		if (action instanceof DelayAction delay) validateList(delay.body(), false, path + "/body");
+		if (action instanceof BodyAction delay) validateList(delay.body(), false, path + "/body");
 		else if (action instanceof SpawnShooterAction shooter) validateList(shooter.body(), false, path + "/body");
 		else if (action instanceof HoldSourceAction hold) validateList(hold.onRelease(), false, path + "/on_release");
 		else if (action instanceof FireDanmakuAction fire) {

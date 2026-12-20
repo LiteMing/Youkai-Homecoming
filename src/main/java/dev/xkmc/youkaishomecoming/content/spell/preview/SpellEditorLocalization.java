@@ -666,7 +666,7 @@ public final class SpellEditorLocalization {
 			Map.entry("entity_trait", "实体特性"),
 			Map.entry("entity_flag", "实体标志"),
 			Map.entry("compare", "数值比较"),
-			Map.entry("variable_check", "变量检查(旧)"),
+			Map.entry("variable_check", "变量检查"),
 			Map.entry("difficulty_equals", "难度等于"),
 			Map.entry("difficulty_above", "难度高于"),
 			Map.entry("always", "始终"),

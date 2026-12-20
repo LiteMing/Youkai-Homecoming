@@ -222,7 +222,7 @@ public class SpellContext {
 		}
 	}
 
-	private boolean canExecute(dev.xkmc.youkaishomecoming.content.spell.action.SpellAction action) {
+	boolean canExecute(dev.xkmc.youkaishomecoming.content.spell.action.SpellAction action) {
 		return !hasPlayerPermissions() || SpellCapabilityPolicies.allowsAction(action, permissionLevel());
 	}
 
@@ -364,7 +364,7 @@ public class SpellContext {
 			SpellRuntime next = runtime.continueWith(def);
 			host.switchSpellRuntime(next, clearScreen);
 			if (host.getSpellRuntime() != next) return false;
-			runtime.clearMarisaPatterns();
+			runtime.clearActionTracks();
 			next.enterCurrentPhase(host);
 			return host.getSpellRuntime() == next;
 		}

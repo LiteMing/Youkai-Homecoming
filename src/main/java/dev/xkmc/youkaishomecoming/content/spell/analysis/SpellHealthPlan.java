@@ -4,7 +4,7 @@ import dev.xkmc.youkaishomecoming.content.spell.action.PerformanceExemptAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SetSpellHealthAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
-import dev.xkmc.youkaishomecoming.content.spell.action.DelayAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.BodyAction;
 import dev.xkmc.youkaishomecoming.content.spell.action.BurstAction;
 import dev.xkmc.youkaishomecoming.content.spell.definition.NumberProviders;
 import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
@@ -306,7 +306,7 @@ public record SpellHealthPlan(List<Segment> breakChain, int totalHealth, int tot
 		if (action instanceof SpellActions.SequenceAction sequence) return containsHealth(sequence.actions());
 		if (action instanceof SpellActions.RepeatAction repeat) return containsHealth(repeat.body());
 		if (action instanceof PerformanceExemptAction exempt) return containsHealth(exempt.body());
-		if (action instanceof DelayAction delay) return containsHealth(delay.body());
+		if (action instanceof BodyAction delay) return containsHealth(delay.body());
 		if (action instanceof BurstAction burst) return containsHealth(burst.body());
 		if (action instanceof SpellActions.DisabledAction) return false;
 		return false;
@@ -327,7 +327,7 @@ public record SpellHealthPlan(List<Segment> breakChain, int totalHealth, int tot
 		if (action instanceof SpellActions.SequenceAction sequence) return containsFreeSwitch(sequence.actions());
 		if (action instanceof SpellActions.RepeatAction repeat) return containsFreeSwitch(repeat.body());
 		if (action instanceof PerformanceExemptAction exempt) return containsFreeSwitch(exempt.body());
-		if (action instanceof DelayAction delay) return containsFreeSwitch(delay.body());
+		if (action instanceof BodyAction delay) return containsFreeSwitch(delay.body());
 		if (action instanceof BurstAction burst) return containsFreeSwitch(burst.body());
 		return false;
 	}

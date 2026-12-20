@@ -12,6 +12,10 @@ public final class ConditionEditorDraftTest {
 	private ConditionEditorDraftTest() {
 	}
 
+	public static void main(String[] args) {
+		runAllTests();
+	}
+
 	public static int runAllTests() {
 		List<Boolean> rebuilds = new ArrayList<>();
 		ConditionEditorDraft draft = new ConditionEditorDraft(
@@ -37,7 +41,20 @@ public final class ConditionEditorDraftTest {
 		check("CONDITION_REBUILD_PRESERVES_COMPARE_OPERATOR", result.op().equals(">="));
 		check("CONDITION_OPERATOR_CHANGE_REQUESTS_REBUILD",
 				rebuilds.equals(List.of(false, false, true)));
-		return 4;
+		var initial = new SpellConditions.AlwaysCondition(false);
+		var nested = new SpellConditions.OrCondition(List.of(initial, initial));
+		var root = new ConditionEditorDraft(new SpellConditions.AndCondition(List.of(nested, initial)),
+				(condition, rebuild) -> rebuilds.add(rebuild));
+		var branch = new ConditionEditorDraft(nested, (condition, rebuild) -> root.editChild(0, condition, rebuild));
+		var distance = new SpellConditions.DistanceBelow(12);
+		var test = new SpellConditions.VariableCheck("roll1", "<", .3);
+		var inverse = new SpellConditions.NotCondition(test);
+		branch.editChild(0, distance, false);
+		root.editChild(1, inverse, false);
+		branch.editChild(1, test, true);
+		check("NESTED_CONDITION_KEEPS_SIBLINGS", root.current().equals(new SpellConditions.AndCondition(
+				List.of(new SpellConditions.OrCondition(List.of(distance, test)), inverse))));
+		return 5;
 	}
 
 	private static double constant(NumberProvider provider) {

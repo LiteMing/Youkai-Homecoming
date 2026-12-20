@@ -71,19 +71,7 @@ public class ActionEditorPanel {
 			"hit_entity_is_player",
 			"dynamic_tick_interval", "entity_trait", "entity_flag", "compare",
 			"difficulty_equals", "difficulty_above",
-			"always", "not", "and", "or"
-	};
-
-	private static final String[] SIMPLE_CONDITION_TYPES = {
-			"tick_interval", "health_below", "health_above", "tick_elapsed",
-			"distance_above", "distance_below", "hit_count",
-			"target_on_ground", "target_speed", "random_chance",
-			"target_health_below", "target_health_above",
-			"target_is_flying", "target_is_fallflying", "caster_low_speed",
-			"hit_entity_is_player",
-			"dynamic_tick_interval", "entity_trait", "entity_flag", "compare",
-			"difficulty_equals", "difficulty_above",
-			"always"
+			"variable_check", "always", "not", "and", "or"
 	};
 
 	private static final String[] AIM_MODE_TYPES = {
@@ -374,6 +362,234 @@ public class ActionEditorPanel {
 			buildFireSpellRows(fs);
 		} else if (action instanceof SpellActions.RepeatAction ra) {
 			buildRepeatRows(ra);
+		} else if (action instanceof TrackActions.Track node) {
+			addStringRow(trackLabel("name"), node.name(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Track) old;
+						return new TrackActions.Track(value, a.duration(), a.requiresTarget(), a.body());
+					}));
+			addNumberRow(trackLabel("duration"), node.duration(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Track) old;
+						return new TrackActions.Track(a.name(), value, a.requiresTarget(), a.body());
+					}));
+			addBoolRow(trackLabel("requires_target"), node.requiresTarget(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Track) old;
+						return new TrackActions.Track(a.name(), a.duration(), value, a.body());
+					}));
+		} else if (action instanceof TrackActions.Start node) {
+			addStringRow(trackLabel("name"), node.name(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Start) old;
+						return new TrackActions.Start(value, a.minCycles(), a.maxCycles(), a.overlap());
+					}));
+			addNumberRow(trackLabel("min_cycles"), node.minCycles(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Start) old;
+						return new TrackActions.Start(a.name(), value, a.maxCycles(), a.overlap());
+					}));
+			addNumberRow(trackLabel("max_cycles"), node.maxCycles(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Start) old;
+						return new TrackActions.Start(a.name(), a.minCycles(), value, a.overlap());
+					}));
+			addBoolRow(trackLabel("overlap"), node.overlap(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Start) old;
+						return new TrackActions.Start(a.name(), a.minCycles(), a.maxCycles(), value);
+					}));
+		} else if (action instanceof TrackActions.Vector node) {
+			addStringRow(trackLabel("out"), node.out(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(value, a.operation(), a.source(), a.other(), a.x(), a.y(), a.z(), a.scale());
+					}));
+			addChoiceRow(trackLabel("operation"), List.of(TrackActions.Operation.values()), node.operation(), value -> trackLabel(value.getSerializedName()), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), value, a.source(), a.other(), a.x(), a.y(), a.z(), a.scale());
+					}));
+			addStringRow(trackLabel("source"), node.source(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), value, a.other(), a.x(), a.y(), a.z(), a.scale());
+					}));
+			addStringRow(trackLabel("other"), node.other(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), a.source(), value, a.x(), a.y(), a.z(), a.scale());
+					}));
+			addNumberRow(trackLabel("x"), node.x(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), a.source(), a.other(), value, a.y(), a.z(), a.scale());
+					}));
+			addNumberRow(trackLabel("y"), node.y(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), a.source(), a.other(), a.x(), value, a.z(), a.scale());
+					}));
+			addNumberRow(trackLabel("z"), node.z(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), a.source(), a.other(), a.x(), a.y(), value, a.scale());
+					}));
+			addNumberRow(trackLabel("scale"), node.scale(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Vector) old;
+						return new TrackActions.Vector(a.out(), a.operation(), a.source(), a.other(), a.x(), a.y(), a.z(), value);
+					}));
+		} else if (action instanceof TrackActions.Velocity node) {
+			addStringRow(trackLabel("direction"), node.direction(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Velocity) old;
+						return new TrackActions.Velocity(value, a.speed());
+					}));
+			addNumberRow(trackLabel("speed"), node.speed(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Velocity) old;
+						return new TrackActions.Velocity(a.direction(), value);
+					}));
+		} else if (action instanceof TrackActions.Bullet node) {
+			addChoiceRow(trackLabel("bullet"), List.of(YHDanmaku.Bullet.values()), node.bullet(),
+					value -> value.name().toLowerCase(java.util.Locale.ROOT), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(value, a.palette(), a.selection(), a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
+					}));
+			addStringRow(trackLabel("palette"), node.palette(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), value, a.selection(), a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
+					}));
+			addChoiceRow(trackLabel("selection"), List.of(TrackActions.Selection.values()), node.selection(), value -> trackLabel(value.getSerializedName()), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), value, a.index(), a.life(), a.position(), a.velocity(), a.acceleration());
+					}));
+			addNumberRow(trackLabel("index"), node.index(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), value, a.life(), a.position(), a.velocity(), a.acceleration());
+					}));
+			addNumberRow(trackLabel("life"), node.life(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), value, a.position(), a.velocity(), a.acceleration());
+					}));
+			addStringRow(trackLabel("position"), node.position(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), value, a.velocity(), a.acceleration());
+					}));
+			addStringRow(trackLabel("velocity"), node.velocity(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), a.position(), value, a.acceleration());
+					}));
+			addStringRow(trackLabel("acceleration"), node.acceleration(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Bullet) old;
+						return new TrackActions.Bullet(a.bullet(), a.palette(), a.selection(), a.index(), a.life(), a.position(), a.velocity(), value);
+					}));
+		} else if (action instanceof TrackActions.Laser node) {
+			addStringRow(trackLabel("palette"), node.palette(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(value, a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addChoiceRow(trackLabel("selection"), List.of(TrackActions.Selection.values()), node.selection(), value -> trackLabel(value.getSerializedName()), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), value, a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("index"), node.index(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), value, a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("life"), node.life(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), value, a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("length"), node.length(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), value, a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addStringRow(trackLabel("position"), node.position(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), value, a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addStringRow(trackLabel("direction"), node.direction(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), value, a.attachment(), a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addChoiceRow(trackLabel("attachment"), List.of(TrackActions.Attachment.values()), node.attachment(), value -> trackLabel(value.getSerializedName()), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), value, a.warning(), a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("warning"), node.warning(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), value, a.fadeIn(), a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("fade_in"), node.fadeIn(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), value, a.active(), a.fadeOut());
+					}));
+			addNumberRow(trackLabel("active"), node.active(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), value, a.fadeOut());
+					}));
+			addNumberRow(trackLabel("fade_out"), node.fadeOut(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Laser) old;
+						return new TrackActions.Laser(a.palette(), a.selection(), a.index(), a.life(), a.length(), a.position(), a.direction(), a.attachment(), a.warning(), a.fadeIn(), a.active(), value);
+					}));
+		} else if (action instanceof TrackActions.Orbit node) {
+			addStringRow(trackLabel("direction"), node.direction(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(value, a.radius(), a.speed(), a.turn(), a.delay(), a.lifetime(), a.randomSign(), a.body());
+					}));
+			addNumberRow(trackLabel("radius"), node.radius(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), value, a.speed(), a.turn(), a.delay(), a.lifetime(), a.randomSign(), a.body());
+					}));
+			addNumberRow(trackLabel("speed"), node.speed(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), a.radius(), value, a.turn(), a.delay(), a.lifetime(), a.randomSign(), a.body());
+					}));
+			addNumberRow(trackLabel("turn"), node.turn(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), a.radius(), a.speed(), value, a.delay(), a.lifetime(), a.randomSign(), a.body());
+					}));
+			addNumberRow(trackLabel("delay"), node.delay(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), a.radius(), a.speed(), a.turn(), value, a.lifetime(), a.randomSign(), a.body());
+					}));
+			addNumberRow(trackLabel("lifetime"), node.lifetime(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), a.radius(), a.speed(), a.turn(), a.delay(), value, a.randomSign(), a.body());
+					}));
+			addBoolRow(trackLabel("random_sign"), node.randomSign(), value ->
+					notifySimple(old -> {
+						var a = (TrackActions.Orbit) old;
+						return new TrackActions.Orbit(a.direction(), a.radius(), a.speed(), a.turn(), a.delay(), a.lifetime(), value, a.body());
+					}));
 		} else if (action instanceof MarisaPatternAction marisa) {
 			String key = "youkaishomecoming.spell_editor.action.marisa_pattern.";
 			addChoiceRow(SpellEditorLocalization.text(key + "pattern"), List.of(MarisaPatternAction.Pattern.values()),
@@ -441,15 +657,15 @@ public class ActionEditorPanel {
 	}
 
 	private static final List<TypeGroup> TYPE_GROUPS = List.of(
-			group("Fire", "fire_danmaku", "fire_laser", "fire_text_danmaku", "spawn_shooter"),
-			group("Flow", "conditional", "repeat", "delay", "sequence", "burst"),
-			group("Variables", "set_variable", "add_variable"),
+			group("Fire", "vector_bullet", "vector_laser", "fire_danmaku", "fire_laser", "fire_text_danmaku", "spawn_shooter"),
+			group("Flow", "track", "start_track", "end_track", "conditional", "repeat", "delay", "sequence", "burst"),
+			group("Variables", "vector_math", "set_variable", "add_variable"),
 			group("Field", "clear_screen", "erase_enemy_danmaku"),
 			group("Presentation", "play_sound", "camera_shake", "show_spell_title", "show_spell_card", "set_spell_circle", "ysm_render"),
 			group("Spell Flow", "force_phase", "force_spell", "fire_spell", "spellcard_init", "set_invulnerable", "set_danmaku_protection", "freeze_on_tick"),
 			group("Movement", "teleport", "teleport_random", "caster_moves", "confine_target"),
 			group("Hit Control", "bounce_source", "continue_source", "expire_source", "discard_source", "hold_source"),
-			group("Privileged", "run_command", "set_entity_nbt", "performance_exempt", "marisa_pattern"));
+			group("Privileged", "run_command", "set_entity_nbt", "performance_exempt", "set_velocity", "orbit_emitter", "marisa_pattern"));
 
 	/** 只有前两组默认展开。 */
 	private static boolean typeGroupDefaultsApplied = false;
@@ -594,6 +810,14 @@ public class ActionEditorPanel {
 					new ResourceLocation("youkaishomecoming", "main"), Optional.empty(), NumberProvider.constant(1));
 			case "delay" -> new DelayAction(20, new ArrayList<>());
 			case "performance_exempt" -> new PerformanceExemptAction(new ArrayList<>());
+			case "track" -> new TrackActions.Track("volley", NumberProvider.constant(100), false, List.of());
+			case "start_track" -> new TrackActions.Start("volley", NumberProvider.constant(1), NumberProvider.constant(1));
+			case "end_track" -> new TrackActions.End();
+			case "vector_math" -> new TrackActions.Vector("v", TrackActions.Operation.COPY, "forward", "zero", NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(1));
+			case "set_velocity" -> new TrackActions.Velocity("aim", NumberProvider.constant(1));
+			case "vector_bullet" -> new TrackActions.Bullet(YHDanmaku.Bullet.STAR, "white", TrackActions.Selection.INDEX, NumberProvider.constant(0), NumberProvider.constant(40), "center", "forward", "zero");
+			case "vector_laser" -> new TrackActions.Laser("yellow", TrackActions.Selection.INDEX, NumberProvider.constant(0), NumberProvider.constant(60), NumberProvider.constant(80), "center", "aim", TrackActions.Attachment.NONE, NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0), NumberProvider.constant(0));
+			case "orbit_emitter" -> new TrackActions.Orbit("aim", new NumberProviders.Variable("mirror_radius"), new NumberProviders.Variable("mirror_speed"), new NumberProviders.Variable("mirror_turn"), NumberProvider.constant(20), NumberProvider.constant(100), true, List.of());
 			case "marisa_pattern" -> MarisaPatternAction.BLACK_HOLE;
 			case "teleport" -> new TeleportAction(OriginConfig.caster(), true);
 			case "spawn_shooter" -> new SpawnShooterAction(40, 4f, 100,
@@ -1570,67 +1794,30 @@ public class ActionEditorPanel {
 			notifyConditional(old -> new SpellActions.ConditionalAction(newCond, old.ifTrue(), old.ifFalse()));
 		});
 
-		SpellCondition cond = ca.condition();
-		if (cond instanceof SpellConditions.AndCondition ac) {
-			buildCompoundConditionRows(ac.conditions(), true);
-		} else if (cond instanceof SpellConditions.OrCondition oc) {
-			buildCompoundConditionRows(oc.conditions(), false);
-		} else {
-			buildConditionParamRows("", cond, (newCond, rebuild) ->
-					notifyConditional(old -> new SpellActions.ConditionalAction(newCond, old.ifTrue(), old.ifFalse()), rebuild));
+		buildConditionParamRows("", ca.condition(), (updated, rebuild) ->
+				notifyConditional(old -> new SpellActions.ConditionalAction(updated, old.ifTrue(), old.ifFalse()), rebuild));
+	}
+
+	private void buildCompoundConditionRows(String prefix, ConditionEditorDraft draft, List<SpellCondition> children) {
+		for (int i = 0; i < children.size(); i++) {
+			int index = i;
+			var child = children.get(i);
+			addStringCycleRow(prefix + "Cond " + (i + 1), CONDITION_TYPES, getConditionType(child), type ->
+					draft.editChild(index, createDefaultCondition(type), true));
+			buildConditionParamRows(prefix + (i + 1) + ":", child, (updated, rebuild) ->
+					draft.editChild(index, updated, rebuild));
 		}
-	}
-
-	/**
-	 * Build sub-condition editing rows for AND/OR compound conditions.
-	 * @param isAnd true = AndCondition, false = OrCondition
-	 */
-	private void buildCompoundConditionRows(List<SpellCondition> subs, boolean isAnd) {
-		for (int i = 0; i < subs.size(); i++) {
-			SpellCondition sub = subs.get(i);
-			int idx = i;
-			addStringCycleRow("Cond " + (i + 1), SIMPLE_CONDITION_TYPES, getConditionType(sub), newType ->
-					notifyCompoundSubCondition(idx, createDefaultCondition(newType), isAnd));
-			buildConditionParamRows((idx + 1) + ":", sub, (newSub, rebuild) ->
-					notifyCompoundSubCondition(idx, newSub, isAnd, rebuild));
-		}
-
-		// Button to add more sub-conditions
-		addFullWidthButton("[+ Add Condition]", () -> {
-			notifyConditional(old -> {
-				List<SpellCondition> newSubs = new ArrayList<>(extractCompoundSubs(old.condition()));
-				newSubs.add(new SpellConditions.AlwaysCondition(true));
-				SpellCondition newCond = isAnd ? new SpellConditions.AndCondition(newSubs)
-						: new SpellConditions.OrCondition(newSubs);
-				return new SpellActions.ConditionalAction(newCond, old.ifTrue(), old.ifFalse());
-			});
-		});
-	}
-
-	private void notifyCompoundSubCondition(int subIndex, SpellCondition newSub, boolean isAnd) {
-		notifyCompoundSubCondition(subIndex, newSub, isAnd, true);
-	}
-
-	private void notifyCompoundSubCondition(int subIndex, SpellCondition newSub, boolean isAnd, boolean rebuild) {
-		notifyConditional(old -> {
-			List<SpellCondition> newSubs = new ArrayList<>(extractCompoundSubs(old.condition()));
-			while (newSubs.size() <= subIndex) newSubs.add(new SpellConditions.AlwaysCondition(true));
-			newSubs.set(subIndex, newSub);
-			SpellCondition newCond = isAnd ? new SpellConditions.AndCondition(newSubs)
-					: new SpellConditions.OrCondition(newSubs);
-			return new SpellActions.ConditionalAction(newCond, old.ifTrue(), old.ifFalse());
-		}, rebuild);
-	}
-
-	private static List<SpellCondition> extractCompoundSubs(SpellCondition cond) {
-		if (cond instanceof SpellConditions.AndCondition ac) return ac.conditions();
-		if (cond instanceof SpellConditions.OrCondition oc) return oc.conditions();
-		return List.of(cond);
+		addFullWidthButton("[+ Add Condition]", () ->
+				draft.editChild(children.size(), new SpellConditions.AlwaysCondition(true), true));
 	}
 
 	private void buildConditionParamRows(String prefix, SpellCondition cond, BiConsumer<SpellCondition, Boolean> onChanged) {
 		ConditionEditorDraft draft = new ConditionEditorDraft(cond, onChanged);
-		if (cond instanceof SpellConditions.TickInterval ti) {
+		if (cond instanceof SpellConditions.AndCondition and) {
+			buildCompoundConditionRows(prefix, draft, and.conditions());
+		} else if (cond instanceof SpellConditions.OrCondition or) {
+			buildCompoundConditionRows(prefix, draft, or.conditions());
+		} else if (cond instanceof SpellConditions.TickInterval ti) {
 			addIntRow(prefix + "Interval", ti.interval(), v ->
 					draft.update(current -> {
 						var latest = (SpellConditions.TickInterval) current;
@@ -1752,7 +1939,7 @@ public class ActionEditorPanel {
 					draft.replace(new SpellConditions.DifficultyAbove(difficultyId(v)), true));
 		} else if (cond instanceof SpellConditions.NotCondition nc) {
 			// Show inner condition type and params
-			addStringCycleRow(prefix + "Inner", SIMPLE_CONDITION_TYPES, getConditionType(nc.condition()), newType ->
+			addStringCycleRow(prefix + "Inner", CONDITION_TYPES, getConditionType(nc.condition()), newType ->
 					draft.replace(new SpellConditions.NotCondition(createDefaultCondition(newType)), true));
 			buildConditionParamRows(prefix + "!", nc.condition(), (inner, rebuild) ->
 					draft.replace(new SpellConditions.NotCondition(inner), rebuild));
@@ -2328,6 +2515,10 @@ public class ActionEditorPanel {
 	}
 
 	// --- RepeatAction rows ---
+
+	private static String trackLabel(String key) {
+		return SpellEditorLocalization.text("youkaishomecoming.spell_editor.action.track." + key);
+	}
 
 	private void buildRepeatRows(SpellActions.RepeatAction ra) {
 		addNumberRow("Count", ra.count(), v ->
@@ -4320,8 +4511,8 @@ public class ActionEditorPanel {
 	// Expression autocomplete keywords
 	private static final String[] EXPR_FUNCTIONS = {
 			"rand", "random", "lerp", "lerp_time", "hp", "health", "by_health",
-			"tick_mod", "sin_deg", "cos_deg", "sin_rad", "cos_rad", "sqrt", "abs", "floor", "ceil", "round",
-			"pow", "root", "log", "ln", "exp", "max", "min", "clamp", "gaussian", "choose",
+			"tick_mod", "sin_deg", "cos_deg", "sin_rad", "cos_rad", "sqrt", "abs", "floor", "ceil", "round", "float32",
+			"pow", "root", "log", "ln", "exp", "max", "min", "clamp", "gaussian", "choose", "if_lt", "if_le", "if_gt", "if_ge", "if_eq", "if_ne",
 			"tick", "phase_tick", "total_tick", "distance",
 			"target_height", "target_fly_time", "target_speed", "game_difficulty",
 			"caster_x", "caster_y", "caster_z", "caster_max_health", "caster_power",
@@ -4352,6 +4543,7 @@ public class ActionEditorPanel {
 		if (name.equals("abs")) return "abs()";
 		if (name.equals("floor")) return "floor()";
 		if (name.equals("ceil")) return "ceil()";
+		if (name.equals("float32")) return "float32()";
 		if (name.equals("round")) return "round()";
 		if (name.equals("pow")) return "pow(, )";
 		if (name.equals("root")) return "root(, )";
@@ -4360,6 +4552,7 @@ public class ActionEditorPanel {
 		if (name.equals("max")) return "max(, )";
 		if (name.equals("min")) return "min(, )";
 		if (name.equals("clamp")) return "clamp(, , )";
+		if (name.startsWith("if_")) return name + "($, , , )";
 		if (name.equals("gaussian")) return "gaussian(, )";
 		if (name.equals("choose")) return "choose(, )";
 		return name; // bare keyword (tick, phase_tick, total_tick, distance, caster_x, etc.)
@@ -4379,11 +4572,13 @@ public class ActionEditorPanel {
 		if (name.equals("abs")) return 4;
 		if (name.equals("floor")) return 6;
 		if (name.equals("ceil")) return 5;
+		if (name.equals("float32")) return 8;
 		if (name.equals("round")) return 6;
 		if (name.equals("pow")) return 4;
 		if (name.equals("root")) return 5;
 		if (name.equals("log") || name.equals("ln")) return name.length() + 1;
 		if (name.equals("exp")) return 4;
+		if (name.startsWith("if_")) return name.length() + 2;
 		return name.length(); // bare keyword
 	}
 
@@ -4401,6 +4596,7 @@ public class ActionEditorPanel {
 		if (name.equals("abs")) return "abs(input)";
 		if (name.equals("floor")) return "floor(input)";
 		if (name.equals("ceil")) return "ceil(input)";
+		if (name.equals("float32")) return "float32(input)";
 		if (name.equals("round")) return "round(input)";
 		if (name.equals("pow")) return "pow(base, exp)";
 		if (name.equals("root")) return "root(value, degree)";
@@ -4423,8 +4619,8 @@ public class ActionEditorPanel {
 	private static final int COLOR_KEYWORD = 0xFFDD44;   // yellow (tick, distance, etc.)
 	private static final java.util.Set<String> KNOWN_FUNCTIONS = java.util.Set.of(
 			"rand", "random", "lerp", "lerp_time", "hp", "health", "by_health",
-			"tick_mod", "sin_deg", "cos_deg", "sin_rad", "cos_rad", "sqrt", "abs", "floor", "ceil", "round",
-			"pow", "root", "log", "ln", "exp", "max", "min", "clamp", "gaussian", "choose"
+			"tick_mod", "sin_deg", "cos_deg", "sin_rad", "cos_rad", "sqrt", "abs", "floor", "ceil", "round", "float32",
+			"pow", "root", "log", "ln", "exp", "max", "min", "clamp", "gaussian", "choose", "if_lt", "if_le", "if_gt", "if_ge", "if_eq", "if_ne"
 	);
 	private static final java.util.Set<String> KNOWN_KEYWORDS = java.util.Arrays.stream(EXPR_FUNCTIONS)
 			.filter(name -> !KNOWN_FUNCTIONS.contains(name))
@@ -5603,7 +5799,10 @@ public class ActionEditorPanel {
 		}
 		String prefix = text.substring(tokenStart, cursor).toLowerCase();
 		List<String> matches = new ArrayList<>();
-		for (String fn : EXPR_FUNCTIONS) {
+		boolean variable = tokenStart > 0 && text.charAt(tokenStart - 1) == '$';
+		String[] candidates = variable ? new String[]{"track_tick", "cycles_left", "emitter_tick",
+				"health_fraction", "caster_health", "mirror_radius", "mirror_speed", "mirror_turn"} : EXPR_FUNCTIONS;
+		for (String fn : candidates) {
 			if (prefix.isEmpty() || fn.toLowerCase().startsWith(prefix)) {
 				matches.add(fn);
 			}

@@ -1,5 +1,7 @@
 package dev.xkmc.youkaishomecoming.content.spell.definition;
 
+import dev.xkmc.youkaishomecoming.content.spell.condition.SpellConditions;
+
 import java.util.*;
 
 /**
@@ -59,6 +61,23 @@ public class NumberExprParser {
 		if (p instanceof NumberProviders.LerpOverTime l) return "lerp(" + formatDouble(l.start()) + ", " + formatDouble(l.end()) + ", " + l.duration() + ")";
 		if (p instanceof NumberProviders.ByHealthRatio h) return "hp(" + formatDouble(h.atFull()) + ", " + formatDouble(h.atEmpty()) + ")";
 		if (p instanceof NumberProviders.PhaseTickMod m) return "tick_mod(" + m.period() + ")";
+		if (p instanceof NumberProviders.Conditional c) {
+			if (c.condition() instanceof SpellConditions.AlwaysCondition fixed)
+				return unparse(fixed.value() ? c.ifTrue() : c.ifFalse());
+			if (!(c.condition() instanceof SpellConditions.VariableCheck test)) return null;
+			String fn = switch (test.op()) {
+				case "<" -> "if_lt";
+				case "<=" -> "if_le";
+				case ">" -> "if_gt";
+				case ">=" -> "if_ge";
+				case "=", "==" -> "if_eq";
+				case "!=" -> "if_ne";
+				default -> null;
+			};
+			String yes = unparse(c.ifTrue()), no = unparse(c.ifFalse());
+			if (fn == null || yes == null || no == null) return null;
+			return fn + "($" + test.key() + ", " + formatDouble(test.value()) + ", " + yes + ", " + no + ")";
+		}
 		if (p instanceof NumberProviders.Variable v) return "$" + v.key();
 		if (p instanceof NumberProviders.PhaseTick) return "tick";
 		if (p instanceof NumberProviders.TotalTick) return "total_tick";
@@ -117,6 +136,7 @@ public class NumberExprParser {
 		if (p instanceof NumberProviders.Abs a) return unparseUnary("abs", a.input());
 		if (p instanceof NumberProviders.Floor f) return unparseUnary("floor", f.input());
 		if (p instanceof NumberProviders.Ceil c) return unparseUnary("ceil", c.input());
+		if (p instanceof NumberProviders.Float32 f) return unparseUnary("float32", f.input());
 		if (p instanceof NumberProviders.Round r) return unparseUnary("round", r.input());
 		if (p instanceof NumberProviders.Pow pow) {
 			String bs = unparse(pow.base()), es = unparse(pow.exponent());
@@ -375,6 +395,10 @@ public class NumberExprParser {
 				if (args.size() != 1) throw new ParseException("ceil() requires 1 argument");
 				return new NumberProviders.Ceil(args.get(0));
 			}
+			case "float32" -> {
+				if (args.size() != 1) throw new ParseException("float32() requires 1 argument");
+				return new NumberProviders.Float32(args.get(0));
+			}
 			case "round" -> {
 				if (args.size() != 1) throw new ParseException("round() requires 1 argument");
 				return new NumberProviders.Round(args.get(0));
@@ -408,6 +432,20 @@ public class NumberExprParser {
 			case "clamp" -> {
 				if (args.size() != 3) throw new ParseException("clamp() requires 3 arguments");
 				return new NumberProviders.Clamp(args.get(0), args.get(1), args.get(2));
+			}
+			case "if_lt", "if_le", "if_gt", "if_ge", "if_eq", "if_ne" -> {
+				if (args.size() != 4 || !(args.get(0) instanceof NumberProviders.Variable variable))
+					throw new ParseException(name + " requires a variable, threshold and two expressions");
+				String op = switch (name) {
+					case "if_lt" -> "<";
+					case "if_le" -> "<=";
+					case "if_gt" -> ">";
+					case "if_ge" -> ">=";
+					case "if_eq" -> "==";
+					default -> "!=";
+				};
+				return new NumberProviders.Conditional(new SpellConditions.VariableCheck(variable.key(), op,
+						resolveDoubleArg(args.get(1), "threshold")), args.get(2), args.get(3));
 			}
 			case "gaussian" -> {
 				if (args.size() != 2) throw new ParseException("gaussian() requires 2 arguments");

@@ -31,6 +31,19 @@ import dev.xkmc.youkaishomecoming.content.spell.SpellTestBootstrap;
 import dev.xkmc.youkaishomecoming.content.spell.game.MarisaSpell;
 import dev.xkmc.youkaishomecoming.content.spell.game.MigratedSpellCards;
 import dev.xkmc.youkaishomecoming.content.spell.action.MarisaPatternAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.TrackActions;
+import dev.xkmc.youkaishomecoming.content.spell.action.SpellAction;
+import dev.xkmc.youkaishomecoming.content.spell.action.SpellActions;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisLimits;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisProfile;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalyzer;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellAnalysisException;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellCapability;
+import dev.xkmc.youkaishomecoming.content.spell.analysis.SpellHash;
+import dev.xkmc.youkaishomecoming.content.spell.definition.NumberExprParser;
+import dev.xkmc.youkaishomecoming.content.spell.definition.PhaseDefinition;
+
+import dev.xkmc.youkaishomecoming.content.spell.difficulty.DifficultyModifiers;
 import dev.xkmc.youkaishomecoming.content.spell.definition.SpellDefinition;
 import dev.xkmc.youkaishomecoming.content.spell.mover.RectMover;
 import dev.xkmc.youkaishomecoming.content.spell.shooter.ShooterEntity;
@@ -473,6 +486,81 @@ public final class FlightGoalTest {
 		check("beaten still cancels explicit routes", !route.hasRoute());
 	}
 
+	private static void checkTrackFormulas(Object node) {
+		if (node instanceof NumberProvider value) {
+			var expression = NumberExprParser.unparse(value);
+			verifyTrack(expression != null && value.equals(NumberExprParser.parse(expression)),
+					"editor round-trip: " + expression + " from " + value);
+		} else if (node instanceof List<?> list) {
+			list.forEach(FlightGoalTest::checkTrackFormulas);
+		} else if (node instanceof SpellAction && node.getClass().isRecord()) {
+			for (var field : node.getClass().getRecordComponents()) {
+				try {
+					checkTrackFormulas(field.getAccessor().invoke(node));
+				} catch (ReflectiveOperationException e) {
+					throw new AssertionError(e);
+				}
+			}
+		}
+	}
+
+	private static void testTrackContract(SpellDefinition definition) {
+		checkTrackFormulas(definition.getPhase(definition.entryPhase).onTick);
+		var oldJson = com.google.gson.JsonParser.parseString("{\"type\":\"marisa_pattern\",\"pattern\":\"advance\"}");
+		verifyTrack(SpellAction.CODEC.parse(JsonOps.INSTANCE, oldJson).result().orElseThrow().equals(MarisaPatternAction.ADVANCE),
+				"legacy pattern action remains readable");
+		var limits = SpellAnalysisLimits.certificationDefaults();
+		verifyTrack(SpellHash.canonicalHash(definition).length() == 64, "stable Codec and canonical hash");
+		verifyTrack(SpellAnalyzer.analyzePreview(definition, limits).maxSpawnPerTick() >= 20, "projection sees nested emission");
+		for (var expression : List.of("if_le($health_fraction, 0.05, 0.5, 1)", "if_lt($track_tick, 40, 0.1, 0.8)",
+				"sin_rad((($track_tick * 0.1) + $arm), 0.15)", "$mirror_speed", "gaussian(0, 10)")) {
+			var value = NumberExprParser.parse(expression);
+			verifyTrack(value != null && value.equals(NumberExprParser.parse(NumberExprParser.unparse(value))), "expression " + expression);
+		}
+		var id = definition.entryPhase;
+		var vortex = definition.getPhase(id).onTick.stream().filter(TrackActions.Track.class::isInstance)
+				.map(TrackActions.Track.class::cast).filter(t -> t.name().equals("black_hole")).findFirst().orElseThrow();
+		var one = NumberProvider.constant(1);
+		var start = new TrackActions.Start(vortex.name(), one, one);
+		var phase = new PhaseDefinition(id, List.of(), List.of(start, start, vortex), List.of(), List.of(), List.of());
+		var reusable = new SpellDefinition(definition.id, definition.display, definition.itemForm, id,
+				java.util.Map.of(id, phase), definition.difficulty);
+		var analysis = SpellAnalyzer.analyze(reusable, SpellAnalysisProfile.CERTIFICATION, limits,
+				java.util.Set.of(SpellCapability.EXPERIMENTAL_FIRE));
+		verifyTrack(analysis.maxSpawnPerTick() == 20 && analysis.totalSpawnUpperBound() == 20L * limits.certificationWindowTicks(),
+				"same-name starts share one bounded body for player casts");
+		var zero = NumberProvider.constant(0);
+		var timed = new TrackActions.Laser("yellow", TrackActions.Selection.INDEX, zero, one, one,
+				"center", "target", TrackActions.Attachment.NONE, NumberProvider.constant(199), one, one, one);
+		var capabilities = dev.xkmc.youkaishomecoming.content.spell.analysis.SpecialNodeCounter.capabilities(timed);
+		verifyTrack(capabilities.contains(SpellCapability.LONG_LIFETIME) && capabilities.contains(SpellCapability.TARGET_COORDINATE),
+				"timing segments and vector direction are subject to permission checks");
+		for (var bad : List.of(List.<SpellAction>of(start), List.<SpellAction>of(vortex, vortex),
+				List.<SpellAction>of(new TrackActions.End()), List.<SpellAction>of(new SpellActions.SequenceAction(List.of(vortex))))) {
+			var invalid = new PhaseDefinition(id, List.of(), bad, List.of(), List.of(), List.of());
+			try {
+				SpellAnalyzer.analyzePreview(new SpellDefinition(definition.id, definition.display, definition.itemForm,
+						id, java.util.Map.of(id, invalid), definition.difficulty), limits);
+				throw new AssertionError("invalid track layout accepted");
+			} catch (SpellAnalysisException expected) {
+				verifyTrack(expected.getMessage().toLowerCase(java.util.Locale.ROOT).contains("track"), "invalid track layout diagnosed");
+			}
+		}
+		var forbidden = new SpellActions.DisabledAction(vortex.withBody(List.of(new TrackActions.Velocity("aim", one))));
+		var disabled = new PhaseDefinition(id, List.of(), List.of(forbidden), List.of(), List.of(), List.of());
+		try {
+			SpellAnalyzer.analyze(new SpellDefinition(definition.id, definition.display, definition.itemForm, id,
+					java.util.Map.of(id, disabled), definition.difficulty), SpellAnalysisProfile.MARKET);
+			throw new AssertionError("market admitted hidden movement");
+		} catch (SpellAnalysisException expected) {
+			verifyTrack(expected.getMessage().contains("set_velocity"), "market walks disabled track bodies");
+		}
+	}
+
+	private static void verifyTrack(boolean yes, String description) {
+		check(description, yes);
+	}
+
 	private static void testMarisaMigration(TestLevel level) throws Exception {
 		var definition = MigratedSpellCards.marisa();
 		var encoded = SpellDefinition.CODEC.encodeStart(JsonOps.INSTANCE, definition).getOrThrow(false,
@@ -480,7 +568,12 @@ public final class FlightGoalTest {
 		definition = SpellDefinition.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow(false,
 				error -> { throw new AssertionError(error); });
 		check("migrated Marisa definition survives export and import", !definition.hasLegacyTicker()
-				&& definition.getPhase(definition.entryPhase).onTick.get(0).equals(MarisaPatternAction.ADVANCE));
+				&& !encoded.toString().contains("marisa_pattern") && !encoded.toString().contains("legacy_ticker")
+				&& definition.getPhase(definition.entryPhase).onTick.stream().filter(TrackActions.Track.class::isInstance).count() == 4);
+		check("editor accepts the encoded Marisa definition",
+				dev.xkmc.youkaishomecoming.content.spell.definition.SpellJsonChecker.check(encoded.toString()).clean());
+		testTrackContract(definition);
+		testIndependentTracks(level, definition);
 
 		// The last phase opens with a 50-tick cooldown. Its first attack is a
 		// Black Hole and an Ultimate Spark on the same tick.
@@ -508,7 +601,7 @@ public final class FlightGoalTest {
 					migratedActor.bullets == 20 && migratedActor.lasers == 1);
 			if (age == 94) {
 				var saved = runtime.saveToTag();
-				check("an in-progress migration stores its pending patterns", saved.contains("MarisaPatterns"));
+				check("an in-progress migration stores its pending patterns", saved.getList("ActionTracks", 10).size() == 2);
 				runtime = new SpellRuntime(definition);
 				runtime.loadFromTag(saved);
 			}
@@ -522,10 +615,10 @@ public final class FlightGoalTest {
 		legacyActor.emissionHash = migratedActor.emissionHash = 0;
 		legacyActor.lasers = migratedActor.lasers = 0;
 		runtime = new SpellRuntime(definition);
-		runtime.startMarisaPattern(migratedActor, MarisaPatternAction.Pattern.EARTH_LIGHT);
+		startTrack(runtime, migratedActor, "earth_light", 1);
 		for (int age = 0; age < 103; age++) {
 			if (age <= 100) earth.tick(legacyActor, null);
-			runtime.advanceMarisaPatterns(migratedActor);
+			runtime.tick(migratedActor);
 			check("Earth Light terrain and directions match at tick " + age,
 					legacyActor.emissionHash == migratedActor.emissionHash && legacyActor.lasers == migratedActor.lasers);
 		}
@@ -541,8 +634,8 @@ public final class FlightGoalTest {
 		// but the previous runtime must still retire its independent mirror.
 		migratedActor.health = 20;
 		var outgoing = new SpellRuntime(definition);
-		outgoing.startMarisaPattern(migratedActor, MarisaPatternAction.Pattern.MASTER_SPARK);
-		outgoing.advanceMarisaPatterns(migratedActor);
+		startTrack(outgoing, migratedActor, "master_spark", 1);
+		outgoing.tick(migratedActor);
 		var mirror = migratedActor.mirrorShooter;
 		check("outgoing spell owns an active mirror before switching", mirror != null && !mirror.isRemoved());
 		var scene = allocate(dev.xkmc.youkaishomecoming.content.spell.preview.VirtualSpellScene.class);
@@ -554,7 +647,87 @@ public final class FlightGoalTest {
 		check("switching without clearing retires the old mirror",
 				mirror.isRemoved() && mirror.getDanmakuDeathMode() == DanmakuDeathMode.CLEAR);
 		check("switching installs a fresh runtime and clears the outgoing pattern state",
-				scene.getRuntime() != outgoing && !outgoing.saveToTag().contains("MarisaPatterns"));
+				scene.getRuntime() != outgoing && !outgoing.saveToTag().contains("ActionTracks"));
+	}
+
+	private static void startTrack(SpellRuntime runtime, TestActor actor, String name, int cycles) {
+		runtime.setVariable("cooldown", 1000);
+		runtime.setVariable("entered_final", 1);
+		var count = NumberProvider.constant(cycles);
+		new TrackActions.Start(name, count, count).execute(new SpellContext(actor, runtime.getDefinition(), runtime, DifficultyModifiers.DEFAULT));
+	}
+
+	private static void testIndependentTracks(TestLevel level, SpellDefinition definition) throws Exception {
+		for (String name : new String[]{"dash_star", "master_spark", "double", "threshold"}) {
+			var old = actor(level, Vec3.ZERO);
+			var now = actor(level, Vec3.ZERO);
+			old.enemy = actor(level, new Vec3(12, 0, 0));
+			now.enemy = actor(level, new Vec3(12, 0, 0));
+			boolean dash = name.equals("dash_star");
+			boolean mirror = name.equals("double");
+			if (mirror) old.health = now.health = 20;
+			boolean threshold = name.equals("threshold");
+			if (threshold) old.health = now.health = 4.8f;
+			var runtime = new SpellRuntime(definition);
+			var aim = old.target().subtract(old.center()).normalize();
+			var rush = new MarisaSpell.DashStarSpell(aim);
+			set(MarisaSpell.DashStarSpell.class, rush, "maxDashCount", 2);
+			var beam = new MarisaSpell.MasterSpark(aim);
+			startTrack(runtime, now, mirror || threshold ? "master_spark" : name, dash ? 2 : 1);
+			for (int tick = 0; tick < (dash ? 82 : threshold ? 151 : 101); tick++) {
+				var pos = new Vec3(11 + tick * .1, 2, -tick * .15);
+				position(old.enemy, pos);
+				position(now.enemy, pos);
+				if (dash) rush.tick(old, null);
+				else beam.tick(old, null);
+				runtime.tick(now);
+				check(name + " exact motion and output at " + tick, now.velocity.equals(old.velocity)
+						&& now.bullets == old.bullets && now.lasers == old.lasers && now.emissionHash == old.emissionHash);
+				if (mirror) {
+					check("emitter output, orientation and retirement " + tick,
+							now.mirrorBullets == old.mirrorBullets && now.mirrorShooter.output.emissionHash == old.mirrorShooter.output.emissionHash
+							&& now.mirrorShooter.isRemoved() == old.mirrorShooter.isRemoved()
+							&& now.mirrorShooter.getYRot() == old.mirrorShooter.getYRot());
+					old.mirrorShooter.stepOrbit();
+					now.mirrorShooter.stepOrbit();
+				}
+				if (tick == 38) {
+					var saved = runtime.saveToTag();
+					runtime = new SpellRuntime(definition);
+					runtime.loadFromTag(saved);
+				}
+			}
+			check(name + " completed", !runtime.saveToTag().contains("ActionTracks"));
+		}
+
+		var caster = actor(level, Vec3.ZERO);
+		caster.enemy = actor(level, new Vec3(8, 0, 0));
+		var id = definition.entryPhase;
+		var one = NumberProvider.constant(1);
+		var begin = new TrackActions.Start("local", one, one, true);
+		var counter = new TrackActions.Track("local", NumberProvider.constant(5), false,
+				List.of(new SpellActions.AddVariable("count", 1)));
+		var phase = new PhaseDefinition(id, List.of(), List.of(begin, counter), List.of(), List.of(), List.of());
+		var overlapping = new SpellRuntime(new SpellDefinition(definition.id, definition.display, definition.itemForm,
+				id, java.util.Map.of(id, phase), definition.difficulty));
+		for (int i = 0; i < 3; i++) overlapping.tick(caster);
+		var frames = overlapping.saveToTag().getList("ActionTracks", 10);
+		check("each overlapping cast retains its local clock and variables", frames.size() == 3
+				&& frames.getCompound(0).getCompound("Values").getDouble("count") == 2
+				&& frames.getCompound(1).getCompound("Values").getDouble("count") == 1
+				&& overlapping.getVariable("count") == 0);
+		overlapping.reset();
+		overlapping.setPermissionLevel(4);
+		overlapping.tick(caster);
+		check("player spell cannot request overlapping instances", !overlapping.saveToTag().contains("ActionTracks"));
+		var oldSave = new SpellRuntime(definition);
+		oldSave.setVariable("cooldown", 100);
+		oldSave.startMarisaPattern(caster, MarisaPatternAction.Pattern.BLACK_HOLE);
+		oldSave.advanceMarisaPatterns(caster);
+		var resumed = new SpellRuntime(definition);
+		resumed.loadFromTag(oldSave.saveToTag());
+		resumed.tick(caster);
+		check("pre-track save advances the old ticker exactly once", caster.bullets == 40);
 	}
 
 	private static void testMasterSparkMovement(TestLevel level) throws Exception {

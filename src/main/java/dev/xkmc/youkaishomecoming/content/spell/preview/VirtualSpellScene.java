@@ -571,7 +571,7 @@ public class VirtualSpellScene {
 	}
 
 	public void switchSpellDefinition(SpellDefinition definition, boolean clearScreen) {
-		runtime.clearMarisaPatterns();
+		runtime.clearActionTracks();
 		if (clearScreen) {
 			releaseYsmPreview();
 			var signals = holder.getYsmSignals();
@@ -609,7 +609,8 @@ public class VirtualSpellScene {
 	private static boolean containsShooter(java.util.List<dev.xkmc.youkaishomecoming.content.spell.action.SpellAction> actions) {
 		if (actions == null) return false;
 		for (var action : actions) {
-			if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpawnShooterAction) {
+			if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpawnShooterAction
+					|| action instanceof dev.xkmc.youkaishomecoming.content.spell.action.TrackActions.Orbit) {
 				return true;
 			}
 			if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.SpellActions.ConditionalAction cond) {
@@ -618,7 +619,7 @@ public class VirtualSpellScene {
 				if (containsShooter(seq.actions())) return true;
 			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.BurstAction burst) {
 				if (containsShooter(burst.body())) return true;
-			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.DelayAction delay) {
+			} else if (action instanceof dev.xkmc.youkaishomecoming.content.spell.action.BodyAction delay) {
 				if (containsShooter(delay.body())) return true;
 			}
 		}

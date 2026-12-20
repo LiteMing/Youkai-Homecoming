@@ -146,6 +146,7 @@ public final class SpellDraftDiagnostics {
 				uses.add(new Use(at, cap, primary == SpellCapabilityPolicy.EXPERIMENTAL && cap == quota, enabled));
 			}
 			if (!exempt && (action instanceof FireDanmakuAction || action instanceof FireLaserAction
+					|| action instanceof TrackActions.Bullet || action instanceof TrackActions.Laser
 					|| action instanceof FireTextDanmakuAction || action instanceof SpawnShooterAction)) emitters.add(new Emitter(at, enabled));
 			if (action instanceof SpellActions.ConditionalAction c) {
 				walk(c.ifTrue(), at + "/if_true", enabled, exempt, context, uses, emitters);
@@ -153,7 +154,7 @@ public final class SpellDraftDiagnostics {
 			} else if (action instanceof SpellActions.SequenceAction c) walk(c.actions(), at + "/actions", enabled, exempt, context, uses, emitters);
 			else if (action instanceof SpellActions.RepeatAction c) walk(c.body(), at + "/body", enabled, exempt, context, uses, emitters);
 			else if (action instanceof PerformanceExemptAction c) walk(c.body(), at + "/body", enabled, true, context, uses, emitters);
-			else if (action instanceof DelayAction c) walk(c.body(), at + "/body", enabled, exempt, context, uses, emitters);
+			else if (action instanceof BodyAction c) walk(c.body(), at + "/body", enabled, exempt, context, uses, emitters);
 			else if (action instanceof BurstAction c) walk(c.body(), at + "/body", enabled, exempt, context, uses, emitters);
 			else if (action instanceof SpawnShooterAction c) walk(c.body(), at + "/body", enabled, exempt, context, uses, emitters);
 			else if (action instanceof HoldSourceAction c) walk(c.onRelease(), at + "/on_release", enabled, exempt, context, uses, emitters);

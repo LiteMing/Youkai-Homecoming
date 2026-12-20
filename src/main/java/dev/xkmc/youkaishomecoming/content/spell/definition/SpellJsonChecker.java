@@ -176,7 +176,8 @@ public final class SpellJsonChecker {
 		if ("sequence".equals(type)) {
 			return diagnoseActionListField(object, "actions", path + ".actions");
 		}
-		if ("repeat".equals(type) || "delay".equals(type) || "burst".equals(type) || "spawn_shooter".equals(type)) {
+		if ("track".equals(type) || "orbit_emitter".equals(type)
+				|| "repeat".equals(type) || "delay".equals(type) || "burst".equals(type) || "spawn_shooter".equals(type)) {
 			return diagnoseActionListField(object, "body", path + ".body");
 		}
 		if ("hold_source".equals(type)) return diagnoseActionListField(object, "on_release", path + ".on_release");
@@ -259,6 +260,7 @@ public final class SpellJsonChecker {
 
 	private static boolean isActionDefaultOmitted(JsonObject object, String key, JsonElement value) {
 		String type = getStringField(object, "type");
+		if ("start_track".equals(type) && "overlap".equals(key)) return isBoolean(value, false);
 		if ("spawn_shooter".equals(type)) return switch (key) {
 			case "damage" -> isNumber(value, 4);
 			case "health" -> isNumber(value, 40);

@@ -46,7 +46,8 @@ public enum SpellCapability {
 	/** Per-instance YSM projectile presentation; creator acknowledgement required. */
 	YSM_PROJECTILE("ysm_projectile"),
 	/** A JSON fragment the editor salvaged but could not decode. Always denied. */
-	BROKEN_NODE("broken_node");
+	BROKEN_NODE("broken_node"),
+	ENCOUNTER_CONTROL("encounter_control");
 
 	private final String id;
 

@@ -1,7 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.spell.payment;
 
-import dev.xkmc.youkaishomecoming.compat.kubejs.spell.SpellPaymentEventJS;
-import dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents;
+import dev.xkmc.youkaishomecoming.compat.kubejs.KubeJSOptionalBridge;
 import dev.xkmc.youkaishomecoming.init.YoukaisHomecoming;
 import dev.xkmc.youkaishomecoming.init.data.YHModConfig;
 import net.minecraft.resources.ResourceLocation;
@@ -45,25 +44,20 @@ public final class SpellPaymentRouter {
 
 	public static PaymentResult pay(ServerPlayer player, long costUnits, SpellCostContext context) {
 		SpellPaymentProvider provider = defaultProvider(context);
-		boolean kubejs = ModList.get().isLoaded("kubejs")
-				&& YHSpellKubeJSEvents.SPELL_PAYMENT.hasListeners();
+		boolean kubejs = ModList.get().isLoaded("kubejs");
 		if (kubejs) {
-			var event = new SpellPaymentEventJS(player, context, costUnits, provider);
-			if (YHSpellKubeJSEvents.SPELL_PAYMENT.post(event).interruptFalse()) {
+			var hook = KubeJSOptionalBridge.beforePayment(player, context, costUnits, provider);
+			if (hook.rejected()) {
 				return PaymentResult.failure("payment rejected by script");
 			}
-			provider = event.provider();
-			if (event.handled()) {
+			provider = hook.provider();
+			if (hook.handled()) {
 				return PaymentResult.takenOver();
 			}
 		}
 		PaymentQuote quote = provider.quote(player, costUnits, context);
 		if (kubejs) {
-			// second pass lets scripts adjust the quote after provider resolution
-			var event = new SpellPaymentEventJS(player, context, costUnits, provider);
-			event.setQuote(quote);
-			YHSpellKubeJSEvents.SPELL_PAYMENT.post(event);
-			quote = event.quote() != null ? event.quote() : quote;
+			quote = KubeJSOptionalBridge.afterQuote(player, context, costUnits, provider, quote);
 		}
 		return provider.tryPay(player, quote);
 	}

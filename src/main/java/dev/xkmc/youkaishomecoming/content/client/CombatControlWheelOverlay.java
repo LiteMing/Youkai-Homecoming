@@ -112,10 +112,12 @@ public final class CombatControlWheelOverlay {
 
 	private static boolean allowed(Minecraft mc, @Nullable Player player) {
 		return CombatFlightClient.isActiveInCombat(player) && mc.screen == null && !mc.isPaused()
-				&& !mc.options.hideGui && mc.isWindowActive() && mc.mouseHandler.isMouseGrabbed();
+				&& !mc.options.hideGui && mc.isWindowActive() && mc.mouseHandler.isMouseGrabbed()
+				&& !isCmdCamFollowChord(mc);
 	}
 
 	private static boolean isWheelKeyDown(Minecraft mc) {
+		if (isCmdCamFollowChord(mc)) return false;
 		if (WHEEL_KEY.isDown()) return true;
 		if (mc.getWindow() == null || !WHEEL_KEY.isConflictContextAndModifierActive()) return false;
 		InputConstants.Key binding = WHEEL_KEY.getKey();
@@ -129,6 +131,17 @@ public final class CombatControlWheelOverlay {
 			return GLFW.glfwGetMouseButton(handle, code) == GLFW.GLFW_PRESS;
 		}
 		return false;
+	}
+
+	/** CMDCam owns physical Shift+F5. YH must not consume the same chord. */
+	private static boolean isCmdCamFollowChord(@Nullable Minecraft mc) {
+		if (mc == null || mc.getWindow() == null) return false;
+		InputConstants.Key binding = WHEEL_KEY.getKey();
+		if (binding.getType() != InputConstants.Type.KEYSYM
+				|| binding.getValue() != GLFW.GLFW_KEY_F5) return false;
+		long window = mc.getWindow().getWindow();
+		return InputConstants.isKeyDown(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+				|| InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
 	}
 
 	public static boolean handleMouseDelta(double deltaX, double deltaY) {

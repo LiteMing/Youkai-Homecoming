@@ -1102,7 +1102,7 @@ public class YHModConfig {
 						.defineInRange("combatFlightSpeedMultiplier", 1.0, 0.1, 4.0);
 				combatFlightPoweredGlideEnabled = builder.comment("Allow boost and roll during combat flight. The glide pose only affects rendering.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightPoweredGlideEnabled")
-						.define("combatFlightPoweredGlideEnabled", true);
+						.define("combatFlightPoweredGlideEnabled", false);
 				combatFlightBoostConstantVelocity = builder.comment("Base per-tick forward thrust added during powered combat glide boost.")
 						.translation("config.youkaishomecoming.common.danmaku_battle.combatFlightBoostConstantVelocity")
 						.defineInRange("combatFlightBoostConstantVelocity", 0.1, 0.0, 1.0);

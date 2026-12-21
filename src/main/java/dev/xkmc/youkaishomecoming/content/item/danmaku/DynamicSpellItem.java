@@ -1,8 +1,6 @@
 package dev.xkmc.youkaishomecoming.content.item.danmaku;
 
-import dev.xkmc.youkaishomecoming.compat.kubejs.spell.DynamicSpellCastEventJS;
-import dev.xkmc.youkaishomecoming.compat.kubejs.spell.DynamicSpellSingleUseEventJS;
-import dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents;
+import dev.xkmc.youkaishomecoming.compat.kubejs.KubeJSOptionalBridge;
 import dev.xkmc.youkaishomecoming.compat.stg.control.ClassicControlService;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeCapability;
 import dev.xkmc.youkaishomecoming.content.capability.GrazeHelper;
@@ -595,11 +593,8 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 		}
 
 		if (player instanceof ServerPlayer sp && ModList.get().isLoaded("kubejs")
-				&& YHSpellKubeJSEvents.DYNAMIC_SPELL_CAST.hasListeners()) {
-			var castEvent = new DynamicSpellCastEventJS(sp, stack, spellId, singleUse, consume, cooldown);
-			if (YHSpellKubeJSEvents.DYNAMIC_SPELL_CAST.post(castEvent).interruptFalse()) {
-				return false;
-			}
+				&& !KubeJSOptionalBridge.allowDynamicSpellCast(sp, stack, spellId, singleUse, consume, cooldown)) {
+			return false;
 		}
 
 		var aim = GrazeHelper.selectSpellTarget(player);
@@ -682,9 +677,8 @@ public class DynamicSpellItem extends Item implements ISpellItem {
 				ItemStack consumed = stack.copy();
 				consumed.setCount(1);
 				stack.shrink(1);
-				if (ModList.get().isLoaded("kubejs") && YHSpellKubeJSEvents.DYNAMIC_SPELL_SINGLE_USE.hasListeners()) {
-					YHSpellKubeJSEvents.DYNAMIC_SPELL_SINGLE_USE.post(
-							new DynamicSpellSingleUseEventJS(sp, consumed, spellId));
+				if (ModList.get().isLoaded("kubejs")) {
+					KubeJSOptionalBridge.postDynamicSpellSingleUse(sp, consumed, spellId);
 				}
 			}
 		}

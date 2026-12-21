@@ -473,11 +473,8 @@ public class CertificationController {
 
 	private void postCertificationEvent() {
 		if (!net.minecraftforge.fml.ModList.get().isLoaded("kubejs")) return;
-		if (!dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents.CERTIFICATION.hasListeners()) return;
-		dev.xkmc.youkaishomecoming.compat.kubejs.spell.YHSpellKubeJSEvents.CERTIFICATION.post(
-				new dev.xkmc.youkaishomecoming.compat.kubejs.spell.CertificationEventJS(
-						author, state, definitionHash,
-						failReason == null ? "" : failReason.id()));
+		dev.xkmc.youkaishomecoming.compat.kubejs.KubeJSOptionalBridge.postCertification(
+				author, state, definitionHash, failReason == null ? "" : failReason.id());
 	}
 
 	private boolean isTerminal() {
